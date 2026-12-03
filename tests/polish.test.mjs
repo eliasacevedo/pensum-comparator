@@ -37,11 +37,61 @@ test('onboarding: not shown when any program already has progress, and hides by 
   assert.equal(find(b.app, (n) => n.attrs['data-onboarding'] !== undefined).length, 0);
 });
 
-test('onboarding: dismissing works for the session even if the settings cannot be saved', () => {
+test('onboarding: dismissing works for the session even if the settings cannot be saved, and says it was not remembered', () => {
   const b = boot({}, { view: null });
   b.sandbox.localStorage.setItem = () => { throw new Error('quota'); };
   b.click(btn(b.app, 'Got it, hide this'));
+  assert.equal(find(b.app, (n) => n.attrs['data-onboarding'] !== undefined).length, 0, 'the card is gone');
+  assert.match(textOf(b.app), /hidden for this session only/, 'an honest banner explains the choice was not saved');
+  assert.equal(b.storage['pc/v2/settings'], undefined, 'nothing was written');
+});
+
+test('onboarding: dismissing when saveSettings itself throws still hides the card and shows the banner', () => {
+  const b = boot({}, { view: null });
+  b.sandbox.PensumUI.store.saveSettings = () => { throw new Error('security error'); };
+  b.click(btn(b.app, 'Got it, hide this'));
   assert.equal(find(b.app, (n) => n.attrs['data-onboarding'] !== undefined).length, 0);
+  assert.match(textOf(b.app), /hidden for this session only/);
+});
+
+test('onboarding: dismissing keeps every other persisted setting (saveSettings merges)', () => {
+  const settings = { schema: 2, currentProgram: 'P-LEMF', passingGrade: 65, creditCap: 21, theme: 'dark' };
+  const b = boot({ 'pc/v2/settings': JSON.stringify(settings) }, { view: null });
+  b.click(btn(b.app, 'Got it, hide this'));
+  const saved = JSON.parse(b.storage['pc/v2/settings']);
+  assert.deepEqual({ ...saved }, { ...settings, lastView: null, onboardingDone: true });
+  assert.equal(find(b.app, (n) => n.attrs['data-onboarding'] !== undefined).length, 0);
+});
+
+// ---- isFirstRun: pure helper ----------------------------------------------------------------------
+
+test('isFirstRun: settings flag, session flag, and progress in every field (loaded or saved but not loaded) end the first run', () => {
+  const first = (storage, prep) => { const b = boot(storage, { view: null }); if (prep) prep(b); return b.sandbox.PensumUI.dashboard.isFirstRun(b.ctx); };
+  assert.equal(first({}), true, 'fresh install');
+  assert.equal(first({ 'pc/v2/settings': JSON.stringify({ schema: 2, onboardingDone: true }) }), false, 'dismissed in settings');
+  assert.equal(first({}, (b) => { b.ctx.viewState('overview', {}).onboardingHidden = true; }), false, 'dismissed for the session');
+  const fields = { completed: [{ code: 'IDI0230' }], exams: [{ examId: 'x' }], interested: ['IDI0230'], plan: { term: '2027-1', sections: [{ courseCode: 'IDI0240', section: '01', nrc: '1', professor: 'P', campus: 'C', modality: 'm', capacity: 10, meetings: [{ day: 'Mon', start: '08:00', end: '10:00' }] }] } };
+  for (const [field, value] of Object.entries(fields)) {
+    assert.equal(first({ 'pc/v2/progress/P-PSIC': doc('P-PSIC', { [field]: value }) }), false, field + ' in a saved program that was never loaded');
+  }
+  assert.equal(first({ 'pc/v2/progress/P-PSIC': doc('P-PSIC') }), true, 'a saved but empty doc is still a first run');
+  assert.equal(first({}, (b) => { b.ctx.update(() => { b.ctx.doc().interested.push('IDI0230'); }); }), false, 'progress in a loaded doc');
+});
+
+test('isFirstRun: falls back to false when storage throws, and never creates or caches docs (pure)', () => {
+  const b = boot({ 'pc/v2/progress/P-PSIC': doc('P-PSIC') }, { view: null });
+  const D = b.sandbox.PensumUI.dashboard;
+  const before = Object.keys(b.state.store.docs).sort();
+  assert.equal(D.isFirstRun(b.ctx), true);
+  assert.deepEqual(Object.keys(b.state.store.docs).sort(), before, 'no doc was materialized for the saved program');
+  let docCalls = 0;
+  const realDoc = b.ctx.doc;
+  b.ctx.doc = (...a) => { docCalls++; return realDoc(...a); };
+  D.isFirstRun(b.ctx);
+  assert.equal(docCalls, 0, 'isFirstRun never goes through ctx.doc');
+  b.ctx.doc = realDoc;
+  b.sandbox.PensumUI.store.listProgressIds = () => { throw new Error('boom'); };
+  assert.equal(D.isFirstRun(b.ctx), false, 'a failing probe suppresses onboarding instead of throwing');
 });
 
 test('onboarding: step buttons navigate to the Map and Exams', () => {
@@ -71,6 +121,173 @@ test('mobile sheet in the real app: tap a card, Mark passed marks it and keeps f
   assert.equal(b.doc.activeElement, btn(side, 'Unmark passed'), 'focus stays on the action button');
   side.listeners.keydown[0]({ key: 'Escape', stopPropagation() {} });
   assert.match(find(b.app, (n) => n.tag === 'aside')[0].className, /pm-empty/);
+});
+
+// ---- mobile sheet: focus, ids, non-modal behaviour, quick toggle ------------------------------------
+
+const MOBILE = (q) => /max-width:\s*719px/.test(q);
+const tick = () => new Promise((r) => setTimeout(r, 10));
+const availableCard = (b) => find(b.app, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'available' && !/^IDIZ/.test(n.attrs['data-code']))[0];
+const sideOf = (b) => find(b.app, (n) => n.tag === 'aside')[0];
+function openSheet(b, card = availableCard(b)) { b.click(card); return sideOf(b); }
+
+test('sheet focus: after Mark passed the deferred focus lands on the NEW action button (the sheet was rebuilt)', async () => {
+  const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
+  const side = openSheet(b);
+  const oldMark = btn(side, 'Mark passed');
+  b.click(oldMark);
+  const fresh = btn(sideOf(b), 'Unmark passed');
+  assert.ok(fresh && fresh !== oldMark, 'a new button replaced the old one');
+  assert.equal(oldMark.isConnected, false, 'precondition: the old button was removed from the page');
+  await tick();
+  assert.equal(b.doc.activeElement, fresh, 'focus is on the live button, not on the removed one');
+});
+
+test('sheet focus: the deferred focus never steals focus the user moved elsewhere in the meantime', async () => {
+  const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
+  const side = openSheet(b);
+  b.click(btn(side, 'Mark passed'));
+  const elsewhere = find(b.app, (n) => n.attrs['data-action'] === 'critical-path')[0];
+  elsewhere.focus(); // before the deferred focus runs
+  await tick();
+  assert.equal(b.doc.activeElement, elsewhere, 'focus stayed where the user put it');
+});
+
+test('sheet focus: a second render before the deferred focus runs does not focus a removed button', async () => {
+  const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
+  const side = openSheet(b);
+  b.click(btn(side, 'Mark passed'));
+  const stale = btn(sideOf(b), 'Unmark passed');
+  b.ctx.render(); // replaces the sheet again before the timer fires
+  assert.equal(stale.isConnected, false);
+  await tick();
+  assert.notEqual(b.doc.activeElement, stale, 'a detached node never receives focus');
+});
+
+test('sheet focus: a toggle that never re-renders does not leave a flag that steals focus on a later render', async () => {
+  const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
+  const side = openSheet(b);
+  const realEmit = b.ctx.emit;
+  b.ctx.emit = () => {}; // the host ignores the toggle: nothing changes, nothing re-renders
+  b.click(btn(side, 'Mark passed'));
+  b.ctx.emit = realEmit;
+  b.doc.activeElement = null;
+  b.ctx.render(); // an unrelated render with the sheet still open
+  await tick();
+  const mark = btn(sideOf(b), 'Mark passed');
+  assert.ok(mark);
+  assert.notEqual(b.doc.activeElement, mark, 'focus was not moved to the action button without the user asking');
+});
+
+test('sheet: crossing the breakpoint swaps the sheet and the side panel on window resize', () => {
+  let mobile = true;
+  const b = boot(LEMI, { view: 'map', matchMedia: (q) => (MOBILE(q) ? mobile : false) });
+  const side = openSheet(b);
+  assert.equal(side.attrs.role, 'dialog');
+  assert.match(find(b.app, (n) => n.className && /\bpm\b/.test(n.className))[0].className, /pm-sheet-open/);
+  mobile = false;
+  (b.sandbox.winListeners.resize || []).forEach((f) => f({}));
+  assert.equal(sideOf(b).attrs.role, 'complementary', 'desktop: a plain side panel');
+  assert.equal(sideOf(b).attrs['aria-modal'], undefined);
+  assert.doesNotMatch(find(b.app, (n) => n.className && /\bpm\b/.test(n.className))[0].className, /pm-sheet-open/);
+  assert.doesNotMatch(sideOf(b).className, /pm-empty/, 'the selected course still shows in the side panel');
+  mobile = true;
+  (b.sandbox.winListeners.resize || []).forEach((f) => f({}));
+  assert.equal(sideOf(b).attrs.role, 'dialog');
+});
+
+test('sheet is non-modal: aria-modal=false, Tab is not trapped (it leaves the sheet naturally)', () => {
+  const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
+  const side = openSheet(b);
+  assert.equal(side.attrs.role, 'dialog');
+  assert.equal(side.attrs['aria-modal'], 'false');
+  const items = b.sandbox.PensumUI.a11y.focusables(side);
+  assert.ok(items.length >= 2);
+  items[items.length - 1].focus();
+  const tab = b.key(side, 'Tab');
+  assert.notEqual(tab.defaultPrevented, true, 'Tab at the last control is left to the browser');
+  assert.equal(b.doc.activeElement, items[items.length - 1], 'the shell does not move focus');
+  items[0].focus();
+  const back = b.key(side, 'Tab', { shiftKey: true });
+  assert.notEqual(back.defaultPrevented, true, 'Shift+Tab at the first control is left to the browser');
+  assert.ok(b.sandbox.PensumUI.a11y.focusables(b.app).some((n) => n.attrs.role === 'gridcell'), 'the map cards stay reachable');
+});
+
+test('sheet labelling: unique heading id per open and per map view; no stale aria-labelledby once closed', () => {
+  const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
+  const first = openSheet(b);
+  const id1 = first.attrs['aria-labelledby'];
+  assert.ok(id1 && find(first, (n) => n.attrs.id === id1).length === 1, 'labelledby resolves to the heading');
+  b.click(btn(first, 'Mark passed')); // re-render rebuilds the heading
+  const id2 = sideOf(b).attrs['aria-labelledby'];
+  assert.ok(find(sideOf(b), (n) => n.attrs.id === id2).length === 1);
+  assert.notEqual(id2, id1, 'a new id for every rebuilt heading');
+  b.click(find(sideOf(b), (n) => n.attrs['aria-label'] === 'Close details')[0]);
+  assert.equal(sideOf(b).attrs['aria-labelledby'], undefined, 'closed: the attribute is removed, not left dangling');
+  assert.equal(sideOf(b).attrs['aria-label'], 'Course details', 'the aria-label still names the aside');
+  // a second map view in the same document must not reuse the id
+  const holder = b.sandbox.document.createElement('div');
+  b.sandbox.PensumUI.map.render(holder, b.ctx);
+  const other = find(holder, (n) => n.tag === 'aside')[0];
+  b.click(find(holder, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'available')[0]);
+  const idOther = find(holder, (n) => n.tag === 'aside')[0].attrs['aria-labelledby'];
+  assert.ok(idOther);
+  assert.notEqual(idOther, sideOf(b).attrs['aria-labelledby'] || id2);
+  assert.notEqual(other, undefined);
+});
+
+test('sheet: the card state toggle does not close (or open) the sheet and does not steal focus', () => {
+  const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
+  const card = availableCard(b);
+  const code = card.attrs['data-code'];
+  const side = openSheet(b, card);
+  assert.doesNotMatch(side.className, /pm-empty/);
+  const other = find(b.app, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'available' && n.attrs['data-code'] !== code && !/^IDIZ/.test(n.attrs['data-code']))[0];
+  b.doc.activeElement = side;
+  const icon = { closest: (sel) => (sel === '[data-action="toggle-state"]' ? icon : null) };
+  const cardNow = find(b.app, (n) => n.attrs['data-code'] === code)[0];
+  cardNow.listeners.click[0]({ target: icon });
+  assert.ok(b.ctx.doc().completed.some((e) => e.code === code), 'the toggle marked the course');
+  assert.doesNotMatch(sideOf(b).className, /pm-empty/, 'the sheet is still open');
+  assert.match(textOf(sideOf(b)), new RegExp(code.slice(0, 3)));
+  // with the sheet closed, the toggle control must not open it either
+  b.click(find(sideOf(b), (n) => n.attrs['aria-label'] === 'Close details')[0]);
+  const otherNow = find(b.app, (n) => n.attrs['data-code'] === other.attrs['data-code'])[0];
+  otherNow.listeners.click[0]({ target: icon });
+  assert.match(sideOf(b).className, /pm-empty/, 'toggling does not pop the sheet open');
+});
+
+test('sheet swipe: touchcancel drops the gesture and resets the transform; scrolled sheets and desktop ignore swipes', () => {
+  const touch = (y) => ({ touches: [{ clientY: y }] });
+  const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
+  const side = openSheet(b);
+  side.scrollTop = 0;
+  side.listeners.touchstart[0](touch(100)); side.listeners.touchmove[0](touch(190));
+  assert.equal(side.style.transform, 'translateY(90px)');
+  side.listeners.touchcancel[0]({});
+  assert.equal(side.style.transform, '', 'transform reset on cancel');
+  side.listeners.touchend[0]({}); // a late touchend after cancel must not close it
+  assert.doesNotMatch(side.className, /pm-empty/);
+  // exactly at the threshold closes, one pixel below does not
+  side.listeners.touchstart[0](touch(100)); side.listeners.touchmove[0](touch(169)); side.listeners.touchend[0]({});
+  assert.doesNotMatch(sideOf(b).className, /pm-empty/, '69px stays open');
+  side.listeners.touchstart[0](touch(100)); side.listeners.touchmove[0](touch(170)); side.listeners.touchend[0]({});
+  assert.match(sideOf(b).className, /pm-empty/, '70px closes');
+  // upward drag never moves the sheet
+  const b2 = boot(LEMI, { view: 'map', matchMedia: MOBILE });
+  const s2 = openSheet(b2); s2.scrollTop = 0;
+  s2.listeners.touchstart[0](touch(200)); s2.listeners.touchmove[0](touch(100));
+  assert.equal(s2.style.transform, '', 'dragging up does nothing');
+});
+
+test('sheet motion: the swipe transform is applied directly (no CSS transition on the sheet), so reduced motion has nothing to animate', () => {
+  const src = readFileSync(new URL('../src/ui/map.js', import.meta.url), 'utf8');
+  const rules = [...src.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].filter((m) => /\.pm-side|\.pm-grip/.test(m[1]));
+  assert.ok(rules.length >= 3, 'found the sheet rules');
+  for (const [, sel, body] of rules) assert.doesNotMatch(body, /transition|animation|transform/, 'sheet rule "' + sel.trim() + '" must not animate');
+  // the one animated thing in the map is gated behind reduced motion, and the global rule backs it up
+  assert.match(src, /@media \(prefers-reduced-motion:reduce\)\{\.pm-card\{transition:none\}\}/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ \*, \*::before, \*::after \{[^}]*transition-duration: 0\.001ms !important/);
 });
 
 // ---- dialogs ------------------------------------------------------------------------------------
@@ -123,6 +340,9 @@ test('tab bar: tablist with roving tabindex, panels labelled by their tab, arrow
   const panel = find(b.app, (n) => n.attrs.role === 'tabpanel')[0];
   assert.equal(panel.attrs['aria-labelledby'], tabs()[0].attrs.id);
   assert.equal(tabs()[0].attrs['aria-controls'], panel.attrs.id);
+  const controls = tabs().map((t) => t.attrs['aria-controls']).filter(Boolean);
+  assert.deepEqual(controls, [panel.attrs.id], 'only the selected tab has aria-controls');
+  for (const id of controls) assert.ok(b.doc.getElementById(id), 'aria-controls resolves to a mounted element: ' + id);
   tabs()[0].focus();
   b.key(tabs()[0], 'ArrowRight');
   assert.equal(b.state.view, 'map');
@@ -168,6 +388,27 @@ test('a11y: every button, input, select, textarea, link and widget has an access
   const card = find(b.app, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'available')[0];
   b.click(card);
   assert.deepEqual(plain(A.auditNames(b.app)), [], 'map with a selected card');
+  // the marker popovers (semester menu and details) live on <body>
+  b.ctx.emit('semester:menu', { semester: 1, codes: ['IDI0230', 'FIL0110'], anchor: card });
+  const pop = find(b.body, (n) => n.attrs['data-pc-kind'] === 'menu')[0];
+  assert.ok(pop, 'semester popover is open');
+  assert.deepEqual(plain(A.auditNames(pop)), [], 'semester popover');
+  b.ctx.emit('course:activate', { code: 'IDI0240', intent: 'details', anchor: card });
+  const det = find(b.body, (n) => n.attrs['data-pc-kind'] === 'details')[0];
+  assert.ok(det, 'details popover is open');
+  assert.deepEqual(plain(A.auditNames(det)), [], 'details popover');
+});
+
+test('a11y: the mobile sheet (role=dialog) has only named controls, with and without a passed course', () => {
+  const b = boot({ ...LEMI, 'pc/v2/progress/P-LEMI': doc('P-LEMI', { completed: [{ code: 'IDI0230', grade: 85 }] }) }, { view: 'map', matchMedia: (q) => /max-width:\s*719px/.test(q) });
+  const A = b.sandbox.PensumUI.a11y;
+  for (const sel of ['passed', 'available', 'blocked']) {
+    const card = find(b.app, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === sel && !/^IDIZ/.test(n.attrs['data-code']))[0];
+    b.click(card);
+    const side = find(b.app, (n) => n.tag === 'aside')[0];
+    assert.equal(side.attrs.role, 'dialog', sel);
+    assert.deepEqual(plain(A.auditNames(side)), [], 'sheet for a ' + sel + ' course');
+  }
 });
 
 test('a11y: auditNames really detects unnamed controls and honours labels, aria-label and aria-labelledby', () => {

@@ -8,13 +8,17 @@ export const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((
 export const textOf = (n) => (n.text !== undefined ? n.text : (n.children || []).map(textOf).join(' '));
 export const find = (n, pred, out = []) => { if (n.nodeType === 1 && pred(n)) out.push(n); (n.children || []).forEach((c) => find(c, pred, out)); return out; };
 
+// removed subtrees report isConnected=false (like a real DOM) so deferred focus code can be tested
+const detach = (n) => { if (n && n.nodeType === 1) { n.isConnected = false; (n.children || []).forEach(detach); } };
+const attach = (n) => { if (n && n.nodeType === 1) { n.isConnected = true; (n.children || []).forEach(attach); } };
+
 export function fakeDom() {
   const doc = { activeElement: null, listeners: {} };
   const mk = (tag) => {
     const el = {
       tag, tagName: tag.toUpperCase(), nodeType: 1, children: [], parent: null, style: {}, attrs: {}, listeners: {}, className: '', textContent: '', isConnected: true,
       appendChild(c) { if (c.parent) c.parent.children = c.parent.children.filter((x) => x !== c); c.parent = this; this.children.push(c); return c; },
-      replaceChildren(...c) { this.children.forEach((x) => { if (x.contains && x.contains(doc.activeElement)) doc.activeElement = null; x.parent = null; }); this.children = []; c.forEach((x) => this.appendChild(x)); },
+      replaceChildren(...c) { this.children.forEach((x) => { if (x.contains && x.contains(doc.activeElement)) doc.activeElement = null; x.parent = null; detach(x); }); this.children = []; c.forEach((x) => { attach(x); this.appendChild(x); }); },
       setAttribute(k, v) { this.attrs[k] = String(v); },
       getAttribute(k) { return this.attrs[k] !== undefined ? this.attrs[k] : null; },
       removeAttribute(k) { delete this.attrs[k]; },
@@ -65,6 +69,8 @@ export function boot(initialStorage = {}, opts = {}) {
     scrollTo() {}, scrollY: 0, setTimeout, clearTimeout, URL, Blob, FileReader: class {},
     confirm: (msg) => { sandbox.confirms.push(msg); return opts.confirm === undefined ? true : opts.confirm; }, confirms: [],
     matchMedia: (q) => ({ matches: opts.matchMedia ? !!opts.matchMedia(q) : false, media: q, addEventListener() {}, removeEventListener() {} }),
+    winListeners: {},
+    addEventListener(k, f) { (sandbox.winListeners[k] = sandbox.winListeners[k] || []).push(f); },
   };
   if (opts.navigator) sandbox.navigator = opts.navigator;
   sandbox.window = sandbox; sandbox.globalThis = sandbox;
