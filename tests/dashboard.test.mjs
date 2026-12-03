@@ -1,0 +1,187 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { build } from '../scripts/build.mjs';
+
+const html = build();
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+
+function fakeDom() {
+  const mk = (tag) => ({
+    tag, children: [], style: {}, attrs: {}, listeners: {}, className: '', textContent: '', nodeType: 1,
+    appendChild(c) { this.children.push(c); return c; },
+    replaceChildren(...c) { this.children = c; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    addEventListener(k, f) { (this.listeners[k] = this.listeners[k] || []).push(f); },
+    remove() {}, click() {}, closest() { return null; }, showModal() {}, close() {},
+  });
+  const app = mk('div');
+  const head = mk('head');
+  const doc = { createElement: mk, createTextNode: (t) => ({ nodeType: 3, text: String(t), children: [] }), getElementById: () => app, body: mk('body'), head };
+  return { doc, app, head };
+}
+const eq = (a, b, m) => assert.equal(JSON.stringify(a), JSON.stringify(b), m);
+const textOf = (n) => (n.text !== undefined ? n.text : (n.children || []).map(textOf).join(' '));
+const find = (n, pred, out = []) => { if (pred(n)) out.push(n); (n.children || []).forEach((c) => find(c, pred, out)); return out; };
+
+function boot(initial = {}, opts = {}) {
+  const { doc, app, head } = fakeDom();
+  const storage = { ...initial };
+  const sandbox = {
+    document: doc, window: null, console,
+    localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = String(v); }, removeItem: (k) => { delete storage[k]; }, get length() { return Object.keys(storage).length; }, key: (i) => Object.keys(storage)[i] ?? null },
+    scrollTo() {}, scrollY: 0, setTimeout, URL, Blob, FileReader: class {},
+    confirm: () => (opts.confirm === undefined ? true : opts.confirm),
+  };
+  sandbox.window = sandbox; sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  scripts.forEach((s) => vm.runInContext(s, sandbox));
+  const click = (n) => n.listeners.click[0]({ target: n });
+  const button = (label) => find(app, (n) => n.tag === 'button' && textOf(n).trim() === label)[0];
+  return { sandbox, storage, app, head, ...sandbox.PensumApp, click, button };
+}
+
+// ---- pure view-model --------------------------------------------------------------------
+
+const D = boot().sandbox.PensumUI.dashboard;
+
+test('parseCap accepts whole numbers 1-30 and falls back to 18', () => {
+  eq({ ...D.parseCap('12') }, { value: 12, valid: true });
+  eq({ ...D.parseCap(' 30 ') }, { value: 30, valid: true });
+  eq({ ...D.parseCap('1') }, { value: 1, valid: true });
+  for (const bad of ['0', '31', '-3', '', 'abc', '2.5', null, undefined, 'NaN']) eq({ ...D.parseCap(bad) }, { value: 18, valid: false }, String(bad));
+});
+
+test('barSegments partitions the total and never goes negative', () => {
+  const s = D.barSegments({ total: 200, passed: 50, inPlan: 30 });
+  eq(s.map((x) => x.credits), [50, 30, 120]);
+  eq(s.map((x) => x.pct), [25, 15, 60]);
+  assert.equal(s.reduce((a, x) => a + x.credits, 0), 200);
+  const over = D.barSegments({ total: 10, passed: 8, inPlan: 9 });
+  eq(over.map((x) => x.credits), [8, 2, 0]);
+  eq(D.barSegments({ total: 0, passed: 0, inPlan: 0 }).map((x) => x.pct), [0, 0, 0]);
+  assert.ok(D.barSegments({ total: 100 }).every((x) => x.label));
+});
+
+test('addToInterested de-duplicates and reports what was added', () => {
+  const doc = { interested: ['A'] };
+  eq(D.addToInterested(doc, ['A', 'B', 'B', 'C']), ['B', 'C']);
+  eq(doc.interested, ['A', 'B', 'C']);
+  eq(D.addToInterested(doc, ['A', 'B']), []);
+  const bare = {};
+  D.addToInterested(bare, ['X']);
+  eq(bare.interested, ['X']);
+});
+
+test('warningGroups groups every source, drops empty groups and non-warn exam limits', () => {
+  const sum = { warnings: { parse: ['p1'], assumedCredits: ['A1'], invalidGrades: ['B2'], orphaned: ['Z9'] } };
+  const g = D.warningGroups(sum, [{ level: 'warn', message: 'cap exceeded' }, { level: 'info', message: 'fyi' }]);
+  eq(g.map((x) => x.id), ['parse', 'assumed', 'invalid', 'orphaned', 'exams']);
+  eq(g[4].items, ['cap exceeded']);
+  eq(D.warningGroups({ warnings: { parse: [], assumedCredits: [], invalidGrades: [], orphaned: [] } }, []), []);
+  eq(D.warningGroups(null, null), []);
+});
+
+test('indexValue stays pending without a scale and converts with one', () => {
+  eq({ ...D.indexValue({ weighted: 85 }, []) }, { pending: true });
+  eq({ ...D.indexValue(null, [{ id: 's', toPoints: () => 3 }]) }, { pending: true });
+  eq({ ...D.indexValue({ weighted: 85 }, [{ id: 'uasd-test', toPoints: (g) => g / 25 }]) }, { pending: false, value: 3.4, scaleId: 'uasd-test' });
+});
+
+test('sampleCodes returns first-semester required courses only', () => {
+  const p = { courses: [{ code: 'A', kind: 'required', semester: 2 }, { code: 'B', kind: 'required', semester: 1 }, { code: 'C', kind: 'elective-slot', semester: 1 }, { code: 'D', kind: 'required', semester: 1 }] };
+  eq(D.sampleCodes(p), ['B', 'D']);
+  eq(D.sampleCodes(null), []);
+});
+
+// ---- rendered view ----------------------------------------------------------------------
+
+test('Overview is the default (first) view and injects its scoped style once', () => {
+  const b = boot();
+  assert.equal(b.state.view, 'overview');
+  assert.match(textOf(b.app), /Credits/);
+  assert.equal(find(b.head, (n) => n.tag === 'style' && n.attrs['data-module'] === 'dashboard').length, 1);
+  b.render(); b.render();
+  assert.equal(find(b.head, (n) => n.tag === 'style' && n.attrs['data-module'] === 'dashboard').length, 1);
+});
+
+test('empty progress shows the friendly card; the sample button needs confirmation and marks semester 1', () => {
+  const declined = boot({}, { confirm: false });
+  assert.match(textOf(declined.app), /Pick your program, then mark what you've passed on the Map/);
+  declined.click(declined.button('Try with sample progress'));
+  assert.equal(declined.ctx.doc().completed.length, 0);
+
+  const b = boot();
+  b.click(b.button('Try with sample progress'));
+  const doc = b.ctx.doc();
+  assert.ok(doc.completed.length > 0 && doc.completed.every((e) => e.grade === 80));
+  assert.doesNotMatch(textOf(b.app), /Nothing marked yet/);
+  assert.match(textOf(b.app), /Average grade/);
+  assert.match(textOf(b.app), /80/);
+});
+
+test('empty card buttons navigate to the Map (when registered) and run the grade-record import action', () => {
+  const b = boot();
+  let ran = null;
+  b.sandbox.PensumUI.registerDataAction({ id: 'import-grade-record', label: 'Import grade record', order: 15, run: (c) => { ran = c; } });
+  b.render();
+  b.click(b.button('Import grade record'));
+  assert.ok(ran && ran.doc);
+  b.click(b.button('Go to the Map'));
+  assert.equal(b.state.view, 'overview'); // no Map registered in this build yet: shell falls back to the first view
+});
+
+test('non-empty progress: credits, bar labels, critical path, Show on map emits the event', () => {
+  const b = boot();
+  const events = [];
+  b.ctx.on('map:showCriticalPath', () => events.push('crit'));
+  b.ctx.update((s) => { s.store.docs[s.store.current].completed.push({ code: 'IDI0230', grade: 85 }); });
+  const t = textOf(b.app);
+  assert.match(t, /\d+ \/ \d+ credits passed/);
+  assert.match(t, /Passed: \d+ credits/);
+  assert.match(t, /In plan: \d+ credits/);
+  assert.match(t, /Remaining: \d+ credits/);
+  assert.match(t, /Critical path \(\d+\)/);
+  assert.match(t, /Semesters left/);
+  assert.match(t, /pending official UASD conversion table/);
+  assert.doesNotMatch(t, /Nothing marked yet/);
+  b.click(b.button('Show on map'));
+  eq(events, ['crit']);
+});
+
+test('credit cap persists via settings, invalid values fall back to 18', () => {
+  const b = boot();
+  const input = () => find(b.app, (n) => n.tag === 'input' && n.attrs.id === 'ov-cap')[0];
+  input().listeners.change[0]({ target: { value: '12' } });
+  assert.equal(b.sandbox.PensumUI.store.loadSettings().creditCap, 12);
+  assert.match(textOf(b.app), /of 12 credits used/);
+  input().listeners.change[0]({ target: { value: '99' } });
+  assert.equal(b.sandbox.PensumUI.store.loadSettings().creditCap, 18);
+  assert.match(textOf(b.app), /Credit cap must be a whole number from 1 to 30/);
+  assert.match(textOf(b.app), /of 18 credits used/);
+});
+
+test('Add / Add all put courses in doc.interested once, without touching completed', () => {
+  const b = boot();
+  const code = b.ctx.summary().nextTerm.items.find((i) => !i.placeholder).code;
+  b.click(find(b.app, (n) => n.tag === 'button' && n.attrs['aria-label'] === 'Add ' + code + ' to plan')[0]);
+  eq(b.ctx.doc().interested, [code]);
+  assert.equal(find(b.app, (n) => n.tag === 'button' && n.attrs['aria-label'] === 'Add ' + code + ' to plan').length, 0);
+  b.click(b.button('Add all to plan'));
+  const all = b.ctx.summary().nextTerm.items.filter((i) => !i.placeholder).map((i) => i.code);
+  const interested = b.ctx.doc().interested;
+  assert.equal(new Set(interested).size, interested.length);
+  for (const c of all) assert.ok(interested.includes(c));
+  assert.equal(b.ctx.doc().completed.length, 0);
+});
+
+test('warnings list appears (collapsed) for orphaned codes and invalid grades', () => {
+  const b = boot();
+  b.ctx.update((s) => { const d = s.store.docs[s.store.current]; d.completed.push({ code: 'ZZZ9999', grade: 90 }, { code: 'IDI0230', invalid: true, rawGrade: 'x' }); });
+  const t = textOf(b.app);
+  assert.match(t, /Warnings/);
+  assert.match(t, /Codes not in this program/);
+  assert.match(t, /ZZZ-?9999/);
+  assert.match(t, /Invalid grades/);
+  assert.equal(find(b.app, (n) => n.tag === 'details').filter((n) => /warning/.test(textOf(n))).length >= 1, true);
+});
