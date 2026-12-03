@@ -2,12 +2,16 @@
 
 Offline, single-file tool for UASD students. Open `index.html` directly (file://, no network, no frameworks, no npm dependencies). It lets you:
 
-1. **Progress** - mark completed courses (with optional grades), see which courses are available now ranked by importance, which are blocked and why, and elective-slot progress.
-2. **Sections** - load a sections JSON, pick at most one section per course, see the weekly grid with conflicts highlighted and the total credits.
-3. **Convalidation** - for two programs of the same university, see which target courses a grade record covers.
+1. **Overview** (landing view) - credits passed / in plan / remaining, credit-weighted average, semesters left with the critical path ("Show on map"), a next-term recommendation with an adjustable credit cap, and elective-slot progress. With no progress yet it offers "Go to the Map", "Import grade record" and "Try with sample progress".
+2. **Map** - the pensum as semester columns of course cards. Hover or focus a card to draw its prerequisite links (ancestors solid, descendants dashed); click selects, double-click / Space / Enter marks a course passed. Each semester has a menu to mark or unmark the whole semester.
+3. **Marking and undo** - every change shows a toast with Undo; Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes, including imports and exam changes. Blocked courses explain what is missing and can be marked anyway.
+4. **Plan** - the full list: mark completed courses with optional grades, see which courses are available now ranked by importance, which are blocked and why, and elective-slot progress.
+5. **Sections** - load a sections JSON, pick at most one section per course, see the weekly grid with conflicts highlighted and the total credits.
+6. **Exams** - define convalidation exams (empty by default, user-defined) and mark the ones you passed; the exempted courses count as passed for credits and prerequisites, never for the grade average.
+7. **Convalidation** - for two programs of the same university, see which target courses a grade record covers.
+8. **Imports (Data menu)** - Import pensum / Manage programs (add a program from a raw UASD extract or an exported program JSON), Import grade record (paste or load a portal record, preview, then confirm), Import / Export progress, Import / Export exam definitions.
 
-4. **Exams** - define convalidation exams (empty by default, user-defined) and mark the ones you passed; the exempted courses count as passed for credits and prerequisites, never for the grade average.
-5. **Data menu** - Import pensum / Manage programs (add a program from a raw UASD extract or an exported program JSON), Import grade record (paste or load a portal record, preview, then confirm), Import / Export progress, Import / Export exam definitions.
+The app reopens on the last view you used (`settings.lastView`).
 
 Progress autosaves to `localStorage` (one document per program id, keys `pc/v2/progress/<id>`; see `docs/store.md`).
 

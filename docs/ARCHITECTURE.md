@@ -24,10 +24,10 @@ src/ui/                   DOM code                           namespace: globalTh
   exams.js                "Exams" view (order 45) + exam definition import/export  [T9u]
   progress-io.js          Data actions: import / export / reset progress           [T3u]
   importers.js            grade-record importer dialog                             [T2u]
-  map.js                  map visualizer (stub)                                    [T5u]
-  dashboard.js            overview dashboard (stub)                                [T6u]
-  marker.js               marking interactions, undo/redo (stub)                   [T7u]
-  views/progress.js       "Progress" view      (order 30)
+  map.js                  "Map" view (order 20): semester columns, links, critical path [T5u]
+  dashboard.js            "Overview" view (order 10, default landing view)         [T6u]
+  marker.js               marking interactions, global undo/redo, toasts           [T7u]
+  views/progress.js       "Plan" view, id `progress` (order 30)
   views/sections.js       "Sections" view      (order 40)
   views/convalidation.js  "Convalidation" view (order 50)
 src/app.js                shell / router: builds ctx, renders header, tabs, banners, the current view
@@ -61,7 +61,10 @@ exports.
 ```js
 PensumUI.registerView({ id, label, order, render(root, ctx) })
 // Top-level tab. render appends to `root` and/or returns a node/array. Same id replaces.
-// Order slots: Overview 10, Map 20, Plan 30, Sections 40, Convalidation 50.
+// Order slots: Overview 10, Map 20, Plan 30 (view id `progress`, kept for compatibility),
+// Sections 40, Exams 45, Convalidation 50.
+// Landing view: settings.lastView if it is still registered, else `overview`, else the first by order.
+// ctx.navigate(id) saves it as settings.lastView.
 
 PensumUI.registerDataAction({ id, label, order, danger?, run(ctx) })
 // Entry in the header "Data" menu.
@@ -95,6 +98,45 @@ PensumUI.programPicker = (ctx) => element    // optional header slot, owned by u
 `pc/v2/progress/<programId>`, `pc/v2/programs`, `pc/v2/exams`, `pensum-comparator/sections@1`. The shell
 starts from `UI.programs.merged()` (built-ins + imported) and `UI.store.setNotifier(addBanner)` surfaces quota
 errors. The render guard covers header, banners, tabs and the view.
+
+### Event contract between modules (`ctx.emit` / `ctx.on`)
+
+| Event | Emitted by | Payload | Consumer |
+| --- | --- | --- | --- |
+| `course:activate` | map | `{code, shiftKey, altKey, source:'map', intent:'select'\|'details'\|'toggle', key?}` | marker acts on `toggle` (mark/unmark) and `details` (popover); `select` is ignored |
+| `semester:menu` | map (column header button) | `{semester, codes, anchor}` | marker: "Mark semester passed" / "Unmark semester" |
+| `map:showCriticalPath` | dashboard, after `ctx.navigate('map')` | none | map: turns the critical path on, clears the selection and re-renders |
+
+The shell calls `PensumUI.marker.attach(ctx)` right before the first render (idempotent; the marker also
+self-attaches on the next tick). **Undo/redo is global and lives in the marker**: on every `change` event each
+loaded progress doc is fingerprinted (ignoring `updatedAt`) and the previous snapshot is pushed on that program's
+stack (50 steps, memory only), so any module's change (imports, exams, Plan checkboxes) is undoable without touching
+that module. Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; ignored while a form control has focus. See `docs/marker.md`.
+
+### Store keys and safety copies (`docs/store.md`)
+
+| Key | Content |
+| --- | --- |
+| `pc/v2/settings` | `passingGrade`, `creditCap` (Overview next-term cap, 1-60, default 18), `lastView`, `theme`, `currentProgram` |
+| `pc/v2/progress/<programId>` | one progress doc per program |
+| `pc/v2/programs`, `pc/v2/exams`, `pensum-comparator/sections@1` | imported programs, exam definitions, sections |
+| `pc/v2/migration-pending` | set while a v1 -> v2 migration is unfinished; retried on the next load |
+| `<key>.v1-backup` | the v1 store, kept after a successful migration |
+| `<key>.corrupt-<ts>` | raw copy of unreadable data, kept before any overwrite |
+| `<key>.future-<ts>` | raw copy of data written by a newer schema, kept before any overwrite |
+| `pc/v2/exams.invalid-<ts>` | raw copy of exam definitions that failed validation (see `UI.exams.problems`) |
+
+Backups survive "Reset saved data". `UI.exams.problems` is the list of load problems for the exam definitions;
+the shell shows it as the `exams-load` banner.
+
+### Core details other modules rely on
+
+- `PensumCore.registerGradeScale({id, toPoints})` / `unregisterGradeScale(id)` / `listGradeScales()`: the registry is
+  module-global, so a registered scale affects every later caller; unregister it (tests do) when done. The Overview
+  shows the 4-point index only once a scale is registered.
+- `PensumCore.RECORD_AUTO_ACCEPT` / `RECORD_FUZZY_THRESHOLD` (`core/records.js`): fuzzy matches of grade-record rows at
+  or above the auto-accept score are accepted without asking, but every auto-accepted row is listed in the importer
+  preview and can be toggled off before confirming.
 
 Views must change progress only through `ctx.update` (pure editing helpers live in core:
 `setPassed`, `setGrade`, `toggleInterest`, `mergeProgress`).
