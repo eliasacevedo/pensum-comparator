@@ -1,10 +1,64 @@
 # Pensum Comparator
 
-Offline, single-file tool for UASD students. (Full documentation is completed with the UI; this section covers data tooling.)
+Offline, single-file tool for UASD students. Open `index.html` directly (file://, no network, no frameworks, no npm dependencies). It lets you:
 
-## Tests
+1. **Progress** - mark completed courses (with optional grades), see which courses are available now ranked by importance, which are blocked and why, and elective-slot progress.
+2. **Sections** - load a sections JSON, pick at most one section per course, see the weekly grid with conflicts highlighted and the total credits.
+3. **Convalidation** - for two programs of the same university, see which target courses a grade record covers.
 
-`npm test` (or `node --test`). Note: `node --test tests/` fails on Node 25 (the directory is treated as a module); use one of the two forms above.
+Progress autosaves to `localStorage` (one document per program id).
+
+## Build and run
+
+```
+node scripts/build.mjs     # writes index.html (inlines src/styles.css, src/core.js, data/uasd/programs.json, src/app.js)
+open index.html            # or double-click it
+npm test                   # same as: node --test
+```
+
+Layout: `src/core.js` (pure logic, `globalThis.PensumCore`, inlined as a classic script; tests load it with `import '../src/core.js'`), `src/app.js` (UI), `scripts/normalize.mjs` + `scripts/adapters/` (data), `scripts/extractors/` (browser extractor), `tests/`.
+
+## Domain rules
+
+- **Prerequisites**: `,` = AND, `/` = OR, and OR binds tighter than AND. `IDI0230 / IDI0210, IDI0240` = (IDI0230 or IDI0210) and IDI0240. Parsed to CNF (array of OR-groups, duplicates removed). Parentheses are stripped; tokens that are not `AAA9999` (for example `bpLEMI-12`) are dropped and shown as data notes.
+- **All rule**: a token `XXX0000` (thesis) means all required courses passed and all elective-slot credits filled. It is not a graph edge.
+- **Codes** are normalized to uppercase without dash (`IDI-0230` and `idi 0230` become `IDI0230`).
+- **Equivalence**: if course A lists B as equivalent, A and B satisfy each other (courses, prerequisites, convalidation) across all loaded programs. It is symmetric but deliberately **not transitive**: the source data has hub codes (LET0130 is listed by both LET0110 and LET0120), and a transitive closure would wrongly make those two the same course.
+- **Passing grade**: default 70 (0-100), configurable. An entry without a grade counts as passed; a grade below the passing grade does not.
+- **Elective slots**: `language` (and `generic`) slots are filled by passed `elective` courses of the program (equivalent electives count once); `other-department` slots by any passed course that is not part of the program (credits taken from the data, else assumed 3 and flagged). Filled credits are capped at the slot size.
+- **Availability**: not passed and every OR-group has a satisfied token (and the all rule when present). Blocked courses list their missing groups, for example "needs IDI0240 and (IDI1250 or IDI1210)".
+- **Importance**: score = number of distinct transitive descendants in the program graph (tokens that map, via equivalence, to courses of the same program). Tiers use nearest-rank percentiles over courses with score > 0: **critical** >= P85 (the max-scoring course is always critical), **high** >= P50, **medium** otherwise; score 0 is **terminal**. Available courses sort by score desc, semester asc, code.
+- **Convalidation**: a target course is convalidated when the record has a passing entry with the same code or an equivalent. Percentage = convalidated required credits / total required credits of the target. Source courses not in the target are reported as non-transferring (they can only fill its other-department slot). The target's availability is recomputed after convalidation.
+
+## Data formats
+
+All files are JSON; unknown fields are ignored on import and unknown course codes are kept and reported.
+
+**Progress** (`pensum-comparator/progress@1`), also used as the grade record for convalidation:
+
+```json
+{"schema":"pensum-comparator/progress@1","university":"UASD","programId":"P-LEMI","passingGrade":70,
+ "completed":[{"code":"IDI-0230","grade":85,"term":"2025-1"}],
+ "plan":{"term":"2027-1","sections":[{"courseCode":"IDI0240","section":"01"}]},
+ "interested":["IDI0240"]}
+```
+
+`grade` and `term` are optional. Quick paste import (Import dialog): one entry per line, `CODE [grade]`, separated by space, tab, comma or semicolon; `#` starts a comment line.
+
+**Sections** (`pensum-comparator/sections@1`). Days: `LU MA MI JU VI SA DO`; times `HH:MM`. A meeting ending exactly when another starts is not a conflict. Bad rows are reported and skipped, never fatal.
+
+```json
+{"schema":"pensum-comparator/sections@1","university":"UASD","term":"2027-1",
+ "sections":[{"courseCode":"IDI-0230","section":"01","nrc":"12345","professor":"...","campus":"Sede Central",
+   "modality":"presencial","capacity":30,
+   "meetings":[{"day":"LU","start":"08:00","end":"10:00","room":"..."}]}]}
+```
+
+A converter for the real UASD offering will come later.
+
+**Convalidation result** export: `pensum-comparator/convalidation@1` with source, target, passing grade, credits, percentage, convalidated/pending/non-transferring courses, slots and available codes.
+
+**Program data** (`data/<university>/programs.json`, produced by the normalizer): programs with `id, name, school, plan, university` and `courses[]` of `{ code, displayCode, name, ht, hp, credits, semester, kind, prereqRaw, prereq: {groups, all}, equivalents, warnings, slotType? }`. `kind` is `required | elective | elective-slot | thesis`.
 
 ## Adding a new program
 

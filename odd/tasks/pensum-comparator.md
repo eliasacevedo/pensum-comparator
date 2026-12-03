@@ -42,7 +42,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - [x] T2 Core logic + tests: prereq parser, equivalence closure, availability, importance tiers, elective-slot credits, convalidation, section conflicts. Route: delegated writer.
 - [x] T3 Single-page UI (Progress / Sections / Convalidation tabs) + `scripts/build.mjs` → `index.html`. Route: delegated writer.
 - [ ] T1b Generic normalizer (`scripts/normalize.mjs` + `scripts/adapters/`) and browser extractor (`scripts/extractors/uasd-pensum.js`). Done, see evidence.
-- [ ] T4 README with data formats (progress, sections, grade record). Route: delegated writer.
+- [x] T4 README with data formats (progress, sections, grade record). Route: delegated writer.
 
 ## Acceptance criteria
 - `node --test tests/` passes.
@@ -60,6 +60,8 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - T1b done: generic normalize CLI (upsert by id, sorted, idempotent, validation + exit code), adapter registry, extractor, tests; `node --test` 49/49. Runner is `npm test` / `node --test` (not `node --test tests/` on Node 25). programs.json now sorted by id (LEMF, LEMI, PSIC).
 
 - T3 done: UI (src/app.js, styles.css, template) + scripts/build.mjs -> index.html (119.6 KiB). `node --test` 53/53. Smoke: Playwright MCP blocks file: URLs, so (not circumvented) the real inline scripts were executed in a node vm fake DOM rendering all three tabs, plus syntax check and embedded-data assertions (tests/build.test.mjs). No real-browser visual check done.
+
+- T4 done: README complete (what/build/domain rules/formats/adding a program/adapters).
 
 ## Next step
 T1–T4 via one delegated writer.
