@@ -528,14 +528,48 @@ test('landing view: Overview by default; the last view is remembered and restore
 });
 
 test('the marker is attached explicitly by the shell before the first render', () => {
+  // Source order in the shipped app script: the shell's attach call comes before its first render() call.
+  const app = scripts[2];
+  const attachAt = app.indexOf('UI.marker.attach(ctx)');
+  const firstRenderAt = app.lastIndexOf('  render();\n})(globalThis);');
+  assert.ok(attachAt > 0 && firstRenderAt > attachAt, 'attach precedes the first render in app.js');
+  // Behaviour: the marker's own self-attach is a timer that cannot have fired in this synchronous test, so history only records if the shell attached it.
   const b = boot({}, { view: null });
   assert.equal(b.sandbox.PensumUI.marker.canUndo(), false);
-  assert.ok(b.sandbox.PensumUI.marker.attach(b.ctx) !== false); // idempotent re-attach does not throw
   const add = (code) => b.ctx.update((s) => { b.ctx.doc().completed.push({ code }); });
   add('IDI0230'); add('FIL0110');
   assert.equal(b.sandbox.PensumUI.marker.canUndo(), true);
   b.sandbox.PensumUI.marker.undo();
   assert.equal(b.ctx.doc().completed.map((e) => e.code).join(), 'IDI0230');
+  assert.ok(b.sandbox.PensumUI.marker.attach(b.ctx) !== false); // idempotent re-attach does not throw
+});
+
+test('navigate still renders when settings cannot be saved, and does not retry the failing write for the same view', () => {
+  const b = boot({}, { view: null });
+  let writes = 0;
+  const realSet = b.sandbox.localStorage.setItem;
+  b.sandbox.localStorage.setItem = (k, v) => { if (k === 'pc/v2/settings') { writes++; const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e; } return realSet(k, v); };
+  b.ctx.navigate('map');
+  assert.equal(b.state.view, 'map');
+  assert.match(b.app.children.map(textOf).join(' '), /Critical path|Semester/);
+  const first = writes;
+  assert.ok(first >= 1);
+  b.ctx.navigate('map'); b.ctx.navigate('map');
+  assert.equal(writes, first, 'no retry while the view is unchanged');
+  b.ctx.navigate('progress');
+  assert.equal(b.state.view, 'progress');
+});
+
+test('dashboard "Show on map" through the real shell: the Map opens with the critical path switched on', () => {
+  const b = boot({ 'pc/v2/settings': JSON.stringify({ schema: 2, currentProgram: 'P-LEMI' }), ...{} }, { view: null });
+  b.ctx.update(() => { b.ctx.doc().completed.push({ code: 'IDI0230', grade: 85 }); });
+  assert.equal(b.state.view, 'overview');
+  b.click(b.button(b.app, 'Show on map'));
+  assert.equal(b.state.view, 'map');
+  assert.equal(b.ctx.viewState('map', {}).showCritical, true);
+  const toggle = find(b.app, (n) => n.attrs && n.attrs['data-action'] === 'critical-path')[0];
+  assert.ok(toggle, 'the critical path toggle is rendered');
+  assert.equal(toggle.attrs['aria-pressed'], 'true');
 });
 
 test('styles: header children and the program picker never exceed the viewport width', () => {
@@ -544,4 +578,14 @@ test('styles: header children and the program picker never exceed the viewport w
   assert.match(css, /header\.top select \{ max-width: 100%;/);
   assert.match(css, /main select, main label \{ max-width: 100%; \}/);
   assert.match(css, /main details \{ overflow-x: auto; \}/); // wide tables scroll inside their section
+});
+
+test('the very first mark of a fresh session is undoable and shows the Undo toast (the doc is created lazily)', () => {
+  const b = boot({}, { view: null });
+  assert.equal(Object.keys(b.store.docs).length, 1, 'the landing view created the current doc');
+  b.ctx.emit('course:activate', { code: 'IDI0230', intent: 'toggle', source: 'map' });
+  assert.equal(b.ctx.doc().completed.length, 1);
+  assert.equal(b.sandbox.PensumUI.marker.canUndo(), true);
+  assert.equal(b.sandbox.PensumUI.marker.undo(), true);
+  assert.equal(b.ctx.doc().completed.length, 0);
 });

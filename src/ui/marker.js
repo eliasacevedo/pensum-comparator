@@ -116,8 +116,11 @@
     detach();
     ensureStyle();
     const s = current = { ctx, offs: [], histories: new Map(), last: new Map(), suppress: false, pending: null, region: null, toastCount: 0, popover: null, token: 0 };
+    try { ctx.doc(); } catch (_) { /* no current program yet */ } // make sure the current doc exists so its first edit is undoable
     snapshotAll(s);
     s.offs.push(ctx.on('change', () => onChange(s)));
+    // Docs are created lazily by views (ctx.doc()); baseline them as soon as they render, before the user's first edit.
+    s.offs.push(ctx.on('render', () => { for (const [id, d] of Object.entries(docs(s))) if (!s.last.has(id)) s.last.set(id, clone(d)); }));
     s.offs.push(ctx.on('course:activate', (e) => onActivate(s, e)));
     s.offs.push(ctx.on('semester:menu', (e) => onSemesterMenu(s, e)));
     if (typeof document !== 'undefined' && document.addEventListener) {

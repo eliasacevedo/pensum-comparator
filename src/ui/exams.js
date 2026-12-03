@@ -55,6 +55,16 @@
     try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(all)); return true; } catch (_) { return false; }
   }
   const FAIL_BANNER = { id: 'exams-save', kind: 'bad', text: 'Could not save exam definitions to browser storage (full or disabled). They are kept for this session only: export them (Data > Export exam definitions) to keep them.' };
+  /** True when a raw copy of exactly this text is already kept: load() runs on every boot, so copy each distinct text once. */
+  function hasInvalidCopy(text) {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(KEY + '.invalid-') && localStorage.getItem(k) === text) return true;
+      }
+    } catch (_) { /* treat as no copy */ }
+    return false;
+  }
   /**
    * Reads the stored definitions. Anything that is dropped (bad JSON, invalid definitions) is reported in
    * `UI.exams.problems`, and a raw copy of the stored text is kept under <KEY>.invalid-<ts> before a later
@@ -73,7 +83,7 @@
         list = v.exams;
         if (v.errors.length) problems.push('Some saved exam definitions were invalid and ignored.', ...v.errors);
       } else if (parsed !== null) problems.push('Saved exam definitions were unreadable and ignored.');
-      if (problems.length) { try { localStorage.setItem(KEY + '.invalid-' + Date.now(), text); } catch (_) { /* best effort */ } }
+      if (problems.length && !hasInvalidCopy(text)) { try { localStorage.setItem(KEY + '.invalid-' + Date.now(), text); } catch (_) { /* best effort */ } }
     }
     cache = list; C.setExamDefs(merged(list));
     return list;
@@ -137,13 +147,14 @@
     }
     function passForm(e, rec) {
       const date = h('input', { type: 'date', value: (rec && rec.passedAt) || '', 'aria-label': 'Date passed' });
-      const score = h('input', { type: 'number', class: 'grade', min: 0, max: e.minScore != null ? 100 : undefined, step: 'any', value: rec && rec.score != null ? rec.score : '', placeholder: e.minScore != null ? 'score (min ' + e.minScore + ')' : 'score', 'aria-label': 'Score' });
+      const top = C.examMaxScore(e);
+      const score = h('input', { type: 'number', class: 'grade', min: 0, max: top, step: 'any', value: rec && rec.score != null ? rec.score : '', placeholder: e.minScore != null ? 'score (min ' + e.minScore + ')' : 'score', 'aria-label': 'Score (0 to ' + top + ')' });
       const need = (e.requiresExams || []).filter((id) => (states.get(id) || {}).state !== 'passed');
       const locked = need.length > 0;
       const save = () => {
         const raw = score.value.trim();
         const n = Number(raw);
-        if (e.minScore != null && raw !== '' && !(Number.isFinite(n) && n >= 0 && n <= 100)) { st.msg = { kind: 'bad', text: 'Enter the score as a number from 0 to 100.' }; return ui.render(); }
+        if (raw !== '' && !(Number.isFinite(n) && n >= 0 && n <= top)) { st.msg = { kind: 'bad', text: 'Enter the score as a number from 0 to ' + top + '.' }; return ui.render(); }
         if (e.minScore != null && raw !== '' && n < e.minScore) st.msg = { kind: '', text: 'Recorded as attempted: ' + n + ' is below the minimum ' + e.minScore + ', so "' + e.name + '" grants nothing and does not unlock the next exam.' };
         else if (e.minScore != null && raw === '') st.msg = { kind: '', text: 'Marked as passed without a score (score not recorded). Enter the score to confirm it reaches ' + e.minScore + '.' };
         else st.msg = null;
@@ -199,7 +210,7 @@
         e.mappingConfidence === 'inferred' ? h('div', { class: 'msg' }, 'Course mapping is inferred, not official. ' + (e.mappingNote || 'Confirm with the issuing office.')) : null,
         conflicts.length ? h('div', { class: 'msg' }, 'The notice says you must not be enrolled in a level of that language, but your plan or interest list has ' + conflicts.map(C.displayCode).join(', ') + ' (advisory: the app cannot see your real enrollment).') : null,
         bits.length ? h('ul', {}, bits) : null,
-        elig.length || e.requirements ? h('details', {}, h('summary', {}, 'Requirements (from the official notice)'),
+        elig.length || e.requirements ? h('details', {}, h('summary', {}, e.source.kind === 'official' ? 'Requirements (from the official notice)' : 'Requirements'),
           h('blockquote', { lang: 'es', style: 'margin:.4rem 0 .4rem 1rem' },
             elig.length ? h('ul', {}, elig.map((t) => h('li', {}, t))) : null,
             e.requirements ? h('p', {}, e.requirements) : null)) : null,
@@ -209,13 +220,15 @@
       const rec = passedRec(e.id);
       const builtin = isBuiltinId(e.id);
       const over = isOverride(e);
-      const sessionsOnly = !e.minScore && !e.fee && !e.contact && !(e.deadlines || []).length && !(e.eligibility && e.eligibility.notes);
+      // Notice details (fee, deadlines, sessions, contact, minimum score, eligibility notes) render through official(); a plain user exam keeps the one-line requirements.
+      const hasNotice = e.minScore != null || !!e.fee || !!e.contact || (e.deadlines || []).length > 0 || (e.sessions || []).length > 0 || !!(e.eligibility && (e.eligibility.notes || []).length);
+      const showNotice = e.source.kind === 'official' || hasNotice;
       return h('div', { class: 'card' },
         h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, e.name), sourceBadge(e), over ? h('span', { class: 'badge medium' }, 'Edited copy') : null, stateBadge(e, rec)),
         h('ul', {}, grantsText(e).map((t) => h('li', {}, t))),
         e.requiresExams ? h('p', { class: 'muted' }, 'Requires first: ' + e.requiresExams.map((id) => examName(id) + ((states.get(id) || {}).state === 'passed' ? ' (passed)' : ' (not passed)')).join('; ')) : null,
-        e.source.kind === 'official' || e.minScore != null || e.fee || e.sessions ? official(e) : null,
-        sessionsOnly && e.source.kind !== 'official' && e.requirements ? h('p', { class: 'muted' }, 'Requirements: ' + e.requirements) : null,
+        showNotice ? official(e) : null,
+        !showNotice && e.requirements ? h('p', { class: 'muted' }, 'Requirements: ' + e.requirements) : null,
         e.maxAttempts ? h('p', { class: 'muted' }, 'Max attempts: ' + e.maxAttempts) : null,
         e.source.kind !== 'official' ? h('p', { class: 'muted' }, 'Not verified against an official source' + (e.source.note ? ': ' + e.source.note : '') + '.') : null,
         e.source.url ? h('p', {}, h('a', { href: e.source.url, target: '_blank', rel: 'noopener noreferrer' }, e.source.url)) : null,
@@ -273,7 +286,7 @@
         programs: e ? [...e.programIds] : [program.id],
         codes: e ? e.grants.map((g) => g.code) : [],
         extraCodes: '', bands: e && e.levelRule ? C.formatBandsText(e.levelRule) : '',
-        requirements: e ? e.requirements || '' : '', maxAttempts: e && e.maxAttempts ? e.maxAttempts : '', minScore: e && e.minScore != null ? e.minScore : '',
+        requirements: e ? e.requirements || '' : '', maxAttempts: e && e.maxAttempts ? e.maxAttempts : '', minScore: e && e.minScore != null ? e.minScore : '', maxScore: e && e.maxScore != null ? e.maxScore : '',
         kind: e ? e.source.kind : 'user', url: e ? e.source.url || '' : '', note: e ? e.source.note || '' : '',
         credits: e ? Object.fromEntries(e.grants.filter((g) => g.credits != null).map((g) => [g.code, g.credits])) : {},
       };
@@ -293,7 +306,7 @@
         return row;
       });
       const box = h('div', { style: 'max-height:14rem;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:.4rem' }, items);
-      const search = h('input', { type: 'text', placeholder: 'Search courses...', oninput: (ev) => { const q = ev.target.value.toLowerCase(); for (const r of items) r.style.display = r.dataset.s.includes(q) ? '' : 'none'; } });
+      const search = h('input', { type: 'text', 'aria-label': 'Search courses', placeholder: 'Search courses...', oninput: (ev) => { const q = ev.target.value.toLowerCase(); for (const r of items) r.style.display = r.dataset.s.includes(q) ? '' : 'none'; } });
       const submit = () => {
         const extra = d.extraCodes.split(/[\s,;]+/).filter(Boolean);
         const bandsParsed = C.parseBandsText(d.bands);
@@ -306,10 +319,12 @@
           grants: [...new Set([...d.codes, ...extra])].map((code) => (d.credits[code] != null ? { code, credits: d.credits[code] } : { code })),
           requirements: d.requirements, maxAttempts: d.maxAttempts === '' ? null : d.maxAttempts,
           minScore: d.minScore === '' ? null : d.minScore,
+          maxScore: d.maxScore === '' ? null : d.maxScore,
           // an edited copy of an official definition is no longer the official text
           source: { ...(base.source || {}), kind: isBuiltinId(id) && d.kind === 'official' ? 'user' : d.kind, url: d.url, note: isBuiltinId(id) && d.kind === 'official' ? 'Edited copy of the official definition. ' + d.note : d.note },
         };
         if (bandsParsed.bands.length) def.levelRule = { type: 'score-bands', bands: bandsParsed.bands };
+        else delete def.levelRule; // clearing the bands textarea clears the rule (the spread above would keep the old one)
         const r = C.validateExam(def, ctx);
         const errs = [...bandsParsed.errors, ...r.errors];
         if (errs.length) { st.msg = { kind: 'bad', text: 'Cannot save this exam.', list: errs }; return ui.render(); }
@@ -329,6 +344,7 @@
         h('label', { style: 'display:block;margin:.4rem 0' }, 'Requirements', h('br'), h('textarea', { rows: 2, style: 'width:100%', oninput: (ev) => { d.requirements = ev.target.value; } }, d.requirements)),
         text('maxAttempts', 'Max attempts (optional)', { type: 'number', min: 1 }),
         text('minScore', 'Minimum score to pass (optional)', { type: 'number', min: 0 }),
+        text('maxScore', 'Top of the score scale (optional, default 100)', { type: 'number', min: 1 }),
         h('div', { class: 'row' },
           h('label', {}, 'Source ', h('select', { onchange: (ev) => { d.kind = ev.target.value; } }, C.EXAM_SOURCE_KINDS.map((k) => h('option', { value: k, selected: k === d.kind }, SOURCE_LABEL[k])))),
           h('label', { style: 'flex:1' }, 'Source URL ', h('input', { type: 'text', style: 'width:100%', value: d.url, oninput: (ev) => { d.url = ev.target.value; } }))),
@@ -373,7 +389,7 @@
   UI.registerView({ id: 'exams', label: 'Exams', order: 45, render: (mount, ui) => examsView(ui) });
 
   function importDefinitions(ctx) {
-    const input = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+    const input = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none', 'aria-label': 'Exam definitions file' });
     input.addEventListener('change', async () => {
       const f = input.files[0];
       input.remove();

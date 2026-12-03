@@ -207,9 +207,9 @@
   function warningsCard(ctx, sum) {
     let limits = [];
     try {
-      const C = ctx.C;
+      const C = ctx.C || root.PensumCore; // same source as gradeCard: never skip silently when the shell context lacks `C`
       if (C && typeof C.examLimits === 'function') limits = C.examLimits(ctx.program(), ctx.doc(), undefined, undefined, ctx.core) || [];
-    } catch (err) { limits = []; }
+    } catch (err) { limits = []; if (typeof console !== 'undefined' && console.warn) console.warn('Overview: exam limits unavailable', err); }
     const groups = warningGroups(sum, limits);
     const total = groups.reduce((a, g) => a + g.items.length, 0);
     if (!total) return null;
@@ -228,7 +228,7 @@
       ctx.update(() => {
         const d = ctx.doc();
         for (const code of codes) {
-          d.completed = d.completed.filter((e) => e.code !== code);
+          d.completed = (d.completed || []).filter((e) => e.code !== code);
           d.completed.push({ code, grade: 80, source: 'manual' });
         }
       });

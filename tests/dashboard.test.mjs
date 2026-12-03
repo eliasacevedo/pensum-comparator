@@ -116,8 +116,9 @@ test('empty progress shows the friendly card; the sample button needs confirmati
   const doc = b.ctx.doc();
   assert.ok(doc.completed.length > 0 && doc.completed.every((e) => e.grade === 80));
   assert.doesNotMatch(textOf(b.app), /Nothing marked yet/);
-  assert.match(textOf(b.app), /Average grade/);
-  assert.match(textOf(b.app), /80/);
+  const gradeCard = find(b.app, (n) => n.tag === 'section' && /Average grade/.test(textOf(n)))[0];
+  assert.ok(gradeCard, 'the Average grade card is rendered');
+  assert.match(textOf(gradeCard), /Average grade[\s\S]*\b80(\.0+)?\b/);
 });
 
 test('empty card buttons navigate to the Map (when registered) and run the grade-record import action', () => {
@@ -128,7 +129,8 @@ test('empty card buttons navigate to the Map (when registered) and run the grade
   b.click(b.button('Import grade record'));
   assert.ok(ran && ran.doc);
   b.click(b.button('Go to the Map'));
-  assert.equal(b.state.view, b.sandbox.PensumUI.getViews().some((v) => v.id === 'map') ? 'map' : 'overview'); // falls back to the first view when no Map is registered
+  assert.ok(b.sandbox.PensumUI.getViews().some((v) => v.id === 'map'), 'the Map view is registered');
+  assert.equal(b.state.view, 'map');
 });
 
 test('non-empty progress: credits, bar labels, critical path, Show on map emits the event', () => {
@@ -184,4 +186,27 @@ test('warnings list appears (collapsed) for orphaned codes and invalid grades', 
   assert.match(t, /ZZZ-?9999/);
   assert.match(t, /Invalid grades/);
   assert.equal(find(b.app, (n) => n.tag === 'details').filter((n) => /warning/.test(textOf(n))).length >= 1, true);
+});
+
+test('the sample button does not throw when the progress doc has no completed list', () => {
+  const b = boot();
+  b.ctx.doc().completed = undefined;
+  b.render();
+  b.click(b.button('Try with sample progress'));
+  assert.ok(b.ctx.doc().completed.length > 0 && b.ctx.doc().completed.every((e) => e.grade === 80));
+});
+
+test('Warnings card renders an exam-limit warning through the real shell context (integration, not only warningGroups)', () => {
+  const exam = { schema: 'pensum-comparator/exam@1', id: 'ex-min', university: 'UASD', programIds: ['P-LEMI'], name: 'Placement X', grants: [{ code: 'IDI0240' }], minScore: 50, source: { kind: 'user' } };
+  const doc = { schema: 2, programId: 'P-LEMI', university: 'UASD', passingGrade: 70, completed: [], plan: { term: null, sections: [] }, interested: [], exams: [{ examId: 'ex-min', score: 10 }] };
+  const b = boot({
+    'pc/v2/settings': JSON.stringify({ schema: 2, currentProgram: 'P-LEMI' }),
+    'pc/v2/exams': JSON.stringify({ schema: 'pensum-comparator/exams@1', exams: [exam] }),
+    'pc/v2/progress/P-LEMI': JSON.stringify(doc),
+  });
+  assert.equal(b.ctx.C, b.sandbox.PensumCore);
+  const t = textOf(b.app);
+  assert.match(t, /Warnings/);
+  assert.match(t, /Exam limits/);
+  assert.match(t, /Placement X": score 10 is below the minimum 50/);
 });

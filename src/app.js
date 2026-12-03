@@ -99,6 +99,7 @@
     return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id) });
   }
 
+  let lastViewTried = null;
   const ctx = {
     C, UI,
     get core() { return core; },
@@ -130,7 +131,12 @@
     render: () => render(),
     navigate(id) {
       state.view = id; bus.emit('view', { id });
-      if (UI.store.loadSettings().lastView !== id) UI.store.saveSettings({ lastView: id });
+      // Remembering the view is best effort: a failing save (storage full) must never block navigation,
+      // and the same view is not retried (each failure would re-raise the "storage full" banner).
+      if (id !== lastViewTried) {
+        lastViewTried = id;
+        try { if (UI.store.loadSettings().lastView !== id) UI.store.saveSettings({ lastView: id }); } catch (_) { /* ignore */ }
+      }
       render();
     },
     setPrograms(list) {
