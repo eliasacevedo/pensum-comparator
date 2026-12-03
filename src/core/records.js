@@ -331,7 +331,13 @@
     const pool = passing.length ? passing : rows.filter((r) => r.grade != null);
     let kept;
     if (passing.length) kept = passing.slice().sort((a, b) => (termKey(b) < termKey(a) ? -1 : termKey(b) > termKey(a) ? 1 : 0) || b.grade - a.grade || b.line - a.line)[0];
-    else if (pool.length) kept = pool.slice().sort((a, b) => b.grade - a.grade || b.line - a.line)[0];
+    else if (pool.length) {
+      kept = pool.slice().sort((a, b) => b.grade - a.grade || b.line - a.line)[0];
+      // A later letter-graded attempt (not an F) supersedes a failing numeric one: keep it so the user can opt in.
+      const later = (r) => (termKey(r) !== termKey(kept) ? termKey(r) > termKey(kept) : r.line > kept.line);
+      const letters = rows.filter((r) => r.grade == null && r.letter && !/^F/i.test(r.letter) && later(r));
+      if (letters.length) kept = letters.sort((a, b) => (termKey(b) < termKey(a) ? -1 : termKey(b) > termKey(a) ? 1 : 0) || b.line - a.line)[0];
+    }
     else kept = rows.slice().sort((a, b) => b.line - a.line)[0]; // letter grades only: latest line
     return { kept, dropped: rows.filter((r) => r !== kept) };
   }
@@ -464,6 +470,6 @@
     recordParsers, registerRecordParser, detectRecordParser, parseRecord,
     normalizeRecordName, nameSimilarity, analyzeRecord,
     defaultRecordSelection, buildRecordEntries, applyRecordEntries, summarizeRecordImport,
-    RECORD_FUZZY_THRESHOLD: FUZZY_THRESHOLD,
+    RECORD_FUZZY_THRESHOLD: FUZZY_THRESHOLD, RECORD_AUTO_ACCEPT: AUTO_ACCEPT,
   });
 })(globalThis);

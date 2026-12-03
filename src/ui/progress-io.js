@@ -54,7 +54,7 @@
     const dlg = h('dialog', {},
       h('h3', {}, 'Import progress'),
       h('p', { class: 'muted' }, 'Choose a progress JSON file, or paste JSON / a list of courses. A progress file is merged into the saved progress of its program (the higher grade wins on conflicts).'),
-      h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (e.target.files[0]) ta.value = await readFile(e.target.files[0]); } }),
+      h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (!e.target.files[0]) return; try { ta.value = await readFile(e.target.files[0]); out.replaceChildren(); } catch (err) { out.replaceChildren(msgBox({ kind: 'bad', text: 'Could not read the file: ' + (err && err.message ? err.message : err) })); } } }),
       ta,
       h('label', { class: 'muted', style: 'display:block;margin-top:.5rem' }, replace, ' Replace the saved progress of that program instead of merging (asks for confirmation)'),
       out,

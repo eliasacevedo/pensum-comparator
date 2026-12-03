@@ -8,7 +8,7 @@
  *   recommendNextTerm(program, passed|status, opts) greedy next-term plan under a credit cap
  *   averageGrade(program, doc, opts)                credit-weighted average (0-100) or null
  *   progressSummary(program, status, doc, settings) everything the dashboard needs
- *   registerGradeScale({id, toPoints}), getGradeScale(id), listGradeScales(), isIndexPending(),
+ *   registerGradeScale({id, toPoints}), unregisterGradeScale(id), getGradeScale(id), listGradeScales(), isIndexPending(),
  *   indexPending (always true as an export: the 4-point index is not implemented yet)
  * `passed|status` is either a programStatus() result or a Set/Array of passed codes.
  * `opts.ctx` is the PensumCore context; when missing (or lacking the program) a single-program
@@ -31,6 +31,7 @@
     const n = Number(opts && opts.creditCap);
     return Number.isFinite(n) && n > 0 ? n : DEFAULT_CREDIT_CAP;
   };
+  const safeCredits = (c) => { const n = Number(c && c.credits); return Number.isFinite(n) && n >= 0 ? n : 0; };
   const prereqOf = (c) => c.prereq || parsePrereq(c.prereqRaw);
   const isThesis = (c) => c.kind === 'thesis' || !!prereqOf(c).all;
   const validGrade = (v) => {
@@ -124,7 +125,7 @@
     const cap = capOf(opts);
     const byChain = criticalPath(program, status, opts).length;
     const remaining = Math.max(0, status.credits.total - status.credits.passed);
-    const byCredits = Math.ceil(remaining / cap);
+    const byCredits = Number.isFinite(remaining) ? Math.ceil(remaining / cap) : 0;
     return { byChain, byCredits, estimate: Math.max(byChain, byCredits) };
   }
 
@@ -140,7 +141,8 @@
    * credits desc, semester asc, code. Courses that would exceed the cap are skipped and smaller
    * ones are still tried. Unfilled elective slots are appended as placeholder items
    * ({placeholder: true, slotType}) sized min(unfilled credits, remaining cap).
-   * Returns { items: [{code, credits, reason, ...}], credits, cap }.
+   * Courses whose credits are missing or not a non-negative number are never recommended (listed in `skipped`).
+ * Returns { items: [{code, credits, reason, ...}], credits, cap, skipped }.
    */
   function recommendNextTerm(program, passedOrStatus, opts) {
     const status = resolveStatus(program, passedOrStatus, opts);
@@ -149,16 +151,19 @@
     const rows = status.available.filter((r) => r.course.kind !== 'elective' && !isSlot(r.course));
     const rank = (r) => (r.tier in TIER_RANK ? TIER_RANK[r.tier] : 9);
     rows.sort((a, b) => (rank(a) - rank(b)) || (b.score - a.score) || (Number(interested.has(b.code)) - Number(interested.has(a.code)))
-      || (b.course.credits - a.course.credits) || (semOf(a.course) - semOf(b.course)) || cmp(a.code, b.code));
+      || (safeCredits(b.course) - safeCredits(a.course)) || (semOf(a.course) - semOf(b.course)) || cmp(a.code, b.code));
     const items = [];
     let used = 0;
+    const skipped = [];
     for (const r of rows) {
-      const cr = r.course.credits;
+      const cr = Number(r.course.credits);
+      // malformed credits would turn `used` into NaN and disable the cap for every later course
+      if (!Number.isFinite(cr) || cr < 0) { skipped.push(r.code); continue; }
       if (used + cr > cap) continue;
       used += cr;
       const star = interested.has(r.code) ? ', marked as interested' : '';
       const unlocks = r.score ? 'unlocks ' + r.score + ' course' + (r.score === 1 ? '' : 's') : 'unlocks nothing further';
-      items.push({ code: r.code, name: r.course.name, credits: cr, tier: r.tier, score: r.score, interested: interested.has(r.code), reason: tierLabel[r.tier] + ': ' + unlocks + star });
+      items.push({ code: r.code, name: r.course.name, credits: cr, tier: r.tier, score: r.score, interested: interested.has(r.code), reason: (tierLabel[r.tier] || r.tier || 'other') + ': ' + unlocks + star });
     }
     for (const s of status.slots) {
       const open = s.total - s.filled;
@@ -168,20 +173,22 @@
       used += cr;
       items.push({ code: s.code, name: s.name, credits: cr, placeholder: true, slotType: s.slotType, reason: 'fill elective slot (' + s.slotType + '), ' + open + ' credit' + (open === 1 ? '' : 's') + ' open' });
     }
-    return { items, credits: used, cap };
+    return { items, credits: used, cap, skipped };
   }
 
   // ---------------------------------------------------------------------
   // Average grade
   // ---------------------------------------------------------------------
 
-  const gradeScales = new Map();
+  const gradeScales = new Map(); // module-global: a registered scale affects every later caller (see unregisterGradeScale)
   /** Hook for a future grade-point conversion: { id, toPoints(grade 0..100) -> number }. */
   function registerGradeScale(scale) {
     if (!scale || !scale.id || typeof scale.toPoints !== 'function') throw new Error('Grade scale needs { id, toPoints(grade) }');
     gradeScales.set(String(scale.id), scale);
     return scale;
   }
+  /** Remove a registered scale (tests and hot-swapping UIs). The registry is module-global, shared by every caller. */
+  function unregisterGradeScale(id) { return gradeScales.delete(String(id)); }
   const getGradeScale = (id) => gradeScales.get(String(id)) || null;
   const listGradeScales = () => [...gradeScales.values()];
   const isIndexPending = () => gradeScales.size === 0;
@@ -234,14 +241,14 @@
       const prog = own.get(code);
       const ci = !prog && by[code] == null && info ? info(code) : null;
       const cr = prog ? prog.credits : by[code] != null ? Number(by[code]) : ci ? ci.credits : null;
-      const known = Number.isFinite(cr) && cr > 0;
+      const known = Number.isFinite(cr) && cr >= 0; // an explicit 0 is a stated value: no weight, not "assumed"
       const w = known ? cr : ASSUMED_OTHER_CREDITS;
       if (!known) assumed.push(code);
       sumW += fin.grade * w; sumG += fin.grade; credits += w; count += 1;
     }
     if (!count) return null;
     return {
-      weighted: sumW / credits, simple: sumG / count, count, credits, assumedCredits: assumed,
+      weighted: credits > 0 ? sumW / credits : sumG / count, simple: sumG / count, count, credits, assumedCredits: assumed,
       excluded: { via: excluded.via.sort(), invalid: excluded.invalid.sort(), ungraded: excluded.ungraded.sort() },
       indexPending: isIndexPending(),
     };
@@ -308,7 +315,7 @@
 
   Object.assign(Core, {
     criticalPath, semestersLeft, recommendNextTerm, averageGrade, progressSummary,
-    registerGradeScale, getGradeScale, listGradeScales, isIndexPending,
+    registerGradeScale, unregisterGradeScale, getGradeScale, listGradeScales, isIndexPending,
     indexPending: true,
   });
 })(globalThis);

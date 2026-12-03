@@ -30,7 +30,7 @@ function fakeDom() {
     replaceChildren(...c) { this.children = c; },
     setAttribute(k, v) { this.attrs[k] = v; },
     addEventListener(k, f) { (this.listeners[k] = this.listeners[k] || []).push(f); },
-    remove() {}, click() {}, closest() { return null; }, showModal() {}, close() {},
+    remove() {}, focus() {}, click() {}, closest() { return null; }, showModal() {}, close() {},
   });
   const app = mk('div');
   const doc = {
@@ -444,4 +444,65 @@ test('render guard: a throwing header, banner or tab bar never blanks the page',
   b.ctx.removeBanner('bad');
   b.render();
   assert.doesNotMatch(textOf(b.app), /Notices could not be displayed/);
+});
+
+test('hydration of an unparsable saved doc keeps a raw copy and tells the user instead of silently starting empty', () => {
+  const b = boot();
+  const UI = b.sandbox.PensumUI;
+  const realLoad = UI.store.loadProgress;
+  UI.store.loadProgress = () => [1, 2]; // truthy but rejected by parseProgress
+  delete b.store.docs['P-LEMI'];
+  const d = b.ctx.doc('P-LEMI');
+  UI.store.loadProgress = realLoad;
+  assert.deepEqual(J(d.completed), []);
+  assert.ok(b.state.banners.some((x) => x.id === 'progress-P-LEMI'));
+  assert.ok(Object.keys(b.storage).some((k) => k.startsWith(STORE_KEY + '.corrupt-')));
+});
+
+test('ctx.summary honours an explicit creditCap of 0 override instead of falling back to the settings value', () => {
+  const b = boot();
+  const seen = [];
+  const real = b.ctx.C.progressSummary;
+  b.ctx.C.progressSummary = (p, st, d, o) => { seen.push(o.creditCap); return real(p, st, d, o); };
+  b.ctx.summary({ creditCap: 0 });
+  b.ctx.summary();
+  b.ctx.C.progressSummary = real;
+  assert.equal(seen[0], 0);
+  assert.equal(seen[1], 18);
+});
+
+test('exams: a failed save of a definition change shows a banner instead of failing silently; invalid stored definitions are announced', () => {
+  const b = lemiBoot(examsStorage(examDef()));
+  b.ctx.navigate('exams');
+  const real = b.sandbox.localStorage.setItem;
+  b.sandbox.localStorage.setItem = () => { throw new Error('denied'); };
+  b.click(b.button(b.app, 'Delete'));
+  b.sandbox.localStorage.setItem = real;
+  assert.ok(b.state.banners.some((x) => x.id === 'exams-save'));
+  assert.match(textOf(b.app), /Could not save exam definitions/);
+  // invalid stored definitions are reported at boot (and kept raw)
+  const bad = lemiBoot(examsStorage(examDef(), examDef({ id: 'bad', grants: [] })));
+  assert.ok(bad.state.banners.some((x) => x.id === 'exams-load'));
+  assert.ok(Object.keys(bad.storage).some((k) => k.startsWith('pc/v2/exams.invalid-')));
+});
+
+test('grade-record import: confirming before any progress exists works, and every auto-accepted fuzzy row is visible and toggleable', () => {
+  const b = boot();
+  const id = b.store.current;
+  const names = b.ctx.program().courses.filter((c) => c.kind === 'required').slice(0, 4).map((c) => c.name);
+  b.click(b.button(b.app, 'Import grade record'));
+  const dlg = find(b.doc.body, (n) => n.tag === 'dialog').pop();
+  const ta = find(dlg, (n) => n.tag === 'textarea')[0];
+  ta.value = names.map((n) => n + '\t3\t2024-1\t90').join('\n');
+  ta.listeners.input[0]({ target: ta });
+  const boxes = find(dlg, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Accept fuzzy match');
+  assert.equal(boxes.length, names.length); // all fuzzy rows are listed, none hidden
+  assert.ok(boxes.every((x) => x.checked), 'high-confidence rows are pre-accepted');
+  b.change(boxes[0], { checked: false }); // and can be rejected
+  const importBtn = find(dlg, (n) => n.tag === 'button' && n.className === 'btn primary')[0];
+  assert.match(importBtn.textContent, new RegExp('Import ' + (names.length - 1) + ' course'));
+  delete b.store.docs[id]; // no progress doc yet: used to throw inside ctx.update
+  b.click(importBtn);
+  assert.equal(b.store.docs[id].completed.length, names.length - 1);
+  assert.match(textOf(b.app), /Imported \d+ course/);
 });

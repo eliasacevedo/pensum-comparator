@@ -288,7 +288,7 @@
 
   function setExamPassed(doc, examId, info) {
     const id = str(examId);
-    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => r.examId !== id);
+    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => isObj(r) && str(r.examId) !== id);
     const rec = { examId: id };
     if (info && str(info.passedAt)) rec.passedAt = str(info.passedAt);
     if (info && info.score != null && info.score !== '' && Number.isFinite(Number(info.score))) rec.score = Number(info.score);
@@ -296,7 +296,7 @@
     return doc;
   }
   function clearExamPassed(doc, examId) {
-    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => r.examId !== str(examId));
+    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => isObj(r) && str(r.examId) !== str(examId));
     return doc;
   }
 

@@ -39,7 +39,7 @@ Definition (`pensum-comparator/exam@1`):
 - `source.kind`: `official`, `student-reported` or `user` (UI badges Official / Student-reported / Mine).
 - Share file: `{ "schema": "pensum-comparator/exams@1", "exams": [...] }` (Data menu: Import / Export
   exam definitions). Imports replace same-id definitions; invalid ones are dropped with errors.
-- Storage: `localStorage['pc/v2/exams']` holds the share-file shape.
+- Storage: `localStorage['pc/v2/exams']` holds the share-file shape. `UI.exams.save()` returns false when storage refuses the write; the view and the import action then show an `exams-save` banner (the definitions stay active for the session). Definitions dropped on load (bad JSON, invalid entries) are listed in `UI.exams.problems`, shown as an `exams-load` banner, and the raw text is kept under `pc/v2/exams.invalid-<ts>`. `setExamPassed`/`clearExamPassed` match records by trimmed `examId`, like the readers, and drop null entries.
 - Passed exams live in the progress doc: `doc.exams = [{ examId, passedAt?, score? }]`.
 
 ## Core API (`PensumCore`)

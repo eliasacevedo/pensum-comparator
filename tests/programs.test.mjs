@@ -216,3 +216,49 @@ test('snippet runs in a console-like context, defines the extractor and copies t
   assert.deepEqual(JSON.parse(copied[0]), [{ id: 'P-A' }, { id: 'P-B' }]);
   assert.deepEqual(await vm.runInContext('copyUasdPensums([])', sandbox), null);
 });
+
+// ---- advisory fixes (F2) ----------------------------------------------------------------
+
+test('keep-both ids (<id>~N) survive a save/reload round trip, with their source metadata', () => {
+  const storage = memStore();
+  P.configure({ builtins: [normalized(raw())], storage });
+  const inc = C.parseProgramsInput(JSON.stringify([raw(), raw('P-TWO', { extractedAt: '2020-01-01' })])).programs;
+  const r = P.applyImport([], inc, { 'P-ONE': 'keep-both' });
+  assert.equal(r.applied[0].id, 'P-ONE~2');
+  assert.equal(P.saveImported(r.imported), true);
+  const loaded = P.loadImported();
+  assert.deepEqual(loaded.problems, []);
+  assert.deepEqual(loaded.programs.map((p) => p.id), ['P-ONE~2', 'P-TWO']);
+  assert.equal(loaded.programs[1].source.extractedAt, '2020-01-01'); // metadata follows the program, not the index
+  assert.equal(loaded.programs[0].source.kind, 'imported');
+});
+
+test('one invalid saved program no longer drops the others, and a raw copy is kept before it can be overwritten', () => {
+  const storage = memStore();
+  P.configure({ builtins: [normalized(raw())], storage });
+  const good = C.withSource(normalized(raw('P-GOOD')), 'imported');
+  const bad = { ...C.withSource(normalized(raw('P-BAD')), 'imported'), courses: [] };
+  const text = JSON.stringify([good, bad]);
+  storage.setItem(P.KEY, text);
+  const loaded = P.loadImported();
+  assert.deepEqual(loaded.programs.map((p) => p.id), ['P-GOOD']);
+  assert.equal(loaded.invalid, 1);
+  assert.equal(loaded.problems.length, 1);
+  // an import/remove cycle rebuilt from loadImported() would overwrite the key: the raw text is copied aside first
+  const inc = C.parseProgramsInput(JSON.stringify(raw('P-NEW'))).programs;
+  const next = P.applyImport(loaded.programs, inc, {});
+  assert.equal(P.saveImported(next.imported), true);
+  assert.deepEqual(P.loadImported().programs.map((p) => p.id), ['P-GOOD', 'P-NEW']);
+  const kept = [...storage.m.keys()].find((k) => k.startsWith(P.KEY + '.invalid-'));
+  assert.ok(kept);
+  assert.equal(storage.m.get(kept), text);
+  // a fully valid set creates no extra copy
+  const before = [...storage.m.keys()].filter((k) => k.includes('.invalid-')).length;
+  P.saveImported(P.loadImported().programs);
+  assert.equal([...storage.m.keys()].filter((k) => k.includes('.invalid-')).length, before);
+  // unparsable text is also preserved
+  storage.setItem(P.KEY, '{broken');
+  assert.equal(P.loadImported().invalid, 1);
+  P.saveImported([]);
+  assert.ok([...storage.m.values()].includes('{broken'));
+});

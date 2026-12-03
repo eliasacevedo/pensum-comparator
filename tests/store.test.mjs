@@ -12,10 +12,11 @@ function fakeStorage() {
   const m = new Map();
   const s = {
     failWrites: null, // set to an Error to make setItem throw
+    failKey: null, // (key) => Error|null: fail only some keys
     get length() { return m.size; },
     key: (i) => [...m.keys()][i] ?? null,
     getItem: (k) => (m.has(k) ? m.get(k) : null),
-    setItem(k, v) { if (s.failWrites) throw s.failWrites; m.set(k, String(v)); },
+    setItem(k, v) { if (s.failWrites) throw s.failWrites; const e = s.failKey && s.failKey(k); if (e) throw e; m.set(k, String(v)); },
     removeItem: (k) => { m.delete(k); },
     keys: () => [...m.keys()],
   };
@@ -350,4 +351,81 @@ test('clear removes progress, settings and sections but keeps backups and corrup
   store().saveSections({ a: 1 });
   store().clear();
   assert.deepEqual(LS.keys(), [C.SCHEMA_V1 + '.v1-backup']);
+});
+
+// ---- advisory fixes (F2) ----------------------------------------------------------------
+
+test('shell save does not overwrite exams another module persisted after load()', () => {
+  reset();
+  const seed = C.emptyProgress('P1', 'UASD');
+  seed.exams = [{ examId: 'EX-1', score: 70 }];
+  store().saveProgress(seed);
+  const r = store().load(core, 'P1');
+  assert.deepEqual(r.store.docs.P1.exams, [{ examId: 'EX-1', score: 70 }]);
+  const other = store().loadProgress('P1');
+  other.exams = [{ examId: 'EX-1', score: 70 }, { examId: 'EX-2', score: 90 }];
+  assert.equal(store().saveProgress(other), true);
+  r.store.docs.P1.completed.push({ code: 'AAA0001' });
+  assert.equal(store().save(r.store), true);
+  const after = store().loadProgress('P1');
+  assert.deepEqual(after.exams.map((e) => e.examId), ['EX-1', 'EX-2']);
+  assert.equal(after.completed.length, 1);
+  // exams edited through the shell doc are still persisted
+  r.store.docs.P1.exams = [{ examId: 'EX-3' }];
+  store().save(r.store);
+  assert.deepEqual(store().loadProgress('P1').exams.map((e) => e.examId), ['EX-3']);
+});
+
+test('a newer-schema doc is backed up even when this session never read it (program not loaded)', () => {
+  reset();
+  const future = JSON.stringify({ schema: 9, programId: 'P1', secret: 'keep' });
+  LS.setItem('pc/v2/progress/P1', future);
+  // load() skips ids it cannot place, so P1 is never read; use an unknown program id for the stored doc
+  LS.setItem('pc/v2/progress/UNKNOWN', future);
+  store().load(core, 'P1');
+  const doc = C.emptyProgress('UNKNOWN', 'UASD');
+  assert.equal(store().saveProgress(doc), true);
+  assert.equal(LS.getItem(LS.keys().find((k) => k.startsWith('pc/v2/progress/UNKNOWN.future-'))), future);
+  // importAll and shell save are covered the same way
+  const f2 = JSON.stringify({ schema: 9, x: 1 });
+  LS.setItem('pc/v2/progress/P2', f2);
+  const imp = store().importAll({ schema: 2, kind: 'pensum-comparator/backup', progress: { P2: C.emptyProgress('P2', 'UASD') } });
+  assert.equal(imp.ok, true);
+  assert.equal(LS.getItem(LS.keys().find((k) => k.startsWith('pc/v2/progress/P2.future-'))), f2);
+  const f3 = JSON.stringify({ schema: 9, s: 1 });
+  LS.setItem('pc/v2/settings', f3);
+  assert.equal(store().saveSettings({ theme: 'dark' }), true);
+  assert.equal(LS.getItem(LS.keys().find((k) => k.startsWith('pc/v2/settings.future-'))), f3);
+});
+
+test('a partial v1 migration is retried on the next load and never overwrites migrated docs', () => {
+  reset();
+  const raw = JSON.stringify(v1Store());
+  LS.setItem(C.SCHEMA_V1, raw);
+  LS.failKey = null;
+  LS.failKey = (k) => (k === 'pc/v2/progress/P2' || k === 'pc/v2/settings' ? quotaError() : null);
+  const first = store().load(core, 'P1');
+  assert.ok(first.problems.some((p) => /Could not finish migrating/.test(p)));
+  assert.equal(LS.getItem(C.SCHEMA_V1), raw); // old data untouched
+  assert.deepEqual(store().listProgressIds(), ['P1']);
+  // user data written in v2 meanwhile must survive the retry
+  const p1 = store().loadProgress('P1');
+  p1.completed.push({ code: 'BBB0001', grade: 99 });
+  store().saveProgress(p1);
+  LS.failKey = null;
+  const second = store().load(core, 'P1');
+  assert.deepEqual(store().listProgressIds().sort(), ['P1', 'P2']);
+  assert.equal(second.store.docs.P2.completed[0].code, 'DDD0001');
+  assert.equal(second.store.docs.P1.completed.find((e) => e.code === 'BBB0001').grade, 99);
+  assert.equal(LS.getItem(C.SCHEMA_V1), null);
+  assert.equal(LS.getItem(C.SCHEMA_V1 + '.v1-backup'), raw);
+  assert.equal(typeof JSON.parse(LS.getItem('pc/v2/settings')).migratedAt, 'string');
+  assert.equal(LS.getItem('pc/v2/migration-pending'), null);
+});
+
+test('save never throws on null or non-object docs', () => {
+  reset();
+  const good = C.emptyProgress('P1', 'UASD');
+  assert.equal(store().save({ current: 'P1', docs: { P1: good, P2: null, X: 5, Y: [] } }), true);
+  assert.deepEqual(store().listProgressIds(), ['P1']);
 });

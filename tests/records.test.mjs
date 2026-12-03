@@ -226,3 +226,26 @@ test('mixed junk record end to end', () => {
   assert.equal(a.buckets.matched[1].needsMapping, true);
   assert.equal(C.buildRecordEntries(a).entries.length, 1);
 });
+
+test('retakes: a later letter-graded pass supersedes a failing numeric attempt (and an F does not)', () => {
+  const mixed = ['MAT0140\tCálculo Diferencial\t4\t2023-1\t45', 'MAT0140\tCálculo Diferencial\t4\t2024-1\tA'].join('\n');
+  const { a } = analyze(mixed);
+  assert.equal(a.counts.failed, 0);
+  assert.equal(a.buckets.matched.length, 1);
+  const it = a.buckets.matched[0];
+  assert.equal(it.row.letter, 'A');
+  assert.equal(it.needsMapping, true);
+  assert.equal(it.dropped.length, 1);
+  const sel = C.defaultRecordSelection(a);
+  assert.equal(C.buildRecordEntries(a, sel).entries.length, 0); // letters need the user's opt-in...
+  sel.needsMapping[it.id] = true;
+  assert.deepEqual(C.buildRecordEntries(a, sel).entries, [{ code: 'MAT0140', via: 'passed', source: 'record', rawGrade: 'A', term: '2024-1' }]); // ...but it can now be imported
+  // an earlier letter does not hide a later failing numeric attempt
+  const earlier = ['MAT0140\tCálculo Diferencial\t4\t2023-1\tA', 'MAT0140\tCálculo Diferencial\t4\t2024-1\t45'].join('\n');
+  assert.equal(analyze(earlier).a.counts.failed, 1);
+  // F is a fail, not a candidate pass
+  const failed = ['MAT0140\tCálculo Diferencial\t4\t2023-1\t45', 'MAT0140\tCálculo Diferencial\t4\t2024-1\tF'].join('\n');
+  const f = analyze(failed).a;
+  assert.equal(f.counts.failed, 1);
+  assert.equal(f.buckets.failed[0].row.grade, 45);
+});

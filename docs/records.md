@@ -35,13 +35,13 @@ delimited lines with that layout.
 ## Matching (`analyzeRecord`)
 
 1. Not `ok` -> **Failed** (raw kept, reason shown).
-2. Rows are grouped by code (or normalized name). Retakes: keep the latest-term passing attempt, else the best grade; the others are returned in `item.dropped` and `analysis.retakes`.
+2. Rows are grouped by code (or normalized name). Retakes: keep the latest-term passing attempt, else the best grade; if no numeric attempt passed, a later letter-graded attempt (not an F) supersedes the failing numeric one so the user can opt in to it; the others are returned in `item.dropped` and `analysis.retakes`.
 3. Kept grade below the passing grade (`parsePassingGrade`; default 70) -> **Failed** (`failedAttempt`).
 4. Code equal to, or equivalent (core `ctx.equivalent`) to, a non-slot course of the program -> **Matched** (`via: code|equivalent`).
 5. Otherwise name similarity against program courses -> **Fuzzy** when the best >= 0.78 (candidates >= 0.6, top 3, with confidence). Names are lowercased, accent-stripped, stop-words removed, abbreviations expanded (Int -> Introduccion, Leng -> Lengua, ...), roman numerals turned into digits; score = max(Levenshtein ratio, token Dice); names whose numerals differ (Lengua I vs II) are capped at 0.6.
 6. Valid code with no match -> **Unmatched**; name-only row with no match -> **Failed**.
 
-Fuzzy rows with confidence >= 0.9 start accepted; the rest start rejected.
+Fuzzy rows with confidence >= 0.9 start accepted; the rest start rejected. The preview always lists every fuzzy row (accepted ones are ticked and can be unticked); the other groups show the first 200 rows and say how many more there are. HTML tables are flattened by innermost row, so nested tables do not repeat text. Confirming works even when the current program has no saved progress yet (`ctx.doc()` creates it).
 
 ## Entries and merge
 

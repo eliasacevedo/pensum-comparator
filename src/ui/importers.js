@@ -16,7 +16,7 @@
   function htmlToText(html) {
     const doc = new DOMParser().parseFromString(String(html), 'text/html');
     doc.querySelectorAll('script,style').forEach((n) => n.remove());
-    const rows = [...doc.querySelectorAll('tr')];
+    const rows = [...doc.querySelectorAll('tr')].filter((tr) => !tr.querySelector('tr')); // innermost rows only: nested tables must not repeat their text
     if (rows.length) {
       return rows.map((tr) => [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()).join('\t')).filter((l) => l.replace(/\t/g, '').trim()).join('\n');
     }
@@ -102,8 +102,10 @@
       if (!st.text.trim()) { preview.replaceChildren(h('p', { class: 'muted' }, 'Nothing to preview yet.')); confirmBtn.disabled = true; return; }
       const info = h('p', { class: 'muted' }, 'Parser: ' + st.parsed.parser.label + (st.parserId ? '' : ' (detected, ' + Math.round(st.parsed.confidence * 100) + '% confidence)') + ' · passing grade ' + a.passingGrade + (st.parsed.skipped.length ? ' · ' + st.parsed.skipped.length + ' header line(s) skipped' : ''));
       const groups = BUCKETS.map(([k, label, hint]) => h('details', { open: k !== 'failed' && a.counts[k] > 0 },
-        h('summary', {}, h('strong', {}, label), ' (' + a.counts[k] + ') ', h('span', { class: 'muted' }, hint)),
-        a.counts[k] ? h('ul', {}, a.buckets[k].slice(0, 200).map((it) => itemView(k, it))) : null));
+        h('summary', {}, h('strong', {}, label), ' (' + a.counts[k] + ') ', h('span', { class: 'muted' }, hint + (k === 'fuzzy' && a.counts[k] ? ' Matches of ' + Math.round(C.RECORD_AUTO_ACCEPT * 100) + '% or more are pre-accepted: untick any that are wrong.' : ''))),
+        // every fuzzy row stays visible and toggleable (auto-accepted ones are imported); other buckets are capped for speed
+        a.counts[k] ? h('ul', {}, (k === 'fuzzy' ? a.buckets[k] : a.buckets[k].slice(0, 200)).map((it) => itemView(k, it))) : null,
+        k !== 'fuzzy' && a.counts[k] > 200 ? h('p', { class: 'muted' }, 'Showing the first 200 of ' + a.counts[k] + '; the rest are treated the same way.') : null));
       preview.replaceChildren(info, ...groups);
       update();
     }
@@ -123,7 +125,7 @@
       let stats = null;
       ctx.update((s) => {
         const id = s.store.current;
-        const res = C.applyRecordEntries(s.store.docs[id], entries, st.policy);
+        const res = C.applyRecordEntries(ctx.doc(id), entries, st.policy); // ctx.doc hydrates/creates a missing doc
         s.store.docs[id] = res.doc; stats = res.stats;
         const list = [];
         if (counts.needsMappingSkipped) list.push(counts.needsMappingSkipped + ' letter-graded course(s) skipped (needs mapping).');

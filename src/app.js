@@ -54,6 +54,9 @@
   if (Array.isArray(root.PENSUM_PROGRAM_PROBLEMS) && root.PENSUM_PROGRAM_PROBLEMS.length) {
     addBanner({ id: 'programs', kind: 'bad', text: 'Some imported programs could not be loaded and were ignored.', list: root.PENSUM_PROGRAM_PROBLEMS });
   }
+  if (UI.exams && UI.exams.problems.length) {
+    addBanner({ id: 'exams-load', kind: 'bad', text: 'Some saved exam definitions were invalid and ignored (a raw copy was kept in browser storage).', list: UI.exams.problems });
+  }
   if (loaded.problems.length) {
     addBanner({ id: 'storage', kind: 'bad', text: 'Some saved data was unreadable or invalid and was ignored or repaired (a raw copy was kept in browser storage).', list: loaded.problems, reset: true });
   }
@@ -71,6 +74,11 @@
       if (saved) {
         const r = C.parseProgress(saved, core);
         if (r.ok) { d = r.progress; d.programId = id; if (saved.updatedAt) d.updatedAt = saved.updatedAt; }
+        else {
+          // never let the empty fallback silently replace saved progress: keep a raw copy and say so
+          UI.store.backupCorrupt(JSON.stringify(saved));
+          addBanner({ id: 'progress-' + id, kind: 'bad', text: 'Saved progress for ' + id + ' could not be read; a raw copy was kept in browser storage and an empty progress was started.', list: r.error ? [r.error] : [] });
+        }
       }
       state.store.docs[id] = d || C.emptyProgress(id, core.byId.get(id).university);
     }
@@ -105,7 +113,7 @@
     completed, passed, creditsByCode, status,
     summary(opts) {
       const id = state.store.current;
-      const creditCap = (opts && opts.creditCap) || UI.store.loadSettings().creditCap;
+      const creditCap = opts && opts.creditCap != null ? opts.creditCap : UI.store.loadSettings().creditCap;
       return C.progressSummary(core.byId.get(id), status(id), doc(id), { ctx: core, creditCap, creditsByCode: creditsByCode(id), ...(opts || {}) });
     },
     addBanner, removeBanner,

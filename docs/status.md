@@ -20,12 +20,12 @@ upper bound when alternatives have different depths.
 `byChain` = critical path length; `byCredits` = ceil((credits.total - credits.passed) / cap), where
 remaining covers required courses and unfilled elective slots; `estimate` = max of both.
 
-## recommendNextTerm(program, passed|status, {creditCap = 18, interested = [], ctx}) -> `{items, credits, cap}`
+## recommendNextTerm(program, passed|status, {creditCap = 18, interested = [], ctx}) -> `{items, credits, cap, skipped}`
 
 Greedy over AVAILABLE non-elective courses, ordered by tier (critical > high > medium > terminal),
 descendant score desc, interested first, credits desc, semester asc, code. A course that would
 exceed the cap is skipped and smaller ones are still tried. Unfilled elective slots are appended as
-placeholder items sized `min(open credits, room left)`.
+placeholder items sized `min(open credits, room left)`. A missing, non-numeric or negative `creditCap` (also 0, NaN) falls back to 18. Courses whose own credits are missing or not a non-negative number are never recommended and are listed in `skipped`, so the cap cannot be bypassed.
 Item: `{code, name, credits, reason, tier, score, interested}` or, for slots,
 `{code, name, credits, reason, placeholder: true, slotType}`. Specific elective courses are never
 recommended directly. Interest only breaks ties inside the same tier and score.
@@ -38,13 +38,13 @@ Credit-weighted average (0-100) over graded entries whose `via` is not `convalid
 then higher grade). Entries without a valid 0-100 grade, or flagged `invalid`, are skipped.
 Credits come from the program (code or equivalent), then `creditsByCode`, then `ctx.courseInfo`,
 else 3 (reported in `assumedCredits`). Returns `null` when nothing is graded, otherwise
-`{weighted, simple, count, credits, assumedCredits, excluded: {via, invalid, ungraded}, indexPending}`.
+`{weighted, simple, count, credits, assumedCredits, excluded: {via, invalid, ungraded}, indexPending}`. A course with an explicit 0 credits carries no weight (and is not reported as assumed); when every graded course has 0 credits, `weighted` equals `simple`.
 
 ### 4-point index (pending)
 
 The UASD index scale is unverified, so nothing is converted. `PensumCore.indexPending` is `true`;
 `registerGradeScale({id, toPoints(grade)})`, `getGradeScale(id)`, `listGradeScales()` and
-`isIndexPending()` (false once a scale is registered) let the UI add it later.
+`isIndexPending()` (false once a scale is registered) let the UI add it later. The registry is module-global (one per loaded core): registering a scale changes `indexPending` for every caller, and `unregisterGradeScale(id)` removes it (tests must clean up).
 
 ## progressSummary(program, status, doc, {ctx, creditCap, parseWarnings, creditsByCode}) -> object
 

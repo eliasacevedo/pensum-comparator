@@ -18,19 +18,38 @@
   const KEY = 'pc/v2/exams';
 
   let cache = null;
+  let problems = [];
+  const FAIL_BANNER = { id: 'exams-save', kind: 'bad', text: 'Could not save exam definitions to browser storage (full or disabled). They are kept for this session only: export them (Data > Export exam definitions) to keep them.' };
+  /**
+   * Reads the stored definitions. Anything that is dropped (bad JSON, invalid definitions) is reported in
+   * `UI.exams.problems`, and a raw copy of the stored text is kept under <KEY>.invalid-<ts> before a later
+   * save() can overwrite it.
+   */
   function load() {
-    let parsed = null;
-    try { parsed = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) { parsed = null; }
-    const list = parsed && Array.isArray(parsed.exams) ? C.validateExams(parsed.exams).exams : [];
+    problems = [];
+    let text = null;
+    try { text = localStorage.getItem(KEY); } catch (_) { text = null; }
+    let list = [];
+    if (text != null) {
+      let parsed = null;
+      try { parsed = JSON.parse(text); } catch (_) { parsed = undefined; }
+      if (parsed && Array.isArray(parsed.exams)) {
+        const v = C.validateExams(parsed.exams);
+        list = v.exams;
+        if (v.errors.length) problems.push('Some saved exam definitions were invalid and ignored.', ...v.errors);
+      } else if (parsed !== null) problems.push('Saved exam definitions were unreadable and ignored.');
+      if (problems.length) { try { localStorage.setItem(KEY + '.invalid-' + Date.now(), text); } catch (_) { /* best effort */ } }
+    }
     cache = list; C.setExamDefs(list);
     return list;
   }
+  /** Returns false when storage refused the write (the definitions stay active in memory). */
   function save(list) {
     cache = C.validateExams(list).exams; C.setExamDefs(cache);
     try { localStorage.setItem(KEY, JSON.stringify(C.serializeExams(cache))); return true; } catch (_) { return false; }
   }
   const list = () => (cache || load());
-  UI.exams = { KEY, load, save, list, set: save };
+  UI.exams = { KEY, load, save, list, set: save, get problems() { return problems; }, FAIL_BANNER };
 
   const SOURCE_LABEL = { official: 'Official', 'student-reported': 'Student-reported', user: 'Mine' };
   const SOURCE_CLASS = { official: 'ok', 'student-reported': 'high', user: 'medium' };
@@ -43,6 +62,8 @@
     const defs = list();
     const st = ui.viewState('exams', { editing: null, draft: null, msg: null });
     const refresh = () => ui.update(() => {}, { persist: false });
+    // save + tell the user when storage refused (otherwise the definition silently vanishes on reload)
+    const persist = (next) => { const ok = save(next); if (ok) ui.removeBanner('exams-save'); else ui.addBanner(FAIL_BANNER); return ok; };
     const applicable = defs.filter((e) => C.examAppliesTo(e, program.id));
     const others = defs.filter((e) => !C.examAppliesTo(e, program.id));
     const passedRec = (id) => (doc.exams || []).find((r) => r.examId === id);
@@ -105,7 +126,7 @@
           h('button', { class: 'btn', onclick: () => { st.editing = e.id; st.draft = draftFrom(e); st.msg = null; ui.render(); } }, 'Edit'),
           h('button', { class: 'btn danger', onclick: () => {
             if (!confirm('Delete the exam definition "' + e.name + '"? Passed records that reference it stop granting courses.')) return;
-            save(defs.filter((x) => x.id !== e.id)); refresh();
+            persist(defs.filter((x) => x.id !== e.id)); refresh();
           } }, 'Delete')));
     }
 
@@ -152,9 +173,10 @@
         const r = C.validateExam(def, ctx);
         const errs = [...bandsParsed.errors, ...r.errors];
         if (errs.length) { st.msg = { kind: 'bad', text: 'Cannot save this exam.', list: errs }; return ui.render(); }
-        save(defs.some((x) => x.id === id) ? defs.map((x) => (x.id === id ? r.exam : x)) : [...defs, r.exam]);
+        const saved = persist(defs.some((x) => x.id === id) ? defs.map((x) => (x.id === id ? r.exam : x)) : [...defs, r.exam]);
         st.editing = null; st.draft = null;
-        st.msg = { kind: r.warnings.length ? '' : 'ok', text: 'Saved "' + name + '".', list: r.warnings };
+        st.msg = saved ? { kind: r.warnings.length ? '' : 'ok', text: 'Saved "' + name + '".', list: r.warnings }
+          : { kind: 'bad', text: '"' + name + '" is active for this session but could not be saved to browser storage; it will be gone after a reload.', list: r.warnings };
         refresh();
       };
       return h('div', { class: 'card' }, h('h3', {}, st.editing === 'new' ? 'Add exam' : 'Edit exam'),
@@ -211,11 +233,14 @@
       const f = input.files[0];
       input.remove();
       if (!f) return;
-      const r = C.parseExamsFile(await readFile(f), ctx.core);
+      let content;
+      try { content = await readFile(f); } catch (e) { ctx.state.message = { kind: 'bad', text: 'Could not read the file: ' + (e && e.message ? e.message : e) }; return ctx.render(); }
+      const r = C.parseExamsFile(content, ctx.core);
       if (!r.ok || !r.exams.length) { ctx.state.message = { kind: 'bad', text: r.errors[0] || 'No valid exam definitions found.', list: r.errors.slice(1) }; return ctx.render(); }
       const m = C.mergeExams(list(), r.exams);
-      save(m.exams);
-      ctx.state.message = { kind: r.errors.length || r.warnings.length ? '' : 'ok', text: 'Imported ' + r.exams.length + ' exam definition(s)' + (m.replaced.length ? ' (replaced: ' + m.replaced.join(', ') + ')' : '') + '. Review their sources before relying on them.', list: [...r.errors, ...r.warnings] };
+      const saved = save(m.exams);
+      if (saved) ctx.removeBanner('exams-save'); else ctx.addBanner(FAIL_BANNER);
+      ctx.state.message = { kind: !saved ? 'bad' : r.errors.length || r.warnings.length ? '' : 'ok', text: 'Imported ' + r.exams.length + ' exam definition(s)' + (m.replaced.length ? ' (replaced: ' + m.replaced.join(', ') + ')' : '') + '. Review their sources before relying on them.' + (saved ? '' : ' They could not be saved to browser storage and will be gone after a reload.'), list: [...r.errors, ...r.warnings] };
       ctx.update(() => {});
     });
     document.body.appendChild(input);

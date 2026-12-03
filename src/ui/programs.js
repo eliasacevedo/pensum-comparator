@@ -244,25 +244,42 @@
   const builtins = () => builtinList;
   const isBuiltinId = (id) => builtinList.some((p) => p.id === id);
 
-  /** Imported programs, re-validated through the shared normalizer. Never throws. */
+  function readRaw() {
+    try { const s = ls(); return { ok: true, text: s ? s.getItem(KEY) : null }; } catch (_) { return { ok: false, text: null }; }
+  }
+  /**
+   * Imported programs, each re-validated on its own through the shared normalizer, so one entry that
+   * no longer validates is reported (problems) without taking the others down. Never throws.
+   * `invalid` counts the saved entries that were left out; saveImported keeps a raw copy of the stored
+   * text before overwriting it whenever that count is not zero.
+   */
   function loadImported() {
     const C = root.PensumCore;
     const problems = [];
-    let text = null;
-    try { const s = ls(); text = s ? s.getItem(KEY) : null; } catch (_) { return { programs: [], problems: ['Browser storage is unavailable: imported programs cannot be read.'] }; }
-    if (text == null) return { programs: [], problems };
-    const r = C.parseProgramsInput(text);
-    if (!r.ok) return { programs: [], problems: ['Saved imported programs were invalid and ignored: ' + r.errors.slice(0, 3).join('; ')] };
-    // Keep the saved source metadata (extractedAt etc.) rather than restamping.
-    let saved = [];
-    try { saved = C.toProgramList(C.decode(text)); } catch (_) { /* parsed above */ }
-    const programs = r.programs.map((p, i) => (saved[i] && saved[i].source ? { ...p, source: { ...p.source, ...saved[i].source, kind: 'imported' } } : p));
-    return { programs, problems };
+    const raw = readRaw();
+    if (!raw.ok) return { programs: [], problems: ['Browser storage is unavailable: imported programs cannot be read.'], invalid: 0 };
+    if (raw.text == null) return { programs: [], problems, invalid: 0 };
+    const d = C.detectInput(raw.text);
+    if (!d.ok) return { programs: [], problems: ['Saved imported programs were invalid and ignored: ' + d.error], invalid: 1 };
+    const programs = [];
+    let invalid = 0;
+    for (const saved of d.programs) {
+      const r = C.parseProgramsInput(JSON.stringify(saved));
+      if (!r.ok) { invalid++; problems.push('A saved imported program was invalid and ignored: ' + r.errors.slice(0, 3).join('; ')); continue; }
+      const p = r.programs[0];
+      if (programs.some((x) => x.id === p.id)) { invalid++; problems.push('Saved imported program "' + p.id + '" appears twice; the later copy was ignored.'); continue; }
+      // Keep the saved source metadata (extractedAt etc.) rather than restamping; matched per program, not by position.
+      programs.push(saved.source ? { ...p, source: { ...p.source, ...saved.source, kind: 'imported' } } : p);
+    }
+    return { programs, problems, invalid };
   }
+  /** Persist the imported list. Keeps a raw copy (<KEY>.invalid-<ts>) of stored entries that would be lost. */
   function saveImported(list) {
     try {
       const s = ls();
       if (!s) return false;
+      const raw = readRaw();
+      if (raw.ok && raw.text != null && loadImported().invalid) s.setItem(KEY + '.invalid-' + Date.now(), raw.text);
       if (!list.length) s.removeItem(KEY); else s.setItem(KEY, JSON.stringify(list));
       return true;
     } catch (_) { return false; }
@@ -384,7 +401,10 @@
     drop.addEventListener('dragover', (e) => { e.preventDefault(); });
     drop.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) load(f); });
 
-    async function load(file) { ta.value = await UI.readFile(file); run(); }
+    async function load(file) {
+      try { ta.value = await UI.readFile(file); run(); }
+      catch (e) { parsed = null; confirmBtn.disabled = true; preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not read the file: ' + (e && e.message ? e.message : e) })); }
+    }
 
     function conflictBlock(p, existing) {
       const d = C.diffPrograms(existing, p);
@@ -424,14 +444,15 @@
     function confirm() {
       if (!parsed) return;
       const taken = Object.keys(ctx.state.store.docs);
-      const r = P.applyImport(P.loadImported().programs, parsed.programs, decisions, taken);
+      const cur = P.loadImported();
+      const r = P.applyImport(cur.programs, parsed.programs, decisions, taken);
       if (!r.applied.length) { dlg.close(); return; }
       if (!P.saveImported(r.imported)) { preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not save to browser storage (full or disabled); nothing was imported.' })); return; }
       ctx.setPrograms(P.merged(r.imported));
       ctx.update((s) => {
         const first = r.applied[0].id;
         if (ctx.core.byId.has(first)) s.store.current = first;
-        s.message = { kind: 'ok', text: 'Imported ' + r.applied.map((a) => a.id + (a.mode === 'replace' ? ' (replaced)' : a.from !== a.id ? ' (kept both, from ' + a.from + ')' : '')).join(', ') + '.' };
+        s.message = { kind: cur.invalid ? '' : 'ok', text: 'Imported ' + r.applied.map((a) => a.id + (a.mode === 'replace' ? ' (replaced)' : a.from !== a.id ? ' (kept both, from ' + a.from + ')' : '')).join(', ') + '.', list: cur.problems };
       });
       dlg.close();
     }
@@ -475,11 +496,12 @@
     function confirmRemove(p, restore) {
       const del = h('input', { type: 'checkbox' });
       const doIt = () => {
-        const next = P.removeImported(P.loadImported().programs, p.id);
+        const cur = P.loadImported();
+        const next = P.removeImported(cur.programs, p.id);
         if (!P.saveImported(next)) { body.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not save to browser storage; nothing was changed.' })); return; }
         ctx.setPrograms(P.merged(next));
         if (del.checked && !restore) ctx.update((s) => { delete s.store.docs[p.id]; });
-        ctx.update((s) => { s.message = { kind: 'ok', text: restore ? 'Restored the built-in ' + p.id + '.' : 'Removed ' + p.id + '.' }; });
+        ctx.update((s) => { s.message = { kind: cur.invalid ? '' : 'ok', text: (restore ? 'Restored the built-in ' + p.id + '.' : 'Removed ' + p.id + '.'), list: cur.problems }; });
         list();
       };
       body.replaceChildren(h('div', { class: 'msg' },
