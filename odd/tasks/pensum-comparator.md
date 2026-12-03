@@ -117,5 +117,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
   - Declined: R3-equivalent-unmark-unproved and R3-internal-exam-cap/maxScore/credit-skip (already implemented and tested in source; added the missing semester-menu and boolean-credit cases); R3-sheet-gestures swipe handler was already unit-tested in tests/map.test.mjs (added touchcancel/threshold/upward cases); R3-generated-only-behavior: behavior is in src and the build freshness test guards it.
 - Engram mirror: still PENDING (ambiguous_project: Engram server runs from parent dir and cannot resolve this repo).
 
+- F4 review: 36c6162..700c003 review-9cd88116bcf16cc8 APPROVED + acknowledged. Reviewed boundary → f0be2e5. Findings: odd/reviews/2026-12-03-f4-advisory-findings.md.
+
 ## Next step
 Product-owner inputs above. Delivery (push, PR strategy for the ~2k-line chain) is the user's decision; nothing has been pushed.
