@@ -1015,14 +1015,18 @@ a { color: var(--accent); }
  *   validateExams(list, ctx?) -> { exams, errors, warnings }       (reports duplicate ids)
  *   examAppliesTo(exam, programId) -> boolean
  *   grantedCodes(exam, passedRecord?) -> [{ code, credits?, via }]  (honours score bands)
- *   setExamDefs(list) / getExamDefs()                              (active definitions registry)
+ *   setExamDefs(list, { trustedIds? }) / getExamDefs()             (active definitions registry; trustedIds = the
+ *       built-in official ids the caller vouches for, see isInternalExam)
  *   examEntries(program, doc, examDefs?, ctx?) -> [{ code, via:'exam', source:'exam', examId }]
  *   effectiveCompleted(program, doc, examDefs?, ctx?) -> doc.completed + exam entries (hook for base)
  *   statusWithExams(ctx, programId, doc, examDefs?) -> { status, base, entries, newlyAvailable }
- *   examLimits(program, doc, examDefs?, entries?, ctx?) -> [{ level, kind, message }]
- *       official exams of the program's own university are internal (isInternalExam): they skip the 49% cap
- *       and produce one 'internal-exempt' info note instead
- *   examMaxScore(exam) -> number (maxScore or 100); isInternalExam(exam, program) -> boolean
+ *   examLimits(program, doc, examDefs?, entries?, ctx?, { trustedIds? }?) -> [{ level, kind, message }]
+ *       trusted official exams of the program's own university are internal (isInternalExam): they skip the 49% cap
+ *       and produce one 'internal-exempt' info note (naming the program's university) instead
+ *   examMaxScore(exam) -> number (maxScore or 100)
+ *   isInternalExam(exam, program, trustedIds?) -> boolean   (official + same university + id vouched for by the
+ *       built-in data: a definition that merely labels itself 'official' is NOT exempt)
+ *   internalExemptNote(university) -> string
  *   examState(exam, doc, examDefs?) -> { state: 'none'|'passed'|'attempted'|'locked', scoreMissing?, missing? }
  *   examStates(doc, examDefs?) -> Map(examId -> state object)       (chain + minScore gating)
  *   enrollmentConflicts(exam, doc) -> [code]                         (advisory, from plan/interested)
@@ -1283,7 +1287,17 @@ a { color: var(--accent); }
   // ---- active definitions registry (set by the UI, read by the base hook) ----
 
   let activeDefs = BUILTIN_EXAMS.slice();
-  function setExamDefs(list) { activeDefs = validateExams([...BUILTIN_EXAMS, ...(list || [])]).exams; return activeDefs; }
+  let trustedOfficial = new Set(BUILTIN_EXAMS.map((e) => e.id));
+  /**
+   * `opts.trustedIds`: ids of the built-in official definitions (data/<university>/exams.json) that were not
+   * replaced by a user definition. Only those may be treated as internal exams; the `source.kind` label of a
+   * user-created or imported definition proves nothing.
+   */
+  function setExamDefs(list, opts) {
+    activeDefs = validateExams([...BUILTIN_EXAMS, ...(list || [])]).exams;
+    trustedOfficial = new Set([...BUILTIN_EXAMS.map((e) => e.id), ...((opts && opts.trustedIds) || [])]);
+    return activeDefs;
+  }
   const getExamDefs = () => activeDefs;
 
   // ---- entries ----
@@ -1393,9 +1407,14 @@ a { color: var(--accent); }
 
   // ---- limits ----
 
-  const INTERNAL_EXEMPT_NOTE = 'Internal UASD exams; the 49% external-convalidation cap does not apply.';
-  /** Official exam of the program's own university: an internal exam, outside the external-convalidation cap. */
-  const isInternalExam = (exam, program) => !!exam && !!program && !!exam.source && exam.source.kind === 'official'
+  const internalExemptNote = (university) => 'Internal ' + (str(university) || 'university') + ' exams; the 49% external-convalidation cap does not apply.';
+  /**
+   * Official exam of the program's own university: an internal exam, outside the external-convalidation cap.
+   * The id must be vouched for (`trustedIds`, default: those registered by setExamDefs): a user-created or
+   * imported definition can label itself 'official', so the label alone is not trusted.
+   */
+  const isInternalExam = (exam, program, trustedIds) => !!exam && !!program && !!exam.source && exam.source.kind === 'official'
+    && (trustedIds || trustedOfficial).has(exam.id)
     && str(exam.university).toLowerCase() === str(program.university).toLowerCase() && str(program.university) !== '';
 
   const programCreditTotal = (program) => program.courses.reduce((a, c) => a + (c.kind === 'elective' ? 0 : Number(c.credits) || 0), 0);
@@ -1405,7 +1424,8 @@ a { color: var(--accent); }
    * flagged via/source 'convalidation' count as "other convalidations" toward the cap.
    * Levels: 'warn' | 'info'.
    */
-  function examLimits(program, doc, examDefs, entries, ctx) {
+  function examLimits(program, doc, examDefs, entries, ctx, opts) {
+    const trusted = (opts && opts.trustedIds) || trustedOfficial;
     const defs = examDefs || activeDefs;
     const cx = ctx || C.buildContext([program]);
     const out = [];
@@ -1446,7 +1466,7 @@ a { color: var(--accent); }
     const internalNote = [];
     const countsTowardCap = (e) => {
       const ex = byId.get(e.examId);
-      if (ex && isInternalExam(ex, program)) { if (!internalNote.includes(ex.id)) internalNote.push(ex.id); return false; }
+      if (ex && isInternalExam(ex, program, trusted)) { if (!internalNote.includes(ex.id)) internalNote.push(ex.id); return false; }
       return true;
     };
     const examCredits = all.filter((e) => e.via === 'exam' || e.source === 'exam').filter(countsTowardCap).reduce((a, e) => a + credits(e.code), 0);
@@ -1455,7 +1475,7 @@ a { color: var(--accent); }
     const cap = Math.floor(total * EXTERNAL_CAP);
     const used = examCredits + otherCredits;
     const pct = Math.round(EXTERNAL_CAP * 100);
-    if (internalNote.length) out.push({ level: 'info', kind: 'internal-exempt', message: INTERNAL_EXEMPT_NOTE });
+    if (internalNote.length) out.push({ level: 'info', kind: 'internal-exempt', message: internalExemptNote(program.university) });
     if (total && used > cap) {
       out.push({ level: 'warn', kind: 'cap', message: used + ' credits by exam/convalidation exceed ' + pct + '% of the pensum (' + cap + ' of ' + total + '). External convalidation rule (UASD DVET, ' + DVET_URL + ') - may not apply to internal exams.' });
     } else if (total && used > 0) {
@@ -1519,7 +1539,7 @@ a { color: var(--accent); }
   Object.assign(C, {
     parseBandsText, formatBandsText,
     EXAM_SCHEMA, EXAM_SCHEMAS, EXAMS_FILE_SCHEMA, EXAMS_FILE_SCHEMAS, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP,
-    DEFAULT_MAX_SCORE, examMaxScore, isInternalExam, INTERNAL_EXEMPT_NOTE,
+    DEFAULT_MAX_SCORE, examMaxScore, isInternalExam, internalExemptNote,
     examState, examStates, enrollmentConflicts, upcomingSessions, isPast,
     validateExam, validateExams, examAppliesTo, grantedCodes, setExamDefs, getExamDefs,
     examEntries, effectiveCompleted, statusWithExams, examLimits,
@@ -3585,16 +3605,22 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   // ---- first-run onboarding ------------------------------------------------------------------
 
   const hasProgress = (d) => !!d && ((d.completed || []).length > 0 || (d.exams || []).length > 0 || (d.interested || []).length > 0 || ((d.plan && d.plan.sections) || []).length > 0);
-  /** First run: onboarding not dismissed and no program has any progress yet (loaded or saved). */
+  /**
+   * First run: onboarding not dismissed and no program has any progress yet (loaded or saved).
+   * Pure: it only reads. Loaded docs come from ctx.state.store.docs and saved-but-unloaded ones from
+   * UI.store.loadProgress; ctx.doc(id) is never called because it creates and caches an empty doc.
+   */
   function isFirstRun(ctx) {
     try {
       const vs = ctx.viewState('overview', {});
       if (vs.onboardingHidden) return false;
       const settings = (UI.store && UI.store.loadSettings && UI.store.loadSettings()) || {};
       if (settings.onboardingDone) return false;
-      const ids = new Set(Object.keys(ctx.state.store.docs || {}));
-      for (const id of (UI.store && UI.store.listProgressIds && UI.store.listProgressIds()) || []) ids.add(id);
-      for (const id of ids) if (hasProgress(ctx.doc(id))) return false;
+      const loaded = (ctx.state && ctx.state.store && ctx.state.store.docs) || {};
+      for (const id of Object.keys(loaded)) if (hasProgress(loaded[id])) return false;
+      for (const id of (UI.store && UI.store.listProgressIds && UI.store.listProgressIds()) || []) {
+        if (!(id in loaded) && hasProgress(UI.store.loadProgress(id))) return false;
+      }
       return true;
     } catch (_) { return false; }
   }
@@ -3604,8 +3630,10 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const importAction = UI.getDataActions().find((a) => a.id === 'import-grade-record');
     const dismiss = () => {
       ctx.viewState('overview', {}).onboardingHidden = true; // also hides it when the settings cannot be saved
-      if (UI.store && UI.store.saveSettings) UI.store.saveSettings({ onboardingDone: true });
-      ctx.render();
+      let saved = false;
+      try { saved = !!(UI.store && UI.store.saveSettings && UI.store.saveSettings({ onboardingDone: true })); } catch (_) { saved = false; }
+      if (!saved && ctx.addBanner) ctx.addBanner({ id: 'onboarding-save', kind: 'warn', text: 'The introduction is hidden for this session only: your choice could not be saved to browser storage (full or disabled).' });
+      ctx.render(); // always: the card must go away even when saving failed
     };
     const pickProgram = () => {
       const el = document.querySelector && document.querySelector('[aria-label="Program"]');
@@ -3683,6 +3711,11 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const byId = new Map((user || []).map((e) => [e.id, e]));
     return [...builtins().map((e) => byId.get(e.id) || e), ...(user || []).filter((e) => !isBuiltinId(e.id))];
   }
+  /** Registers the merged definitions; only built-ins that no user definition replaced may count as internal exams. */
+  function register(userList) {
+    const overridden = new Set((userList || []).map((e) => e.id));
+    C.setExamDefs(merged(userList), { trustedIds: builtins().map((e) => e.id).filter((id) => !overridden.has(id)) });
+  }
   function readHidden() {
     try {
       const o = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '{}');
@@ -3730,12 +3763,12 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       } else if (parsed !== null) problems.push('Saved exam definitions were unreadable and ignored.');
       if (problems.length && !hasInvalidCopy(text)) { try { localStorage.setItem(KEY + '.invalid-' + Date.now(), text); } catch (_) { /* best effort */ } }
     }
-    cache = list; C.setExamDefs(merged(list));
+    cache = list; register(list);
     return list;
   }
   /** Returns false when storage refused the write (the definitions stay active in memory). */
   function save(list) {
-    cache = C.validateExams(list).exams; C.setExamDefs(merged(cache));
+    cache = C.validateExams(list).exams; register(cache);
     try { localStorage.setItem(KEY, JSON.stringify(C.serializeExams(cache))); return true; } catch (_) { return false; }
   }
   const list = () => (cache || load());
@@ -3743,7 +3776,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   const restore = (examId) => isBuiltinId(examId) && save(list().filter((e) => e.id !== examId));
   const all = () => merged(list());
   function configure(opts) {
-    if (opts && 'builtins' in opts) { loadBuiltins(opts.builtins); C.setExamDefs(merged(list())); }
+    if (opts && 'builtins' in opts) { loadBuiltins(opts.builtins); register(list()); }
   }
   UI.exams = { KEY, HIDDEN_KEY, load, save, list, set: save, all, builtins, isBuiltinId, configure, hidden, setHidden, restore, get problems() { return problems; }, FAIL_BANNER };
 
@@ -4570,6 +4603,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   /** Below 720px the info panel is a bottom sheet (same breakpoint as the CSS). */
   const isMobile = () => !!(root.matchMedia && root.matchMedia('(max-width: 719px)').matches);
   const SWIPE_CLOSE_PX = 70;
+  let mapInstances = 0;     // distinguishes the ids of separate map renders
 
   /** The dashboard navigates to the map and then emits this: switch the critical path on and re-render. */
   function bindShowCritical(ctx) {
@@ -4600,6 +4634,8 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const pinfo = { C, coreCtx, passed };
     if (vs.selected && !model.cards.has(vs.selected)) vs.selected = null;
 
+    const instanceId = ++mapInstances;
+    let titleSeq = 0;
     const els = new Map();   // code -> card element
     let hover = null;
     let focusInside = false;
@@ -4624,7 +4660,8 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         class: 'pm-card', role: 'gridcell', tabindex: '-1', 'data-code': card.code, 'data-state': card.state,
         'aria-label': cardLabel(card), 'aria-selected': 'false',
         onclick: (e) => {
-          if (e.target && e.target.closest && e.target.closest('[data-action="toggle-state"]') && !slot) { select(card.code); emit(card.code, 'toggle', e); return; }
+          // the state toggle is a quick action: it must not open or close the bottom sheet
+          if (e.target && e.target.closest && e.target.closest('[data-action="toggle-state"]') && !slot) { select(card.code, { sheet: !!vs.sheetOpen, quick: true }); emit(card.code, 'toggle', e); return; }
           vs.focusCode = card.code;
           select(card.code, { sheet: true });
           emit(card.code, e.shiftKey ? 'details' : 'select', e);
@@ -4677,13 +4714,14 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       if (el.focus) el.focus({ preventScroll: false });
     }
 
-    // opts.sheet: a tap/click on a card; on small screens that opens the bottom sheet (keyboard navigation never does)
+    // opts.sheet: a tap/click on a card; on small screens that opens the bottom sheet (keyboard navigation never does).
+    // opts.quick: the card's state toggle; it keeps the sheet as it is and does not move focus.
     function select(code, opts) {
       vs.selected = code;
       vs.sheetOpen = !!code && !!(opts && opts.sheet);
       refresh();
       renderPanel();
-      if (vs.sheetOpen && isMobile() && side.focus) side.focus(); // screen readers land on the sheet
+      if (vs.sheetOpen && isMobile() && !(opts && opts.quick) && side.focus) side.focus(); // screen readers land on the sheet
     }
     /** Close the details (sheet or side panel) and give focus back to the card that was open. */
     function closeDetails() {
@@ -4747,8 +4785,8 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     side.addEventListener('touchend', endSwipe);
     side.addEventListener('touchcancel', () => { swipeY = null; swipeDy = 0; if (side.style) side.style.transform = ''; });
     side.addEventListener('keydown', (e) => {
+      // Non-modal on purpose (the map stays usable): Esc closes it, Tab is NOT trapped and leaves it naturally.
       if (e.key === 'Escape' || e.key === 'Esc') { if (e.stopPropagation) e.stopPropagation(); if (vs.selected) closeDetails(); }
-      else if (sheetOn() && e.key === 'Tab' && UI.a11y) UI.a11y.trapTab(side, e); // the sheet holds focus until it is closed
     });
     const main = h('div', { class: 'pm-main' },
       h('div', { class: 'pm-bar' }, h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Filter courses' }, chips), critBtn),
@@ -4765,11 +4803,13 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       // Small screens: the panel is a bottom sheet (a dialog that does not block the map). Larger: a plain side panel.
       side.setAttribute('role', mobile ? 'dialog' : 'complementary');
       side.setAttribute('aria-live', mobile ? 'off' : 'polite');
+      if (mobile) side.setAttribute('aria-modal', 'false'); else side.removeAttribute('aria-modal');
       if (!info || !open) {
+        side.removeAttribute('aria-labelledby'); // the heading is gone; the aria-label names the aside
         side.replaceChildren(h('p', { class: 'pm-hint' }, 'Select a course to see its prerequisites and what it unlocks. Hover or focus a course to draw its links.'));
         return;
       }
-      const titleId = 'pm-sheet-title';
+      const titleId = 'pm-sheet-title-' + instanceId + '-' + (++titleSeq); // unique per open and per map view (two views in one document must not collide)
       const parts = [
         h('div', { class: 'pm-grip', 'aria-hidden': 'true' }),
         h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Close details', onclick: closeDetails }, '×'),
@@ -4791,7 +4831,12 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         const done = isDone(info.state);
         const markBtn = h('button', {
           type: 'button', class: 'pm-primary', 'data-action': 'sheet-toggle',
-          onclick: (e) => { vs.sheetFocus = 'mark'; emit(info.code, 'toggle', e); },
+          onclick: (e) => {
+            // the toggle re-renders synchronously and render() consumes the flag; clear it either way so a
+            // refused/ignored toggle cannot leave it behind to steal focus on a later unrelated render
+            vs.sheetFocus = 'mark';
+            try { emit(info.code, 'toggle', e); } finally { vs.sheetFocus = null; }
+          },
         }, done ? 'Unmark passed' : 'Mark passed');
         const detailsBtn = h('button', { type: 'button', 'data-action': 'sheet-details', onclick: (e) => emit(info.code, 'details', { anchor: e.currentTarget || e.target }) }, 'Details');
         parts.push(h('div', { class: 'pm-actions' }, markBtn, detailsBtn));
@@ -6509,7 +6554,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id) });
   }
 
-  let lastViewTried = null;
+  let lastFailedView = null;
   const ctx = {
     C, UI,
     get core() { return core; },
@@ -6542,10 +6587,12 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     navigate(id) {
       state.view = id; bus.emit('view', { id });
       // Remembering the view is best effort: a failing save (storage full) must never block navigation,
-      // and the same view is not retried (each failure would re-raise the "storage full" banner).
-      if (id !== lastViewTried) {
-        lastViewTried = id;
-        try { if (UI.store.loadSettings().lastView !== id) UI.store.saveSettings({ lastView: id }); } catch (_) { /* ignore */ }
+      // and a view whose save failed is not retried (each failure would re-raise the "storage full" banner).
+      // After a success the memory is cleared, so a later change of the stored view is persisted again.
+      if (id !== lastFailedView) {
+        try {
+          if (UI.store.loadSettings().lastView !== id && UI.store.saveSettings({ lastView: id }) === false) lastFailedView = id; else lastFailedView = null;
+        } catch (_) { lastFailedView = id; }
       }
       render();
     },
@@ -6632,8 +6679,11 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       if (e.preventDefault) e.preventDefault();
       ctx.navigate(ids[to]); // the render keeps focus on the selected tab
     };
+    // Only the selected tab points at its panel: render mounts just the current view's tabpanel, so
+    // aria-controls on the other tabs would reference ids that are not in the DOM.
     return h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Views' }, views.map((v, i) => h('button', {
-      type: 'button', role: 'tab', id: tabId(v.id), 'aria-selected': v.id === state.view ? 'true' : 'false', 'aria-controls': panelId(v.id),
+      type: 'button', role: 'tab', id: tabId(v.id), 'aria-selected': v.id === state.view ? 'true' : 'false',
+      'aria-controls': v.id === state.view ? panelId(v.id) : null,
       tabindex: v.id === state.view ? '0' : '-1', onclick: () => ctx.navigate(v.id), onkeydown: (e) => onKey(e, i),
     }, v.label)));
   }
