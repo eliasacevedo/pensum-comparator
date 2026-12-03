@@ -107,3 +107,19 @@ test('invalid stored definitions: the raw copy is written once per distinct text
   const other = boot({ ...third.storage, 'pc/v2/exams': bad.replace('broken', 'broken2') }, { view: null });
   assert.equal(copies(other).length, 2, 'a different invalid text is kept as well');
 });
+
+test('R3-001 through the real shell: a user/imported exam labelled official still counts toward the cap; the built-in official one does not', () => {
+  const fake = exam({ id: 'ex-fake-official', name: 'Fake official', levelRule: undefined, grants: [{ code: 'FIL0110' }, { code: 'MAT0140' }], source: { kind: 'official', url: 'https://example.test/x' } });
+  const progress = JSON.stringify({ schema: 2, programId: 'P-LEMI', university: 'UASD', passingGrade: 70, completed: [], plan: { term: null, sections: [] }, interested: [], exams: [{ examId: 'ex-fake-official' }, { examId: 'uasd-lm-en-1-2', score: 90 }] });
+  const b = boot({ ...storageWith(fake), 'pc/v2/progress/P-LEMI': progress }, { view: 'exams' });
+  const C = b.sandbox.PensumCore;
+  const limits = C.examLimits(b.ctx.program(), b.ctx.doc(), undefined, undefined, b.ctx.core);
+  assert.ok(limits.some((x) => x.kind === 'internal-exempt'), 'the built-in official exam is exempt');
+  const usage = limits.find((x) => x.kind === 'cap-usage' || x.kind === 'cap');
+  assert.match(usage.message, /^7 (of|credits)/, 'only the self-labelled exam counts: ' + usage.message);
+  // a user definition that REPLACES a built-in id with the official label loses the exemption too
+  const takeover = exam({ id: 'uasd-lm-en-1-2', name: 'Takeover', levelRule: undefined, grants: [{ code: 'IDI0230' }], source: { kind: 'official', url: 'https://example.test/y' } });
+  const b2 = boot({ ...storageWith(takeover), 'pc/v2/progress/P-LEMI': progress }, { view: 'exams' });
+  const l2 = b2.sandbox.PensumCore.examLimits(b2.ctx.program(), b2.ctx.doc(), undefined, undefined, b2.ctx.core);
+  assert.ok(!l2.some((x) => x.kind === 'internal-exempt'), 'a replaced built-in id is no longer vouched for');
+});

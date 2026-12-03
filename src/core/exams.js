@@ -30,14 +30,18 @@
  *   validateExams(list, ctx?) -> { exams, errors, warnings }       (reports duplicate ids)
  *   examAppliesTo(exam, programId) -> boolean
  *   grantedCodes(exam, passedRecord?) -> [{ code, credits?, via }]  (honours score bands)
- *   setExamDefs(list) / getExamDefs()                              (active definitions registry)
+ *   setExamDefs(list, { trustedIds? }) / getExamDefs()             (active definitions registry; trustedIds = the
+ *       built-in official ids the caller vouches for, see isInternalExam)
  *   examEntries(program, doc, examDefs?, ctx?) -> [{ code, via:'exam', source:'exam', examId }]
  *   effectiveCompleted(program, doc, examDefs?, ctx?) -> doc.completed + exam entries (hook for base)
  *   statusWithExams(ctx, programId, doc, examDefs?) -> { status, base, entries, newlyAvailable }
- *   examLimits(program, doc, examDefs?, entries?, ctx?) -> [{ level, kind, message }]
- *       official exams of the program's own university are internal (isInternalExam): they skip the 49% cap
- *       and produce one 'internal-exempt' info note instead
- *   examMaxScore(exam) -> number (maxScore or 100); isInternalExam(exam, program) -> boolean
+ *   examLimits(program, doc, examDefs?, entries?, ctx?, { trustedIds? }?) -> [{ level, kind, message }]
+ *       trusted official exams of the program's own university are internal (isInternalExam): they skip the 49% cap
+ *       and produce one 'internal-exempt' info note (naming the program's university) instead
+ *   examMaxScore(exam) -> number (maxScore or 100)
+ *   isInternalExam(exam, program, trustedIds?) -> boolean   (official + same university + id vouched for by the
+ *       built-in data: a definition that merely labels itself 'official' is NOT exempt)
+ *   internalExemptNote(university) -> string
  *   examState(exam, doc, examDefs?) -> { state: 'none'|'passed'|'attempted'|'locked', scoreMissing?, missing? }
  *   examStates(doc, examDefs?) -> Map(examId -> state object)       (chain + minScore gating)
  *   enrollmentConflicts(exam, doc) -> [code]                         (advisory, from plan/interested)
@@ -298,7 +302,17 @@
   // ---- active definitions registry (set by the UI, read by the base hook) ----
 
   let activeDefs = BUILTIN_EXAMS.slice();
-  function setExamDefs(list) { activeDefs = validateExams([...BUILTIN_EXAMS, ...(list || [])]).exams; return activeDefs; }
+  let trustedOfficial = new Set(BUILTIN_EXAMS.map((e) => e.id));
+  /**
+   * `opts.trustedIds`: ids of the built-in official definitions (data/<university>/exams.json) that were not
+   * replaced by a user definition. Only those may be treated as internal exams; the `source.kind` label of a
+   * user-created or imported definition proves nothing.
+   */
+  function setExamDefs(list, opts) {
+    activeDefs = validateExams([...BUILTIN_EXAMS, ...(list || [])]).exams;
+    trustedOfficial = new Set([...BUILTIN_EXAMS.map((e) => e.id), ...((opts && opts.trustedIds) || [])]);
+    return activeDefs;
+  }
   const getExamDefs = () => activeDefs;
 
   // ---- entries ----
@@ -408,9 +422,14 @@
 
   // ---- limits ----
 
-  const INTERNAL_EXEMPT_NOTE = 'Internal UASD exams; the 49% external-convalidation cap does not apply.';
-  /** Official exam of the program's own university: an internal exam, outside the external-convalidation cap. */
-  const isInternalExam = (exam, program) => !!exam && !!program && !!exam.source && exam.source.kind === 'official'
+  const internalExemptNote = (university) => 'Internal ' + (str(university) || 'university') + ' exams; the 49% external-convalidation cap does not apply.';
+  /**
+   * Official exam of the program's own university: an internal exam, outside the external-convalidation cap.
+   * The id must be vouched for (`trustedIds`, default: those registered by setExamDefs): a user-created or
+   * imported definition can label itself 'official', so the label alone is not trusted.
+   */
+  const isInternalExam = (exam, program, trustedIds) => !!exam && !!program && !!exam.source && exam.source.kind === 'official'
+    && (trustedIds || trustedOfficial).has(exam.id)
     && str(exam.university).toLowerCase() === str(program.university).toLowerCase() && str(program.university) !== '';
 
   const programCreditTotal = (program) => program.courses.reduce((a, c) => a + (c.kind === 'elective' ? 0 : Number(c.credits) || 0), 0);
@@ -420,7 +439,8 @@
    * flagged via/source 'convalidation' count as "other convalidations" toward the cap.
    * Levels: 'warn' | 'info'.
    */
-  function examLimits(program, doc, examDefs, entries, ctx) {
+  function examLimits(program, doc, examDefs, entries, ctx, opts) {
+    const trusted = (opts && opts.trustedIds) || trustedOfficial;
     const defs = examDefs || activeDefs;
     const cx = ctx || C.buildContext([program]);
     const out = [];
@@ -461,7 +481,7 @@
     const internalNote = [];
     const countsTowardCap = (e) => {
       const ex = byId.get(e.examId);
-      if (ex && isInternalExam(ex, program)) { if (!internalNote.includes(ex.id)) internalNote.push(ex.id); return false; }
+      if (ex && isInternalExam(ex, program, trusted)) { if (!internalNote.includes(ex.id)) internalNote.push(ex.id); return false; }
       return true;
     };
     const examCredits = all.filter((e) => e.via === 'exam' || e.source === 'exam').filter(countsTowardCap).reduce((a, e) => a + credits(e.code), 0);
@@ -470,7 +490,7 @@
     const cap = Math.floor(total * EXTERNAL_CAP);
     const used = examCredits + otherCredits;
     const pct = Math.round(EXTERNAL_CAP * 100);
-    if (internalNote.length) out.push({ level: 'info', kind: 'internal-exempt', message: INTERNAL_EXEMPT_NOTE });
+    if (internalNote.length) out.push({ level: 'info', kind: 'internal-exempt', message: internalExemptNote(program.university) });
     if (total && used > cap) {
       out.push({ level: 'warn', kind: 'cap', message: used + ' credits by exam/convalidation exceed ' + pct + '% of the pensum (' + cap + ' of ' + total + '). External convalidation rule (UASD DVET, ' + DVET_URL + ') - may not apply to internal exams.' });
     } else if (total && used > 0) {
@@ -534,7 +554,7 @@
   Object.assign(C, {
     parseBandsText, formatBandsText,
     EXAM_SCHEMA, EXAM_SCHEMAS, EXAMS_FILE_SCHEMA, EXAMS_FILE_SCHEMAS, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP,
-    DEFAULT_MAX_SCORE, examMaxScore, isInternalExam, INTERNAL_EXEMPT_NOTE,
+    DEFAULT_MAX_SCORE, examMaxScore, isInternalExam, internalExemptNote,
     examState, examStates, enrollmentConflicts, upcomingSessions, isPast,
     validateExam, validateExams, examAppliesTo, grantedCodes, setExamDefs, getExamDefs,
     examEntries, effectiveCompleted, statusWithExams, examLimits,

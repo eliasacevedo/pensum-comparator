@@ -21,6 +21,7 @@ const docWith = (passed, score = 90, programId = 'P-LEMI') => ({
 });
 const sim = (doc, programId = 'P-LEMI') => C.statusWithExams(ctx, programId, doc, defs);
 const codes = (r) => r.entries.map((e) => e.code);
+const TRUST = { trustedIds: new Set(defs.map((e) => e.id)) }; // what the UI registers for the unmodified built-ins
 
 // ---- data file --------------------------------------------------------------
 
@@ -288,7 +289,7 @@ test('build inlines data/*/exams.json as window.PENSUM_EXAMS', () => {
 
 test('limits: official internal exams skip the 49% cap and show only the info note', () => {
   const lemi = ctx.byId.get('P-LEMI');
-  const w = C.examLimits(lemi, docWith(ids('en-1-2'), 90), defs, undefined, ctx);
+  const w = C.examLimits(lemi, docWith(ids('en-1-2'), 90), defs, undefined, ctx, TRUST);
   assert.ok(!w.some((x) => x.kind === 'cap' || x.kind === 'cap-usage'), JSON.stringify(w));
   const note = w.filter((x) => x.kind === 'internal-exempt');
   assert.equal(note.length, 1);
@@ -298,7 +299,7 @@ test('limits: official internal exams skip the 49% cap and show only the info no
 
 test('limits: internal exams never trip the cap warning even with every official exam passed', () => {
   const lemi = ctx.byId.get('P-LEMI');
-  const w = C.examLimits(lemi, docWith(ids('en-1-2', 'en-3-4', 'en-5-6', 'fr-1-2', 'fr-3-4', 'fr-5-6'), 95), defs, undefined, ctx);
+  const w = C.examLimits(lemi, docWith(ids('en-1-2', 'en-3-4', 'en-5-6', 'fr-1-2', 'fr-3-4', 'fr-5-6'), 95), defs, undefined, ctx, TRUST);
   assert.ok(!w.some((x) => x.kind === 'cap'));
 });
 
@@ -306,12 +307,12 @@ test('limits: a user-defined exam still counts toward the 49% cap, and mixed lis
   const lemi = ctx.byId.get('P-LEMI');
   const user = C.validateExams([{ schema: C.EXAM_SCHEMA, id: 'mine', university: 'UASD', programIds: ['P-LEMI'], name: 'Mine', grants: [{ code: 'FIL0110' }], source: { kind: 'user' } }]).exams;
   const doc = { ...docWith(ids('en-1-2'), 90), exams: [{ examId: 'uasd-lm-en-1-2', score: 90 }, { examId: 'mine' }] };
-  const w = C.examLimits(lemi, doc, [...defs, ...user], undefined, ctx);
+  const w = C.examLimits(lemi, doc, [...defs, ...user], undefined, ctx, TRUST);
   assert.ok(w.some((x) => x.kind === 'internal-exempt'));
   assert.match(w.find((x) => x.kind === 'cap-usage').message, /^3 of /); // only the user exam's 3 credits count
-  assert.ok(C.isInternalExam(defs[0], lemi));
-  assert.ok(!C.isInternalExam(user[0], lemi));
-  assert.ok(!C.isInternalExam({ ...defs[0], university: 'PUCMM' }, lemi), 'an official exam of another university is external');
+  assert.ok(C.isInternalExam(defs[0], lemi, TRUST.trustedIds));
+  assert.ok(!C.isInternalExam(user[0], lemi, TRUST.trustedIds));
+  assert.ok(!C.isInternalExam({ ...defs[0], university: 'PUCMM' }, lemi, TRUST.trustedIds), 'an official exam of another university is external');
 });
 
 test('maxScore: defaults to 100, validates, and must not be below minScore', () => {
@@ -325,4 +326,37 @@ test('maxScore: defaults to 100, validates, and must not be below minScore', () 
   assert.ok(!C.validateExam({ ...base, maxScore: 0 }).ok);
   assert.ok(!C.validateExam({ ...base, maxScore: 'abc' }).ok);
   assert.equal(C.validateExam(base).exam.maxScore, undefined);
+});
+
+test('R3-001: a definition that merely labels itself official is NOT an internal exam (only vouched built-in ids are)', () => {
+  const lemi = ctx.byId.get('P-LEMI');
+  const fake = C.validateExams([{ schema: C.EXAM_SCHEMA, id: 'fake-official', university: 'UASD', programIds: ['P-LEMI'], name: 'Fake official', grants: [{ code: 'FIL0110' }, { code: 'MAT0140' }], source: { kind: 'official', url: 'https://example.test/x' } }]).exams;
+  assert.equal(fake[0].source.kind, 'official');
+  assert.equal(fake[0].university, 'UASD', 'validateExam keeps the university field');
+  assert.equal(C.isInternalExam(fake[0], lemi, TRUST.trustedIds), false);
+  assert.equal(C.isInternalExam(fake[0], lemi), false, 'also with the registered default (nothing vouched for it)');
+  const doc = { ...C.emptyProgress('P-LEMI', 'UASD'), exams: [{ examId: 'fake-official' }] };
+  const w = C.examLimits(lemi, doc, [...defs, ...fake], undefined, ctx, TRUST);
+  assert.ok(!w.some((x) => x.kind === 'internal-exempt'), 'no exemption note for the self-labelled exam');
+  assert.ok(w.some((x) => x.kind === 'cap-usage' && /^7 of /.test(x.message)), 'its credits count toward the cap: ' + JSON.stringify(w.map((x) => x.message)));
+  // registering through setExamDefs: built-in ids vouched for, the same id replaced by a user definition is not
+  C.setExamDefs([...defs], { trustedIds: ['uasd-lm-en-1-2'] });
+  assert.equal(C.isInternalExam(defs[0], lemi), true, 'the registered built-in id is vouched for');
+  C.setExamDefs([...defs]);
+  assert.equal(C.isInternalExam(defs[0], lemi), false, 'without a voucher nothing is internal');
+  C.setExamDefs([]);
+});
+
+test('R3-002: the internal-exempt note names the program\'s own university, not a hardcoded one', () => {
+  const lemi = programs.find((p) => p.id === 'P-LEMI');
+  const other = { ...lemi, id: 'P-X', university: 'PUCMM' };
+  const octx = C.buildContext([other]);
+  const exam = C.validateExams([{ schema: C.EXAM_SCHEMA, id: 'pucmm-own', university: 'PUCMM', programIds: ['P-X'], name: 'PUCMM placement', grants: [{ code: 'FIL0110' }], source: { kind: 'official', url: 'https://example.test/p' } }]).exams;
+  const doc = { ...C.emptyProgress('P-X', 'PUCMM'), exams: [{ examId: 'pucmm-own' }] };
+  const w = C.examLimits(octx.byId.get('P-X'), doc, exam, undefined, octx, { trustedIds: new Set(['pucmm-own']) });
+  const note = w.find((x) => x.kind === 'internal-exempt');
+  assert.ok(note, JSON.stringify(w));
+  assert.match(note.message, /^Internal PUCMM exams; the 49% external-convalidation cap does not apply\.$/);
+  assert.doesNotMatch(note.message, /UASD/);
+  assert.equal(C.internalExemptNote('UASD'), 'Internal UASD exams; the 49% external-convalidation cap does not apply.');
 });

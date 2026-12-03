@@ -38,6 +38,11 @@
     const byId = new Map((user || []).map((e) => [e.id, e]));
     return [...builtins().map((e) => byId.get(e.id) || e), ...(user || []).filter((e) => !isBuiltinId(e.id))];
   }
+  /** Registers the merged definitions; only built-ins that no user definition replaced may count as internal exams. */
+  function register(userList) {
+    const overridden = new Set((userList || []).map((e) => e.id));
+    C.setExamDefs(merged(userList), { trustedIds: builtins().map((e) => e.id).filter((id) => !overridden.has(id)) });
+  }
   function readHidden() {
     try {
       const o = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '{}');
@@ -85,12 +90,12 @@
       } else if (parsed !== null) problems.push('Saved exam definitions were unreadable and ignored.');
       if (problems.length && !hasInvalidCopy(text)) { try { localStorage.setItem(KEY + '.invalid-' + Date.now(), text); } catch (_) { /* best effort */ } }
     }
-    cache = list; C.setExamDefs(merged(list));
+    cache = list; register(list);
     return list;
   }
   /** Returns false when storage refused the write (the definitions stay active in memory). */
   function save(list) {
-    cache = C.validateExams(list).exams; C.setExamDefs(merged(cache));
+    cache = C.validateExams(list).exams; register(cache);
     try { localStorage.setItem(KEY, JSON.stringify(C.serializeExams(cache))); return true; } catch (_) { return false; }
   }
   const list = () => (cache || load());
@@ -98,7 +103,7 @@
   const restore = (examId) => isBuiltinId(examId) && save(list().filter((e) => e.id !== examId));
   const all = () => merged(list());
   function configure(opts) {
-    if (opts && 'builtins' in opts) { loadBuiltins(opts.builtins); C.setExamDefs(merged(list())); }
+    if (opts && 'builtins' in opts) { loadBuiltins(opts.builtins); register(list()); }
   }
   UI.exams = { KEY, HIDDEN_KEY, load, save, list, set: save, all, builtins, isBuiltinId, configure, hidden, setHidden, restore, get problems() { return problems; }, FAIL_BANNER };
 

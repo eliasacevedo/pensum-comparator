@@ -33,9 +33,12 @@ Note the 49% rule below belongs to EXTERNAL convalidation (UASD DVET, <https://u
 min 15 credits, max 49% of the pensum, passed less than 5 years ago, index of at least 2.0).
 
 **Product decision (2026-12-03): the 49% cap does not apply to official internal exams.** An exam is internal when
-`source.kind === 'official'` and its `university` equals the program's `university` (`PensumCore.isInternalExam`).
-`examLimits` leaves those exams out of the cap and emits one info note instead ("Internal UASD exams; the 49%
-external-convalidation cap does not apply."). User-defined, student-reported and other-university exams, and entries
+`source.kind === 'official'`, its `university` equals the program's `university` and its id is one of the built-in
+official definitions (`PensumCore.isInternalExam`). The `source.kind` label alone is NOT trusted: the exam form and the
+JSON import let a user label any definition `official`, so the UI registers only the built-in ids that no user
+definition replaced (`PensumCore.setExamDefs(list, { trustedIds })`; `examLimits(..., ctx, { trustedIds })` can override
+it). `examLimits` leaves those exams out of the cap and emits one info note naming the program's own university
+(`internalExemptNote(university)`, e.g. "Internal UASD exams; the 49% external-convalidation cap does not apply."). User-defined, student-reported and other-university exams, and entries
 flagged `convalidation`, still count toward the cap and keep the cap warning / usage note.
 
 ### How the built-ins reach the page
@@ -100,7 +103,7 @@ all @2 fields are optional additions, so nothing breaks):
 
 `validateExam`, `validateExams`, `examAppliesTo`, `grantedCodes`, `examEntries`, `effectiveCompleted`,
 `statusWithExams`, `examLimits`, `setExamPassed`, `clearExamPassed`, `serializeExams`,
-`parseExamsFile`, `mergeExams`, `setExamDefs` / `getExamDefs` (active registry, filled by the UI),
+`parseExamsFile`, `mergeExams`, `setExamDefs(list, { trustedIds? })` / `getExamDefs` (active registry, filled by the UI), `isInternalExam`, `internalExemptNote`,
 `examState` / `examStates` (`none | passed | attempted | locked`, `scoreMissing`), `enrollmentConflicts`,
 `upcomingSessions(defs, today?)` and `isPast(session, today?)` (day granularity; `today` is a `YYYY-MM-DD`
 string or a `Date`, default now).
