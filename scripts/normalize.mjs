@@ -120,6 +120,7 @@ export function run({ inputs, out, university, write = true }) {
       const errs = validateRawProgram(p, adapter);
       if (errs.length) { errors.push(...errs.map((e) => `${file}: ${e}`)); continue; }
       const np = normalizeProgram(p, adapter);
+      if (incoming.some((x) => x.id === np.id)) { errors.push(`${file}: duplicate program id "${np.id}" in the inputs`); continue; }
       incoming.push(np);
       summaries.push(summarize(np));
     }
@@ -129,6 +130,9 @@ export function run({ inputs, out, university, write = true }) {
   let existing = [];
   if (existsSync(outPath)) {
     try { existing = decode(readFileSync(outPath, 'utf8')); } catch (e) { return { ok: false, errors: [`${outPath}: existing output is not valid JSON (${e.message})`], summaries, programs: [], outPath }; }
+    if (!Array.isArray(existing) || !existing.every((p) => p && typeof p === 'object' && typeof p.id === 'string')) {
+      return { ok: false, errors: [`${outPath}: existing output must be a JSON array of programs with an "id"`], summaries, programs: [], outPath };
+    }
   }
   const programs = upsertPrograms(existing, incoming);
   if (write) {
@@ -142,9 +146,11 @@ export function parseArgs(argv) {
   const opts = { inputs: [], out: join(repoRoot, 'data/uasd/programs.json'), university: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--out') opts.out = argv[++i];
-    else if (a === '--university') opts.university = argv[++i];
-    else if (a.startsWith('--')) throw new Error(`Unknown option ${a}`);
+    if (a === '--out' || a === '--university') {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new Error(`Option ${a} requires a value`);
+      if (a === '--out') opts.out = v; else opts.university = v;
+    } else if (a.startsWith('--')) throw new Error(`Unknown option ${a}`);
     else opts.inputs.push(a);
   }
   return opts;

@@ -28,7 +28,8 @@
   const CLAVE_RE = /^[A-Z]{3}-[A-Z0-9]{4}$/;
   const PROGRAM_NAME_RE = /^(Licenciatura|Ingenier|Doctor|T[eé]cnic|Arquitect|Profesorado)/i;
 
-  const text = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim();
+  const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const text = (el) => clean(el && el.textContent);
   const num = (s) => { const n = Number(String(s).replace(',', '.')); return Number.isFinite(n) ? n : 0; };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -44,32 +45,41 @@
     return String(s || '').split(/[,\s/]+/).map((x) => x.replace(/-/g, '').trim()).filter(Boolean);
   }
 
+  /**
+   * Pure row parser. `cells` are the cell TEXTS of one table row (strings), so it can be
+   * tested without a DOM. Returns a course, or null when the row is not a course row.
+   */
   function parseCourseRow(cells, semester, tableKind) {
-    const clave = text(cells[0]);
-    if (cells.length < 7 || !CLAVE_RE.test(clave)) return null;
+    if (!cells || cells.length < 7) return null;
+    const clave = String(cells[0] == null ? '' : cells[0]).replace(/\s+/g, ' ').trim();
+    if (!CLAVE_RE.test(clave)) return null;
     const code = clave.replace('-', '');
     const isSlot = /Z/.test(code.slice(3));
     let kind = tableKind === 'elective' ? 'elective' : semester === 'thesis' ? 'thesis' : 'required';
     if (isSlot) kind = 'elective-slot';
     return {
-      code, displayCode: clave, name: text(cells[1]), ht: num(text(cells[2])), hp: num(text(cells[3])), credits: num(text(cells[4])),
-      semester: semester, // electives are re-assigned in parsePensumDocument
-      prereqRaw: text(cells[5]), equivalents: splitList(text(cells[6])), kind,
+      code, displayCode: clave, name: clean(cells[1]), ht: num(clean(cells[2])), hp: num(clean(cells[3])), credits: num(clean(cells[4])),
+      semester: semester, // electives are re-assigned in parseTables
+      prereqRaw: clean(cells[5]), equivalents: splitList(clean(cells[6])), kind,
     };
   }
 
-  /** Parse a pensum document (already rendered). Pure DOM, no network. */
-  function parsePensumDocument(doc, meta) {
-    const tables = [...doc.querySelectorAll('table')];
+  /**
+   * Pure table parser. `tables` = array of tables, each an array of rows, each an array of
+   * cell texts. Table 0 is the pensum, table 1 "Asignaturas Optativas"; later tables are
+   * ignored. A single-cell row is a semester header; rows with no cells are skipped.
+   * Optional-table courses are placed in the semester of the program's elective slots.
+   */
+  function parseTables(tables) {
     const courses = [];
     let semester = null;
-    tables.forEach((table, ti) => {
-      const tableKind = ti === 0 ? 'pensum' : 'elective'; // table 1 = "Asignaturas Optativas"
+    tables.forEach((rows, ti) => {
       if (ti > 1) return;
-      for (const tr of table.querySelectorAll('tr')) {
-        const cells = [...tr.querySelectorAll('td,th')];
+      const tableKind = ti === 0 ? 'pensum' : 'elective';
+      for (const cells of rows) {
+        if (!cells || cells.length === 0) continue;
         if (cells.length === 1) {
-          const s = semesterFromHeader(text(cells[0]));
+          const s = semesterFromHeader(clean(cells[0]));
           if (s !== null) semester = s;
           continue;
         }
@@ -78,18 +88,33 @@
       }
       if (ti === 0) semester = null;
     });
-    // Optional-table courses have no semester header: place them where the program's
-    // elective slots sit (else the last numeric semester).
     const slot = courses.find((c) => c.kind === 'elective-slot' && typeof c.semester === 'number');
     const nums = courses.filter((c) => typeof c.semester === 'number').map((c) => c.semester);
     const electiveSemester = slot ? slot.semester : nums.length ? Math.max(...nums) : 1;
     for (const c of courses) if (c.kind === 'elective') c.semester = electiveSemester;
+    return courses;
+  }
+
+  /**
+   * Pure metadata picker from leaf texts / headings. The program number is the first 4-6 digit
+   * leaf that is not the plan value (the plan, e.g. '000012', has the same shape).
+   */
+  function pickMeta(leaves, headings, plan) {
+    const name = headings.find((h) => PROGRAM_NAME_RE.test(h)) || leaves.find((l) => PROGRAM_NAME_RE.test(l)) || null;
+    const school = leaves.find((l) => /^Escuela/i.test(l)) || null;
+    const number = leaves.find((l) => /^\d{4,6}$/.test(l) && l !== String(plan)) || null;
+    return { name, school, number };
+  }
+
+  /** Parse a pensum document (already rendered). DOM in, pure parsing out. */
+  function parsePensumDocument(doc, meta) {
+    const tables = [...doc.querySelectorAll('table')].map((table) =>
+      [...table.querySelectorAll('tr')].map((tr) => [...tr.querySelectorAll('td,th')].map(text)));
+    const courses = parseTables(tables);
     // Leaf texts (elements without element children) for name/school/number.
     const leaves = [...doc.querySelectorAll('body *')].filter((e) => !e.children.length).map(text).filter(Boolean);
     const headings = [...doc.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(text);
-    const name = headings.find((h) => PROGRAM_NAME_RE.test(h)) || leaves.find((l) => PROGRAM_NAME_RE.test(l)) || null;
-    const school = leaves.find((l) => /^Escuela/i.test(l)) || null;
-    const number = leaves.find((l) => /^\d{4,6}$/.test(l)) || null;
+    const { name, school, number } = pickMeta(leaves, headings, meta.plan);
     return {
       id: meta.code, number, university: 'UASD', name, school, plan: meta.plan, sourceUrl: meta.url,
       extractedAt: new Date().toISOString().slice(0, 10), courses,
@@ -110,7 +135,9 @@
         await sleep(500);
         try { if (w.document && w.document.querySelectorAll('tr').length > 10) break; } catch (_) { /* cross-origin while loading */ }
       }
-      if (!(w.document.querySelectorAll('tr').length > 10)) throw new Error('Timed out waiting for table of ' + code);
+      let ready = false;
+      try { ready = w.document.querySelectorAll('tr').length > 10; } catch (_) { /* still cross-origin, or the window was closed */ }
+      if (!ready) throw new Error('Timed out waiting for table of ' + code);
       return parsePensumDocument(w.document, { code, plan, url });
     } finally {
       w.close();
@@ -152,5 +179,5 @@
   root.extractUasdPensums = extractUasdPensums;
   root.listUasdPrograms = listUasdPrograms;
   root.parseUasdPensumDocument = parsePensumDocument;
-  if (typeof module !== 'undefined' && module.exports) module.exports = { extractUasdPensums, listUasdPrograms, parsePensumDocument, semesterFromHeader };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { extractUasdPensums, listUasdPrograms, parsePensumDocument, parseTables, parseCourseRow, pickMeta, semesterFromHeader };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

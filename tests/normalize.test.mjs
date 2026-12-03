@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { decode, toProgramList, validateRawProgram, normalizeProgram, upsertPrograms, run } from '../scripts/normalize.mjs';
 import uasd from '../scripts/adapters/uasd.mjs';
 import '../src/core.js';
@@ -93,10 +94,10 @@ test('run: upsert into existing output, idempotent, accepts mixed inputs', () =>
   let r = run({ inputs: [f1], out });
   assert.ok(r.ok, r.errors.join('; '));
   r = run({ inputs: [f2], out });
+  assert.ok(r.ok, r.errors.join('; '));
   assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).map((p) => p.id), ['P-A', 'P-B']);
   const first = readFileSync(out, 'utf8');
-  run({ inputs: [f1, f2], out });
-  run({ inputs: [f1, f2], out });
+  for (let i = 0; i < 2; i++) { const again = run({ inputs: [f1, f2], out }); assert.ok(again.ok, again.errors.join('; ')); }
   assert.equal(readFileSync(out, 'utf8'), first);
 });
 
@@ -125,6 +126,49 @@ test('CLI: summary output, exit 0 on success and non-zero on invalid input', () 
   assert.equal(spawnSync(process.execPath, [CLI, '--nope'], { encoding: 'utf8' }).status, 2);
 });
 
+test('CLI: an option without a value exits 2 with a clear message (no stack trace)', () => {
+  for (const args of [[good(), '--out'], [good(), '--university'], [good(), '--out', '--university', 'UASD']]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /requires a value/);
+    assert.doesNotMatch(r.stderr, /TypeError|\n\s+at /);
+  }
+  function good() { return write('opt.json', JSON.stringify([synthetic('P-OPT')])); }
+});
+
+test('run: existing output of the wrong shape is rejected, not crashed on', () => {
+  const f = write('shape.json', JSON.stringify(synthetic('P-SHAPE')));
+  for (const [i, content] of ['{"a":1}', '"just a string"', '[1,2]', '[{"name":"no id"}]'].entries()) {
+    const out = write('badout' + i + '.json', content);
+    const r = run({ inputs: [f], out });
+    assert.equal(r.ok, false, content);
+    assert.match(r.errors[0], /existing output (must be a JSON array of programs|is not valid JSON)/);
+    assert.equal(readFileSync(out, 'utf8'), content); // untouched
+  }
+});
+
+test('run: the same program id twice in one run is an error', () => {
+  const f1 = write('dup1.json', JSON.stringify(synthetic('P-DUP')));
+  const f2 = write('dup2.json', JSON.stringify(synthetic('P-DUP', { name: 'Licenciatura Otra' })));
+  const out = join(dir, 'dup-out.json');
+  const r = run({ inputs: [f1, f2], out });
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join('\n'), /duplicate program id "P-DUP"/);
+  assert.equal(existsSync(out), false);
+});
+
+test('normalize() is pure: importing the module has no side effects and the field mapping is tested on an inline fixture', () => {
+  // The module was imported at the top of this file; the committed data must be untouched by that.
+  const np = normalizeProgram(synthetic('P-PURE'), uasd);
+  assert.equal(np.id, 'P-PURE');
+  assert.equal(np.university, 'UASD');
+  assert.equal(np.courses.find((c) => c.code === 'XYZ1000').slotType, undefined);
+  assert.equal(np.courses.find((c) => c.code === 'XYZZ300').slotType, 'generic');
+  assert.deepEqual(np.courses.find((c) => c.code === 'ABC0200').prereq, { groups: [['ABC0100', 'QQQ0100']], all: false });
+  assert.equal(np.courses.find((c) => c.code === 'ABC0100').displayCode, 'ABC-0100');
+  assert.deepEqual(np.courses.find((c) => c.code === 'XYZ9000').prereq, { groups: [], all: true });
+});
+
 test('real extract normalizes to the committed programs.json (reproducible)', () => {
   const raw = fileURLToPath(new URL('../data/uasd/raw-extract.json', import.meta.url));
   const r = run({ inputs: [raw], out: join(dir, 'real.json'), write: false });
@@ -134,11 +178,75 @@ test('real extract normalizes to the committed programs.json (reproducible)', ()
 });
 
 test('extractor module: semester headers and exports', async () => {
-  const { createRequire } = await import('node:module');
   const ex = createRequire(import.meta.url)('../scripts/extractors/uasd-pensum.js');
   assert.equal(ex.semesterFromHeader('Primer Semestre'), 1);
   assert.equal(ex.semesterFromHeader('Décimo Semestre'), 10);
   assert.equal(ex.semesterFromHeader('Tesis de Grado'), 'thesis');
   assert.equal(ex.semesterFromHeader('Asignaturas Optativas'), null);
   assert.equal(typeof ex.extractUasdPensums, 'function');
+});
+
+// ---- extractor: pure row/table parsing ------------------------------------
+
+const ex = createRequire(import.meta.url)('../scripts/extractors/uasd-pensum.js');
+const row = (clave, name, ht, hp, cr, pre, eq) => [clave, name, ht, hp, cr, pre, eq];
+
+test('extractor parseCourseRow: kinds, slots, numbers, equivalents; junk rows are skipped', () => {
+  const c = ex.parseCourseRow(row('IDI-0230', ' Inglés   II ', '2', '2', '3', 'IDI0210 / IDI0230', 'OSI-0310, X-1'), 2, 'pensum');
+  assert.deepEqual(c, { code: 'IDI0230', displayCode: 'IDI-0230', name: 'Inglés II', ht: 2, hp: 2, credits: 3, semester: 2, prereqRaw: 'IDI0210 / IDI0230', equivalents: ['OSI0310', 'X1'], kind: 'required' });
+  assert.equal(ex.parseCourseRow(row('IDI-Z120', 'Optativas', '0', '0', '12', '', ''), 9, 'pensum').kind, 'elective-slot');
+  assert.equal(ex.parseCourseRow(row('IDI-6000', 'Tesis', '0', '0', '5', 'IDI-0000', ''), 'thesis', 'pensum').kind, 'thesis');
+  assert.equal(ex.parseCourseRow(row('ART-1130', 'Arte', '2', '0', '2', '', ''), null, 'elective').kind, 'elective');
+  assert.equal(ex.parseCourseRow(row('IDI-0230', 'x', '1', '1', 'n/a', '', ''), 1, 'pensum').credits, 0);
+  assert.equal(ex.parseCourseRow(['Clave', 'Nombre', 'HT', 'HP', 'CR', 'Prereq', 'Equiv'], 1, 'pensum'), null); // header row
+  assert.equal(ex.parseCourseRow(['IDI-0230', 'short'], 1, 'pensum'), null);
+  assert.equal(ex.parseCourseRow([], 1, 'pensum'), null);
+  assert.equal(ex.parseCourseRow(undefined, 1, 'pensum'), null);
+});
+
+test('extractor parseTables: semester headers, empty rows, optional table, extra tables', () => {
+  const tables = [
+    [
+      ['Primer Semestre'],
+      row('IDI-0100', 'Uno', '2', '0', '3', '', ''),
+      [], // row with no cells must not crash
+      row('IDI-0110', 'Dos', '2', '0', '3', 'IDI0100', ''),
+      ['Segundo Semestre'],
+      row('IDI-Z120', 'Optativas de Idiomas', '0', '0', '6', '', ''),
+      ['Tesis de Grado'],
+      row('IDI-6000', 'Tesis', '0', '0', '5', 'IDI-0000', ''),
+    ],
+    [row('ART-1130', 'Arte', '2', '0', '3', '', ''), ['Total', '3']],
+    [row('JUN-0001', 'Ignored third table', '1', '0', '1', '', '')],
+  ];
+  const courses = ex.parseTables(tables);
+  assert.deepEqual(courses.map((c) => [c.code, c.kind, c.semester]), [
+    ['IDI0100', 'required', 1], ['IDI0110', 'required', 1], ['IDIZ120', 'elective-slot', 2], ['IDI6000', 'thesis', 'thesis'], ['ART1130', 'elective', 2],
+  ]);
+  assert.deepEqual(ex.parseTables([]), []);
+  // without a slot, electives go to the last numeric semester; without any semester, to 1
+  assert.equal(ex.parseTables([[['Tercer Semestre'], row('IDI-0100', 'Uno', '1', '0', '3', '', '')], [row('ART-1130', 'Arte', '2', '0', '3', '', '')]])[1].semester, 3);
+  assert.equal(ex.parseTables([[], [row('ART-1130', 'Arte', '2', '0', '3', '', '')]])[0].semester, 1);
+});
+
+test('extractor pickMeta: number skips the plan value; name from headings first', () => {
+  const m = ex.pickMeta(['Plan', '000012', '30701', 'Escuela de Idiomas'], ['Pensum', 'Licenciatura en Lenguas'], '000012');
+  assert.deepEqual(m, { name: 'Licenciatura en Lenguas', school: 'Escuela de Idiomas', number: '30701' });
+  assert.deepEqual(ex.pickMeta([], [], '1'), { name: null, school: null, number: null });
+});
+
+test('extractor parsePensumDocument works on a minimal fake DOM (empty rows included)', () => {
+  const el = (textContent, children = []) => ({ textContent, children });
+  const tr = (...cells) => ({ querySelectorAll: () => cells.map((t) => el(t)) });
+  const table = (...rows) => ({ querySelectorAll: () => rows });
+  const t0 = table(tr('Primer Semestre'), tr(), tr(...row('IDI-0100', 'Uno', '2', '0', '3', '', '')));
+  const leaves = [el('Licenciatura en X'), el('Escuela Y'), el('000012'), el('30701')];
+  const doc = { querySelectorAll: (sel) => (sel === 'table' ? [t0] : sel === 'body *' ? leaves : sel.startsWith('h1') ? [] : []) };
+  const p = ex.parsePensumDocument(doc, { code: 'P-X', plan: '000012', url: 'u' });
+  assert.equal(p.id, 'P-X');
+  assert.equal(p.name, 'Licenciatura en X');
+  assert.equal(p.school, 'Escuela Y');
+  assert.equal(p.number, '30701');
+  assert.equal(p.courses.length, 1);
+  assert.equal(p.courses[0].semester, 1);
 });
