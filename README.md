@@ -9,7 +9,7 @@ Offline, single-file tool for UASD students. Open `index.html` directly (file://
 5. **Sections** - load a sections JSON, pick at most one section per course, see the weekly grid with conflicts highlighted and the total credits.
 6. **Exams** - official UASD level exams (English/French 1-2, 3-4, 5-6 for Lenguas Modernas, min score 85, chained) ship built in; you can also define your own. Mark the ones you passed; the exempted courses count as passed for credits and prerequisites, never for the grade average. Official exams are internal to UASD, so the 49% external-convalidation cap is not applied to them (only an info note); it still applies to your own exam definitions and other convalidations.
 7. **Convalidation** - for two programs of the same university, see which target courses a grade record covers.
-8. **Imports (Data menu)** - Import pensum / Manage programs (add a program from a raw UASD extract or an exported program JSON), Import grade record (paste or load a portal record, preview, then confirm), Import / Export progress, Import / Export exam definitions.
+8. **Imports (Data menu)** - Import pensum / Manage programs (add a program from a raw UASD extract or an exported program JSON), Import grade record (paste or load a portal record, preview, then confirm), Import / Export progress, Import / Export exam definitions, **Export everything / Import everything** (full backup, see below).
 
 The first time you open it (no progress yet) Overview shows a short 3-step introduction; hiding it is remembered (`settings.onboardingDone`). On a phone-sized screen (under 720px) selecting a course on the Map opens a bottom sheet with its prerequisites, what it unlocks, a "Mark passed" button and "Details"; swipe down, the close button or Esc closes it. The page has a skip link, keyboard-operable tabs (arrow keys), dialogs that trap and restore focus, visible focus rings and text contrast of at least 4.5:1 in light and dark mode (`docs/a11y.md`).
 
@@ -77,6 +77,16 @@ A converter for the real UASD offering will come later.
 **Convalidation result** export: `pensum-comparator/convalidation@1` with source, target, passing grade, credits, percentage, convalidated/pending/non-transferring courses, slots and available codes.
 
 **Program data** (`data/<university>/programs.json`, produced by the normalizer): programs with `id, name, school, plan, university` and `courses[]` of `{ code, displayCode, name, ht, hp, credits, semester, kind, prereqRaw, prereq: {groups, all}, equivalents, warnings, slotType? }`. `kind` is `required | elective | elective-slot | thesis`.
+
+## Moving to another browser
+
+Everything you entered (progress of every program, settings, imported pensums, your exams, saved sections) travels in one file:
+
+1. In the old browser: **Data → Export everything** (downloads `pensum-comparator-backup-YYYY-MM-DD.json`).
+2. Open `index.html` in the other browser.
+3. **Data → Import everything**, choose the file, read the preview, pick **Merge** (default) or **Replace all**, and confirm.
+
+A safety copy of the previous data is stored first; the banner shown after the import has **Restore previous data**. Details: `docs/backup.md`.
 
 ## Adding a new program
 

@@ -24,6 +24,7 @@ src/ui/                   DOM code                           namespace: globalTh
   programs.js             program picker, Import pensum, Manage programs           [T1u]
   exams.js                "Exams" view (order 45) + exam definition import/export  [T9u]
   progress-io.js          Data actions: import / export / reset progress           [T3u]
+  backup.js               Data actions: Export everything / Import everything      [T10]
   importers.js            grade-record importer dialog                             [T2u]
   map.js                  "Map" view (order 20): semester columns, links, critical path [T5u]
   dashboard.js            "Overview" view (order 10, default landing view)         [T6u]
@@ -135,14 +136,16 @@ that module. Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; ignored while a form control 
 | --- | --- |
 | `pc/v2/settings` | `passingGrade`, `creditCap` (Overview next-term cap, 1-60, default 18), `lastView`, `theme`, `currentProgram`, `onboardingDone` |
 | `pc/v2/progress/<programId>` | one progress doc per program |
-| `pc/v2/programs`, `pc/v2/exams`, `pensum-comparator/sections@1` | imported programs, exam definitions, sections |
+| `pc/v2/programs`, `pc/v2/exams`, `pc/v2/exams.hidden`, `pensum-comparator/sections@1` | imported programs, user exam definitions, hidden official exams, sections |
+| `pc/v2/backup.pre-import-<ts>` | safety snapshot of all data taken before "Import everything" (latest 2 kept; never exported; see `docs/backup.md`) |
+| `pc/v2/backup.notice` | remembers the last import so the next boot shows "Imported backup ... Restore previous data" |
 | `pc/v2/migration-pending` | set while a v1 -> v2 migration is unfinished; retried on the next load |
 | `<key>.v1-backup` | the v1 store, kept after a successful migration |
 | `<key>.corrupt-<ts>` | raw copy of unreadable data, kept before any overwrite |
 | `<key>.future-<ts>` | raw copy of data written by a newer schema, kept before any overwrite |
 | `pc/v2/exams.invalid-<ts>` | raw copy of exam definitions that failed validation (see `UI.exams.problems`) |
 
-Backups survive "Reset saved data". `UI.exams.problems` is the list of load problems for the exam definitions;
+Backups survive "Reset saved data". Full backup/restore across browsers: `docs/backup.md` (`store.managedKeys()` is the list of keys that belong to the app's data). `UI.exams.problems` is the list of load problems for the exam definitions;
 the shell shows it as the `exams-load` banner.
 
 ### Core details other modules rely on

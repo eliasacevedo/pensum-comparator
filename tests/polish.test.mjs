@@ -319,7 +319,7 @@ test('dialogs: role=dialog, aria-modal, labelled by their heading, focus trapped
 
 test('every dialog the app opens passes the dialog contract and has only named controls', () => {
   const b = boot(LEMI, { view: null });
-  for (const id of ['import-progress', 'import-pensum', 'manage-programs', 'import-grade-record']) {
+  for (const id of ['import-progress', 'import-pensum', 'manage-programs', 'import-grade-record', 'import-everything']) {
     b.sandbox.PensumUI.getDataActions().find((a) => a.id === id).run(b.ctx);
     const dlg = find(b.body, (n) => n.tag === 'dialog').pop();
     assert.equal(dlg.attrs.role, 'dialog', id);
