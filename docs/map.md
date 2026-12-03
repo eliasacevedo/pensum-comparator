@@ -43,11 +43,16 @@ Column header button `[data-action="semester-menu"]` (numeric semesters only) em
 
 ## Mobile bottom sheet (< 720px)
 Same breakpoint as the CSS (`matchMedia('(max-width: 719px)')`). Tapping or clicking a card opens the info panel as a
-bottom sheet: `role="dialog"` labelled by its heading (not modal: the map stays usable), state, missing groups,
+bottom sheet: `role="dialog"` with `aria-modal="false"`, labelled by its heading (the heading id is unique per rebuild and per
+map view; `aria-labelledby` is removed when the sheet closes, the `aria-label` still names the aside). It is NOT modal
+and does not trap Tab: the map stays usable and Tab leaves the sheet naturally. It shows state, missing groups,
 prerequisites, unlocks, and two buttons: **Mark passed** / **Unmark passed** (emits `course:activate` intent `toggle`)
 and **Details** (intent `details`, anchored on the button). It closes with the close button, Esc (inside the sheet or on
 a card) or a swipe down (>= 70px, only when the sheet is scrolled to the top); closing returns focus to the card.
-Opening moves focus to the sheet; after Mark passed the sheet stays on the same course and focus stays on its button.
+Opening moves focus to the sheet; after Mark passed the sheet stays on the same course and focus stays on its button
+(the deferred focus never steals focus that moved elsewhere and skips a button that was removed again). The card's own
+state toggle is a quick action: it neither opens nor closes the sheet and does not move focus. Crossing the 720px
+breakpoint (window resize) swaps the sheet and the side panel.
 Keyboard selection (Space/arrows) never opens it. On larger screens the same content is the plain side panel.
 
 ## Accessibility

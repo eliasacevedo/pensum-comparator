@@ -171,6 +171,7 @@ function fakeDom() {
     appendChild(c) { this.children.push(c); return c; },
     replaceChildren(...c) { this.children = c; },
     setAttribute(k, v) { this.attrs[k] = String(v); },
+    removeAttribute(k) { delete this.attrs[k]; },
     addEventListener(k, f) { (this.listeners[k] = this.listeners[k] || []).push(f); },
     focus() { fake.focused = this; },
   });
