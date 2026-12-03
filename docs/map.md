@@ -41,10 +41,19 @@ Payload: `{ code, shiftKey, altKey, source: 'map', intent, key? }`. Elective-slo
 Column header button `[data-action="semester-menu"]` (numeric semesters only) emits
 `ctx.emit('semester:menu', { semester, codes, anchor })`.
 
+## Mobile bottom sheet (< 720px)
+Same breakpoint as the CSS (`matchMedia('(max-width: 719px)')`). Tapping or clicking a card opens the info panel as a
+bottom sheet: `role="dialog"` labelled by its heading (not modal: the map stays usable), state, missing groups,
+prerequisites, unlocks, and two buttons: **Mark passed** / **Unmark passed** (emits `course:activate` intent `toggle`)
+and **Details** (intent `details`, anchored on the button). It closes with the close button, Esc (inside the sheet or on
+a card) or a swipe down (>= 70px, only when the sheet is scrolled to the top); closing returns focus to the card.
+Opening moves focus to the sheet; after Mark passed the sheet stays on the same course and focus stays on its button.
+Keyboard selection (Space/arrows) never opens it. On larger screens the same content is the plain side panel.
+
 ## Accessibility
 `[data-map-grid]` role=grid; columns `[data-semester]` role=row; cards role=gridcell with
 `data-code`, `data-state`, `aria-label="CODE name, state, N credits"`, `aria-selected`. Roving tabindex: one card
 has `tabindex=0`. Arrows move between visible cards (Left/Right across columns, Up/Down in a column, Home/End).
-Space/Enter toggle, Esc clears. Filtered-out cards are dimmed and skipped. Focus and selection survive re-renders
+Space/Enter toggle, Esc clears. Filtered-out cards are dimmed (`opacity .3`), skipped and `aria-hidden` (so low contrast never reaches users); cards dimmed by hover/focus highlighting keep full-contrast text (no opacity). Focus and selection survive re-renders
 (kept by code in `ctx.viewState('map')`). Styles are injected once as `<style data-module="map">`, using the shared
 CSS variables (light/dark) and honouring `prefers-reduced-motion`.

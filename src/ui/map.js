@@ -238,7 +238,7 @@
 .pm-chips{display:flex;gap:.3rem;flex-wrap:wrap}
 .pm-chip,.pm-toggle{font:inherit;font-size:.85rem;padding:.25rem .65rem;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;cursor:pointer}
 .pm-chip[aria-pressed=true],.pm-toggle[aria-pressed=true]{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
-.pm-chip:focus-visible,.pm-toggle:focus-visible,.pm-card:focus-visible,.pm-menu:focus-visible,.pm-close:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.pm-chip:focus-visible,.pm-toggle:focus-visible,.pm-card:focus-visible,.pm-menu:focus-visible,.pm-close:focus-visible,.pm-actions button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .pm-legend{display:flex;flex-wrap:wrap;gap:.25rem .9rem;font-size:.8rem;color:var(--muted);margin:0 0 .6rem;padding:0;list-style:none}
 .pm-legend .pm-ico{margin-right:.25rem}
 .pm-board{overflow-x:auto;padding:.25rem .25rem .5rem;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
@@ -265,7 +265,9 @@
 .pm-card[data-state=blocked]{border-left-color:var(--muted);background:repeating-linear-gradient(135deg,transparent 0 6px,var(--border) 6px 7px),var(--panel);color:var(--muted)}
 .pm-card[data-state=in-plan]{border-left-color:var(--warn);background:var(--warn-bg)}.pm-card[data-state=in-plan] .pm-st{color:var(--warn)}
 .pm-card[data-state=failed]{border-left-color:var(--bad);background:var(--bad-bg)}.pm-card[data-state=failed] .pm-st{color:var(--bad)}
-.pm-card.pm-dim,.pm-card.pm-off{opacity:.3}
+.pm-card.pm-off{opacity:.3}
+.pm-card.pm-dim{background:var(--bg);border-color:var(--border);color:var(--muted);box-shadow:none}
+.pm-card.pm-dim .pm-st,.pm-card.pm-dim .pm-cr{color:var(--muted)}
 .pm-card.pm-anc{box-shadow:0 0 0 2px var(--accent)}
 .pm-card.pm-desc{outline:2px dashed var(--accent);outline-offset:1px}
 .pm-card.pm-sel{box-shadow:0 0 0 3px var(--pm-sel)}
@@ -283,6 +285,7 @@
 .pm-side ul{margin:.2rem 0 .5rem;padding-left:1.1rem}
 .pm-side .pm-hint{color:var(--muted)}
 .pm-side .done{color:var(--ok)}
+.pm-grip,.pm-actions{display:none}
 .pm-close{float:right;font:inherit;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:6px;cursor:pointer;padding:0 .45rem}
 @media (max-width:719px){
 .pm{flex-direction:column;align-items:stretch}
@@ -291,8 +294,16 @@
 .pm-col{scroll-snap-align:start;--pm-col:78vw}
 .pm-grid,.pm-strip{--pm-col:78vw}
 .pm-links{display:none}
-.pm-side{position:fixed;left:0;right:0;bottom:0;top:auto;flex:none;border-radius:12px 12px 0 0;max-height:45vh;overflow:auto;z-index:20;box-shadow:0 -4px 16px rgba(0,0,0,.25)}
+.pm-side{position:fixed;left:0;right:0;bottom:0;top:auto;flex:none;border-radius:12px 12px 0 0;max-height:45vh;overflow:auto;z-index:20;box-shadow:0 -4px 16px rgba(0,0,0,.25);padding-bottom:calc(.7rem + env(safe-area-inset-bottom,0px));touch-action:pan-y;overscroll-behavior:contain}
+.pm-side:focus{outline:none}
 .pm-side.pm-empty{display:none}
+.pm.pm-sheet-open{padding-bottom:46vh}
+.pm-grip{display:block;width:2.5rem;height:.28rem;border-radius:99px;background:var(--border);margin:0 auto .5rem}
+.pm-close{min-width:2.75rem;min-height:2.75rem;font-size:1.2rem}
+.pm-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 0}
+.pm-actions button{font:inherit;min-height:2.75rem;padding:.4rem .9rem;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:8px;cursor:pointer}
+.pm-actions button.pm-primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.pm-actions button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 }
 @media (prefers-reduced-motion:reduce){.pm-card{transition:none}}
 `;
@@ -322,6 +333,10 @@
   let redrawCurrent = null; // window-resize hook of the current render
   let resizeBound = false;
   const bound = new WeakSet(); // contexts already listening for map:showCriticalPath
+  let panelCurrent = null;     // re-renders the info panel of the current render (viewport changes)
+  /** Below 720px the info panel is a bottom sheet (same breakpoint as the CSS). */
+  const isMobile = () => !!(root.matchMedia && root.matchMedia('(max-width: 719px)').matches);
+  const SWIPE_CLOSE_PX = 70;
 
   /** The dashboard navigates to the map and then emits this: switch the critical path on and re-render. */
   function bindShowCritical(ctx) {
@@ -360,6 +375,7 @@
       if (!card || card.slot) return;
       const p = { code, shiftKey: !!(e && e.shiftKey), altKey: !!(e && e.altKey), source: 'map', intent };
       if (e && e.key) p.key = e.key;
+      if (e && e.anchor) p.anchor = e.anchor;
       ctx.emit('course:activate', p);
     };
 
@@ -377,7 +393,7 @@
         onclick: (e) => {
           if (e.target && e.target.closest && e.target.closest('[data-action="toggle-state"]') && !slot) { select(card.code); emit(card.code, 'toggle', e); return; }
           vs.focusCode = card.code;
-          select(card.code);
+          select(card.code, { sheet: true });
           emit(card.code, e.shiftKey ? 'details' : 'select', e);
         },
         ondblclick: (e) => emit(card.code, 'toggle', e),
@@ -428,10 +444,19 @@
       if (el.focus) el.focus({ preventScroll: false });
     }
 
-    function select(code) {
+    // opts.sheet: a tap/click on a card; on small screens that opens the bottom sheet (keyboard navigation never does)
+    function select(code, opts) {
       vs.selected = code;
+      vs.sheetOpen = !!code && !!(opts && opts.sheet);
       refresh();
       renderPanel();
+      if (vs.sheetOpen && isMobile() && side.focus) side.focus(); // screen readers land on the sheet
+    }
+    /** Close the details (sheet or side panel) and give focus back to the card that was open. */
+    function closeDetails() {
+      const code = vs.selected;
+      select(null);
+      if (code && els.get(code)) focusCard(code);
     }
 
     // ---- structure ----
@@ -469,7 +494,29 @@
     const legend = h('ul', { class: 'pm-legend', 'aria-label': 'Legend' },
       STATES.map((s) => h('li', {}, h('span', { class: 'pm-ico' }, STATE_ICON[s]), STATE_LABEL[s])),
       Object.keys(TIER_LETTER).map((t) => h('li', {}, h('span', { class: 'pm-badge ' + t }, TIER_LETTER[t]), ' ' + TIER_NAME[t])));
-    const side = h('aside', { class: 'pm-side pm-empty', 'aria-live': 'polite', 'aria-label': 'Course details' });
+    const side = h('aside', { class: 'pm-side pm-empty', 'aria-live': 'polite', 'aria-label': 'Course details', tabindex: '-1' });
+    // Swipe down closes the sheet (small screens only; only when the sheet content is scrolled to the top).
+    let swipeY = null, swipeDy = 0;
+    const sheetOn = () => isMobile() && !!vs.selected && !!vs.sheetOpen;
+    side.addEventListener('touchstart', (e) => { if (!sheetOn() || (side.scrollTop || 0) > 0 || !(e.touches && e.touches[0])) { swipeY = null; return; } swipeY = e.touches[0].clientY; swipeDy = 0; });
+    side.addEventListener('touchmove', (e) => {
+      if (swipeY === null || !(e.touches && e.touches[0])) return;
+      swipeDy = Math.max(0, e.touches[0].clientY - swipeY);
+      if (side.style) side.style.transform = swipeDy ? 'translateY(' + swipeDy + 'px)' : '';
+    });
+    const endSwipe = () => {
+      if (swipeY === null) return;
+      const far = swipeDy >= SWIPE_CLOSE_PX;
+      swipeY = null; swipeDy = 0;
+      if (side.style) side.style.transform = '';
+      if (far) closeDetails();
+    };
+    side.addEventListener('touchend', endSwipe);
+    side.addEventListener('touchcancel', () => { swipeY = null; swipeDy = 0; if (side.style) side.style.transform = ''; });
+    side.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' || e.key === 'Esc') { if (e.stopPropagation) e.stopPropagation(); if (vs.selected) closeDetails(); }
+      else if (sheetOn() && e.key === 'Tab' && UI.a11y) UI.a11y.trapTab(side, e); // the sheet holds focus until it is closed
+    });
     const main = h('div', { class: 'pm-main' },
       h('div', { class: 'pm-bar' }, h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Filter courses' }, chips), critBtn),
       legend, board);
@@ -477,14 +524,26 @@
 
     // ---- info panel ----
     function renderPanel() {
+      const mobile = isMobile();
       const info = vs.selected ? panelInfo(model, vs.selected, pinfo) : null;
-      side.className = 'pm-side' + (info ? '' : ' pm-empty');
-      if (!info) { side.replaceChildren(h('p', { class: 'pm-hint' }, 'Select a course to see its prerequisites and what it unlocks. Hover or focus a course to draw its links.')); return; }
+      const open = !!info && (!mobile || !!vs.sheetOpen);
+      side.className = 'pm-side' + (open ? '' : ' pm-empty');
+      wrap.className = 'pm' + (open && mobile ? ' pm-sheet-open' : '');
+      // Small screens: the panel is a bottom sheet (a dialog that does not block the map). Larger: a plain side panel.
+      side.setAttribute('role', mobile ? 'dialog' : 'complementary');
+      side.setAttribute('aria-live', mobile ? 'off' : 'polite');
+      if (!info || !open) {
+        side.replaceChildren(h('p', { class: 'pm-hint' }, 'Select a course to see its prerequisites and what it unlocks. Hover or focus a course to draw its links.'));
+        return;
+      }
+      const titleId = 'pm-sheet-title';
       const parts = [
-        h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Close details', onclick: () => select(null) }, '×'),
-        h('h3', {}, info.displayCode + ' ' + info.name),
+        h('div', { class: 'pm-grip', 'aria-hidden': 'true' }),
+        h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Close details', onclick: closeDetails }, '×'),
+        h('h3', { id: titleId }, info.displayCode + ' ' + info.name),
         h('p', {}, STATE_LABEL[info.state] + ' · ' + info.credits + ' credits' + (info.tier ? ' · ' + TIER_NAME[info.tier] + ' importance' : '')),
       ];
+      side.setAttribute('aria-labelledby', titleId);
       if (info.slot) parts.push(h('p', {}, 'Elective slot: ' + info.slotText));
       else {
         if (info.state === 'blocked' && info.missing) parts.push(h('p', { class: 'pm-miss' }, 'Blocked: ' + info.missing + '.'));
@@ -495,9 +554,19 @@
           : h('p', { class: 'pm-hint' }, 'None'));
         parts.push(h('b', {}, 'Unlocks' + (info.unlocksTotal ? ' (' + info.unlocks.length + ' direct, ' + info.unlocksTotal + ' in total)' : '')));
         parts.push(info.unlocks.length ? h('ul', {}, info.unlocks.map((u) => h('li', {}, u.code + ' ' + u.name))) : h('p', { class: 'pm-hint' }, 'Nothing depends on it'));
+        // Actions: same intents as double-click and Shift+click, as real buttons (touch has neither).
+        const done = isDone(info.state);
+        const markBtn = h('button', {
+          type: 'button', class: 'pm-primary', 'data-action': 'sheet-toggle',
+          onclick: (e) => { vs.sheetFocus = 'mark'; emit(info.code, 'toggle', e); },
+        }, done ? 'Unmark passed' : 'Mark passed');
+        const detailsBtn = h('button', { type: 'button', 'data-action': 'sheet-details', onclick: (e) => emit(info.code, 'details', { anchor: e.currentTarget || e.target }) }, 'Details');
+        parts.push(h('div', { class: 'pm-actions' }, markBtn, detailsBtn));
+        markEl = markBtn;
       }
       side.replaceChildren(...parts);
     }
+    let markEl = null;
 
     // ---- highlight, filter, roving tabindex, links ----
     function refresh() {
@@ -521,6 +590,7 @@
         el.className = cls.join(' ');
         el.setAttribute('tabindex', c === rove && !off ? '0' : '-1');
         el.setAttribute('aria-selected', String(c === vs.selected));
+        el.setAttribute('aria-hidden', String(off)); // filtered-out cards are dimmed below 4.5:1 and skipped by the keyboard: hide them from assistive tech too
       }
       vs.rove = rove;
       const edges = sets ? sets.edges : vs.showCritical ? criticalEdges(model) : [];
@@ -564,12 +634,20 @@
     rootEl.appendChild(wrap);
     refresh();
     renderPanel();
+    panelCurrent = renderPanel;
+    if (vs.sheetFocus && isMobile() && vs.sheetOpen) {
+      // the sheet was rebuilt by a state change (Mark passed): keep focus on its action button
+      // (deferred: the view is attached to the page only after render() returns)
+      const want = vs.sheetFocus, target = markEl; vs.sheetFocus = null;
+      const later = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (f) => setTimeout(f, 0);
+      later(() => { if (want === 'mark' && target && target.focus && target.isConnected !== false && focusIsFree()) target.focus({ preventScroll: true }); });
+    } else vs.sheetFocus = null;
     if (observer) { observer.disconnect(); observer = null; }
     if (typeof ResizeObserver === 'function') { observer = new ResizeObserver(redraw); observer.observe(canvas); }
     redrawCurrent = redraw;
     if (!resizeBound && typeof window !== 'undefined' && window.addEventListener) {
       resizeBound = true;
-      window.addEventListener('resize', () => { if (redrawCurrent) redrawCurrent(); });
+      window.addEventListener('resize', () => { if (redrawCurrent) redrawCurrent(); if (panelCurrent) panelCurrent(); });
     }
     if (vs.hasFocus && vs.rove && els.get(vs.rove) && els.get(vs.rove).focus && focusIsFree()) {
       const el = els.get(vs.rove);

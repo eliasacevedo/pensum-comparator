@@ -388,3 +388,115 @@ test('render: the style element is injected once across re-renders into the same
   UI.map.render(dom.createElement('div'), m.ctx);
   assert.equal(dom.head.children.filter((s) => s.attrs['data-module'] === 'map').length, 1);
 });
+
+// ---- mobile bottom sheet (<720px) ---------------------------------------------------------------
+
+async function withMobile(fn) {
+  const prev = globalThis.matchMedia;
+  globalThis.matchMedia = (q) => ({ matches: /max-width:\s*719px/.test(q) });
+  try { return await fn(); } finally { if (prev === undefined) delete globalThis.matchMedia; else globalThis.matchMedia = prev; }
+}
+const sideOf = (rootEl) => find(rootEl, (n) => n.tag === 'aside')[0];
+const btnByText = (n, label) => find(n, (x) => x.tag === 'button' && textOf(x).trim() === label)[0];
+
+test('sheet: on mobile, tapping a card opens a labelled dialog sheet with state, prereqs, unlocks and actions; focus moves into it', () => withMobile(() => {
+  const m = mount();
+  const side = sideOf(m.rootEl);
+  assert.match(side.className, /pm-empty/); // nothing selected: hidden
+  const card = find(m.rootEl, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'blocked')[0];
+  card.listeners.click[0]({ target: {} });
+  assert.doesNotMatch(side.className, /pm-empty/);
+  assert.equal(side.attrs.role, 'dialog');
+  assert.equal(side.attrs['aria-live'], 'off');
+  const title = find(side, (n) => n.tag === 'h3')[0];
+  assert.equal(side.attrs['aria-labelledby'], title.attrs.id);
+  assert.match(textOf(side), /Blocked: needs /);
+  assert.match(textOf(side), /Prerequisites/);
+  assert.match(textOf(side), /Unlocks/);
+  assert.ok(btnByText(side, 'Mark passed') && btnByText(side, 'Details') && find(side, (n) => n.attrs['aria-label'] === 'Close details').length === 1);
+  assert.equal(m.dom.focused, side, 'focus moves to the sheet');
+  assert.match(m.rootEl.children[0].className, /pm-sheet-open/);
+}));
+
+test('sheet: desktop keeps the plain side panel (no dialog role, no auto focus, same selection behaviour)', () => {
+  const m = mount();
+  const card = find(m.rootEl, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'blocked')[0];
+  card.listeners.click[0]({ target: {} });
+  const side = sideOf(m.rootEl);
+  assert.equal(side.attrs.role, 'complementary');
+  assert.notEqual(m.dom.focused, side);
+});
+
+test('sheet: Mark passed emits course:activate intent toggle, Details emits details with its button as anchor', () => withMobile(() => {
+  const m = mount();
+  const card = find(m.rootEl, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'available' && !/^IDIZ/.test(n.attrs['data-code']))[0];
+  const code = card.attrs['data-code'];
+  card.listeners.click[0]({ target: {} });
+  m.emitted.length = 0;
+  const side = sideOf(m.rootEl);
+  const mark = btnByText(side, 'Mark passed');
+  mark.listeners.click[0]({ target: mark, currentTarget: mark });
+  assert.deepEqual(m.emitted.pop(), ['course:activate', { code, shiftKey: false, altKey: false, source: 'map', intent: 'toggle' }]);
+  const det = btnByText(side, 'Details');
+  det.listeners.click[0]({ target: det, currentTarget: det });
+  const [, p] = m.emitted.pop();
+  assert.equal(p.intent, 'details');
+  assert.equal(p.anchor, det);
+}));
+
+test('sheet: a passed course offers Unmark passed; slots have no actions', () => withMobile(() => {
+  const m = mount('P-LEMI', [{ code: 'IDI0230', grade: 85 }]);
+  find(m.rootEl, (n) => n.attrs['data-code'] === 'IDI0230')[0].listeners.click[0]({ target: {} });
+  assert.ok(btnByText(sideOf(m.rootEl), 'Unmark passed'));
+  const slot = gridCells(m.rootEl).find((c) => /^IDIZ/.test(c.attrs['data-code']));
+  slot.listeners.click[0]({ target: {} });
+  assert.equal(btnByText(sideOf(m.rootEl), 'Mark passed'), undefined);
+  assert.match(textOf(sideOf(m.rootEl)), /Elective slot/);
+}));
+
+test('sheet: the close button, Escape inside the sheet and a swipe down close it and give focus back to the card', () => withMobile(() => {
+  const open = (m) => { const c = find(m.rootEl, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'available')[0]; c.listeners.click[0]({ target: {} }); return c; };
+  // close button
+  let m = mount(); let card = open(m);
+  let side = sideOf(m.rootEl);
+  find(side, (n) => n.attrs['aria-label'] === 'Close details')[0].listeners.click[0]({});
+  assert.match(side.className, /pm-empty/); assert.equal(m.views.map.selected, null); assert.equal(m.dom.focused, card);
+  // Escape
+  m = mount(); card = open(m); side = sideOf(m.rootEl);
+  let stopped = false;
+  side.listeners.keydown[0]({ key: 'Escape', stopPropagation() { stopped = true; } });
+  assert.ok(stopped); assert.match(side.className, /pm-empty/); assert.equal(m.dom.focused, card);
+  // swipe: a short drag keeps it open, a long one closes
+  m = mount(); card = open(m); side = sideOf(m.rootEl); side.scrollTop = 0;
+  const touch = (y) => ({ touches: [{ clientY: y }] });
+  side.listeners.touchstart[0](touch(100)); side.listeners.touchmove[0](touch(130));
+  assert.equal(side.style.transform, 'translateY(30px)');
+  side.listeners.touchend[0]({});
+  assert.equal(side.style.transform, '');
+  assert.doesNotMatch(side.className, /pm-empty/);
+  side.listeners.touchstart[0](touch(100)); side.listeners.touchmove[0](touch(200)); side.listeners.touchend[0]({});
+  assert.match(side.className, /pm-empty/); assert.equal(m.dom.focused, card);
+  // a swipe that starts while the sheet is scrolled does not close it
+  m = mount(); open(m); side = sideOf(m.rootEl); side.scrollTop = 40;
+  side.listeners.touchstart[0](touch(100)); side.listeners.touchmove[0](touch(260)); side.listeners.touchend[0]({});
+  assert.doesNotMatch(side.className, /pm-empty/);
+}));
+
+test('sheet: keyboard selection (Space) on mobile does not pop the sheet; filtered-out cards are aria-hidden', () => withMobile(() => {
+  const m = mount();
+  const card = find(m.rootEl, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'available' && !/^IDIZ/.test(n.attrs['data-code']))[0];
+  card.listeners.keydown[0]({ key: ' ', preventDefault() {} });
+  assert.match(sideOf(m.rootEl).className, /pm-empty/);
+  const chip = find(m.rootEl, (n) => n.attrs['data-filter'] === 'blocked')[0];
+  chip.listeners.click[0]({});
+  assert.equal(card.attrs['aria-hidden'], 'true');
+  const blocked = find(m.rootEl, (n) => n.attrs['data-state'] === 'blocked')[0];
+  assert.equal(blocked.attrs['aria-hidden'], 'false');
+}));
+
+test('styles: dimmed cards keep their text colours (no opacity on .pm-dim) and the sheet respects reduced motion', () => {
+  const css = readFileSync(new URL('../src/ui/map.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.pm-dim[^{]*\{[^}]*opacity/);
+  assert.match(css, /\.pm-card\.pm-off\{opacity:\.3\}/);
+  assert.match(css, /prefers-reduced-motion:reduce/);
+});
