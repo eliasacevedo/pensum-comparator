@@ -95,7 +95,8 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - Review (RDD): not run for G2 integration commits by this writer (parent orchestrates native review per work-unit commit).
 
 - [x] T9b Official UASD level exams (EN/FR 1-2, 3-4, 5-6; min 85; chained; fee/sessions/deadlines/contact) from the Escuela de Idiomas notice photographed by the product owner (data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png). Level→course mapping inferred (EN 0230/0240, 1250/1260, 2230/2240; FR 0510/0520, 1510/1520, 2510/2520). Commit ddf99e3, merge 774e9eb. `npm test` 305/305 after rebuild.
-- G2 review (per-commit worktrees, all consent granted): 6e83f80 review-7e7a77c311d400f8 APPROVED+acknowledged; 5c81fb2, bbb14c4, 1918ff3, F2 range a86ea4f..3d405d8 in progress.
+- G2 review (per-commit worktrees, all consent granted, all APPROVED + acknowledged): 5c81fb2 review-4982fb273091774b, bbb14c4 review-899ec542ca39e2cb, 1918ff3 review-5d5d928d75fa0fd0, a86ea4f..3d405d8 review-4842ab7dc21ec811, 6e83f80 review-7e7a77c311d400f8, ddf99e3 review-27510c5efe44b478. Generated index.html and docs commits not separately reviewed. Reviewed boundary → 03e9a4c. Findings: odd/reviews/2026-12-03-g2-advisory-findings.md (17).
+- [ ] F3 Fix G2 advisory findings. Route: delegated writer.
 
 ## Next step
 T8u (onboarding polish, mobile bottom sheet check, a11y pass, extractor-copy flow review), plus product-owner inputs: a grade-record sample for the importer, the official academic index (4-point) conversion table, passing grade per program, and the open confirmations listed in this document (passing grade default 70, convalidation-exam rules).
