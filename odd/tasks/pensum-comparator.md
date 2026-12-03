@@ -41,8 +41,10 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - [x] T1 Normalize extracted data → `data/uasd/programs.json` (script `scripts/normalize-uasd.mjs`). Route: delegated (writer, part of 2+ file unit).
 - [x] T2 Core logic + tests: prereq parser, equivalence closure, availability, importance tiers, elective-slot credits, convalidation, section conflicts. Route: delegated writer.
 - [x] T3 Single-page UI (Progress / Sections / Convalidation tabs) + `scripts/build.mjs` → `index.html`. Route: delegated writer.
-- [ ] T1b Generic normalizer (`scripts/normalize.mjs` + `scripts/adapters/`) and browser extractor (`scripts/extractors/uasd-pensum.js`). Done, see evidence.
+- [x] T1b Generic normalizer (`scripts/normalize.mjs` + `scripts/adapters/`) and browser extractor (`scripts/extractors/uasd-pensum.js`). Done, see evidence.
 - [x] T4 README with data formats (progress, sections, grade record). Route: delegated writer.
+- [ ] F1 Fix the 21 advisory review findings in `odd/reviews/2026-12-03-advisory-findings.md` (priority: invalid grade counted as passed, hub-code double credit, unvalidated localStorage, JSON import replaces instead of merging). Route: delegated writer.
+- [ ] UX redesign (proposal accepted? pending product owner): T0 module split → parallel {pensum import/export, grade-record importer, v2 store, status metrics} → parallel {map visualizer, dashboard, marker} → onboarding/a11y. Route: delegated writers in parallel groups by file ownership.
 
 ## Acceptance criteria
 - `node --test tests/` passes.
@@ -63,5 +65,9 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 
 - T4 done: README complete (what/build/domain rules/formats/adding a program/adapters).
 
+- Orchestrator checks: `npm test` 53/53 re-run; real-browser smoke via localhost http server (Playwright): 3 programs load, LEMF 22 available, IDI0510 critical (27 descendants); only console error favicon 404.
+- Review (RDD on): whole range exceeded lens context budget (`lens_context_budget_exceeded`, programs.json 5k lines) → split per commit via detached worktrees, 4 parallel reviews, all consent granted by user, all APPROVED and acknowledged: ec407b6 review-c85b8926ba7983bb, 9dafcd3 review-2947ee73d9ab5c3b, 46b67e6 review-f1608e670c9de748, aa92f7e review-cbbcfe280079cab3. fc109d1 docs-only (passive). Reviewed boundary → fc109d1. 21 advisory findings recorded.
+- Engram mirror: PENDING (ambiguous_project from server cwd).
+
 ## Next step
-T1–T4 via one delegated writer.
+Product owner decision on UX redesign proposal; then F1 + T0 serially, then parallel groups.
