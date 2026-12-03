@@ -129,5 +129,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 
 - T10 review: f0543a1..d216ac2 review-763c2109c637d2e1 APPROVED + acknowledged. Findings: odd/reviews/2026-12-03-t10-advisory-findings.md.
 
+- T10b review: e041a9f review-4153ad87155101ea APPROVED + acknowledged.
+
 ## Next step
 Product-owner inputs above. Delivery (push, PR strategy for the ~2k-line chain) is the user's decision; nothing has been pushed.
