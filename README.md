@@ -20,14 +20,15 @@ Layout: `src/core.js` (pure logic, `globalThis.PensumCore`, inlined as a classic
 
 ## Domain rules
 
-- **Prerequisites**: `,` = AND, `/` = OR, and OR binds tighter than AND. `IDI0230 / IDI0210, IDI0240` = (IDI0230 or IDI0210) and IDI0240. Parsed to CNF (array of OR-groups, duplicates removed). Parentheses are stripped; tokens that are not `AAA9999` (for example `bpLEMI-12`) are dropped and shown as data notes.
+- **Prerequisites**: `,` = AND, `/` = OR, and OR binds tighter than AND. `IDI0230 / IDI0210, IDI0240` = (IDI0230 or IDI0210) and IDI0240. Parsed to CNF (array of OR-groups, duplicates removed). Parentheses are stripped; tokens that are not `AAA9999` (for example `bpLEMI-12`) are dropped and shown as data notes. An `XXX0000` token inside an OR group (`IDI0000 / ABC1234`) is ignored with a warning.
 - **All rule**: a token `XXX0000` (thesis) means all required courses passed and all elective-slot credits filled. It is not a graph edge.
 - **Codes** are normalized to uppercase without dash (`IDI-0230` and `idi 0230` become `IDI0230`).
 - **Equivalence**: if course A lists B as equivalent, A and B satisfy each other (courses, prerequisites, convalidation) across all loaded programs. It is symmetric but deliberately **not transitive**: the source data has hub codes (LET0130 is listed by both LET0110 and LET0120), and a transitive closure would wrongly make those two the same course.
-- **Passing grade**: default 70 (0-100), configurable. An entry without a grade counts as passed; a grade below the passing grade does not.
+- **Passing grade**: default 70 (0-100), configurable. An entry without a grade counts as passed; a grade below the passing grade does not. A grade that is not a number in 0-100 is **invalid**: the entry is kept (flagged `invalid`, with a warning) but never counts as passed. An empty or invalid passing-grade input falls back to 70.
 - **Elective slots**: `language` (and `generic`) slots are filled by passed `elective` courses of the program (equivalent electives count once); `other-department` slots by any passed course that is not part of the program (credits taken from the data, else assumed 3 and flagged). Filled credits are capped at the slot size.
 - **Availability**: not passed and every OR-group has a satisfied token (and the all rule when present). Blocked courses list their missing groups, for example "needs IDI0240 and (IDI1250 or IDI1210)".
 - **Importance**: score = number of distinct transitive descendants in the program graph (tokens that map, via equivalence, to courses of the same program). Tiers use nearest-rank percentiles over courses with score > 0: **critical** >= P85 (the max-scoring course is always critical), **high** >= P50, **medium** otherwise; score 0 is **terminal**. Available courses sort by score desc, semester asc, code.
+- **One credit per source**: a passed entry credits at most ONE course, even when equivalence matches several (hub codes). Assignment is deterministic and independent of input order: exact code match first, then the target with the most credits, then code order. The other matching courses are reported as "matched elsewhere". This applies to progress credit totals and to convalidation.
 - **Convalidation**: a target course is convalidated when the record has a passing entry with the same code or an equivalent. Percentage = convalidated required credits / total required credits of the target. Source courses not in the target are reported as non-transferring (they can only fill its other-department slot). The target's availability is recomputed after convalidation.
 
 ## Data formats
@@ -43,7 +44,7 @@ All files are JSON; unknown fields are ignored on import and unknown course code
  "interested":["IDI0240"]}
 ```
 
-`grade` and `term` are optional. Quick paste import (Import dialog): one entry per line, `CODE [grade]`, separated by space, tab, comma or semicolon; `#` starts a comment line.
+`grade` and `term` are optional. Quick paste import (Import dialog): one entry per line, `CODE [grade]`, separated by space, tab, comma or semicolon; `#` starts a comment line. Importing a progress JSON file **merges** into the saved progress of its program (the higher grade wins on conflicts; passing beats failing); tick "Replace" in the dialog to overwrite instead (asks for confirmation). Corrupted browser storage never blocks the app: it is ignored, a raw copy is kept under `pensum-comparator/progress@1/corrupt-backup`, and a banner offers a reset.
 
 **Sections** (`pensum-comparator/sections@1`). Days: `LU MA MI JU VI SA DO`; times `HH:MM`. A meeting ending exactly when another starts is not a conflict. Bad rows are reported and skipped, never fatal.
 

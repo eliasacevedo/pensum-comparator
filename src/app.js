@@ -28,20 +28,26 @@
   }
 
   // ---------- persistence ----------
+  // Loads and VALIDATES the saved store. A corrupted store never bricks the app: it is replaced
+  // by an empty one, a raw copy is kept under a backup key, and a banner offers a reset.
   function loadStore() {
-    try {
-      const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-      if (s && s.docs) return s;
-    } catch (_) { /* ignore */ }
-    return { current: PROGRAMS[0].id, docs: {} };
+    let rawText = null;
+    try { rawText = localStorage.getItem(STORE_KEY); } catch (_) { return { store: { current: PROGRAMS[0].id, docs: {} }, problems: ['Browser storage is unavailable: progress will not be saved.'] }; }
+    if (rawText == null) return { store: { current: PROGRAMS[0].id, docs: {} }, problems: [] };
+    let parsed;
+    try { parsed = JSON.parse(rawText); } catch (_) { parsed = undefined; }
+    const r = C.sanitizeStore(parsed, ctx, PROGRAMS[0].id);
+    if (r.problems.length) { try { localStorage.setItem(STORE_KEY + '/corrupt-backup', rawText); } catch (_) { /* ignore */ } }
+    return r;
   }
-  function saveStore() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (_) { /* storage unavailable */ } }
+  function saveStore() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); return true; } catch (_) { return false; } }
   function loadSections() { try { return JSON.parse(localStorage.getItem(SECTIONS_KEY) || 'null'); } catch (_) { return null; } }
   function saveSections() { try { localStorage.setItem(SECTIONS_KEY, JSON.stringify(state.sectionsRaw)); } catch (_) { /* ignore */ } }
 
-  const store = loadStore();
-  if (!ctx.byId.has(store.current)) store.current = PROGRAMS[0].id;
+  const loaded = loadStore();
+  const store = loaded.store;
   const state = {
+    banners: loaded.problems.length ? [{ id: 'storage', kind: 'bad', text: 'Some saved data was unreadable or invalid and was ignored or repaired (a raw copy was kept in browser storage).', list: loaded.problems, reset: true }] : [],
     tab: 'progress', highlight: null, showAllSections: false, showBlocked: false, message: null,
     sectionsRaw: loadSections(), sectionsMsg: null,
     conv: { sourceId: null, targetId: null, mode: 'current', record: null, recordName: '', passing: null, msg: null },
@@ -54,7 +60,21 @@
   }
   const program = () => ctx.byId.get(store.current);
   const status = () => C.programStatus(ctx, store.current, C.passedCodes(doc().completed, doc().passingGrade));
-  function commit() { saveStore(); render(); }
+  function commit() {
+    if (!saveStore() && !state.banners.some((b) => b.id === 'save')) state.banners.push({ id: 'save', kind: 'bad', text: 'Could not save to browser storage (full or disabled). Export your progress to keep it.' });
+    render();
+  }
+  function resetSavedData() {
+    for (const k of [STORE_KEY, SECTIONS_KEY]) { try { localStorage.removeItem(k); } catch (_) { /* ignore */ } }
+    store.docs = {}; store.current = PROGRAMS[0].id; state.sectionsRaw = null; state.banners = []; render();
+  }
+  function bannerBox(b) {
+    return h('div', { class: 'msg ' + (b.kind || ''), role: 'alert' }, b.text,
+      b.list && b.list.length ? h('ul', {}, b.list.slice(0, 10).map((x) => h('li', {}, x))) : null,
+      h('div', { class: 'row', style: 'margin-top:.4rem' },
+        b.reset ? h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete ALL saved progress and sections in this browser?')) resetSavedData(); } }, 'Reset saved data') : null,
+        h('button', { class: 'btn', onclick: () => { state.banners = state.banners.filter((x) => x !== b); render(); } }, 'Dismiss')));
+  }
 
   function download(name, obj) {
     const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
@@ -72,30 +92,13 @@
 
   // ---------- progress editing ----------
   function entryOf(code) { return doc().completed.find((e) => e.code === code); }
-  function setPassed(code, on) {
-    const d = doc();
-    d.completed = d.completed.filter((e) => e.code !== code);
-    if (on) d.completed.push({ code });
-    commit();
-  }
+  function setPassed(code, on) { C.setPassed(doc(), ctx, code, on); commit(); }
   function setGrade(code, value) {
-    const d = doc();
-    const v = String(value).trim();
-    let e = entryOf(code);
-    if (!e) { e = { code }; d.completed.push(e); }
-    if (v === '') delete e.grade;
-    else {
-      const g = C.parseGrade(v);
-      if (Number.isNaN(g) || g < 0 || g > 100) { state.message = { kind: 'bad', text: 'Grade must be a number from 0 to 100.' }; return render(); }
-      e.grade = g;
-    }
+    const r = C.setGrade(doc(), code, value);
+    if (!r.ok) { state.message = { kind: 'bad', text: r.error }; return render(); }
     commit();
   }
-  function toggleInterest(code) {
-    const d = doc();
-    d.interested = d.interested.includes(code) ? d.interested.filter((c) => c !== code) : [...d.interested, code];
-    commit();
-  }
+  function toggleInterest(code) { C.toggleInterest(doc(), code); commit(); }
 
   // ---------- header + import dialog ----------
   function header() {
@@ -110,32 +113,43 @@
 
   function importDialog() {
     const ta = h('textarea', { placeholder: 'Paste progress JSON, or one course per line: CODE [grade]\nIDI0230 85\nFIL-0110\nMAT0140, 90' });
+    const replace = h('input', { type: 'checkbox' });
     const out = h('div');
     const dlg = h('dialog', {},
       h('h3', {}, 'Import progress'),
-      h('p', { class: 'muted' }, 'Choose a progress JSON file, or paste JSON / a list of courses (merged into the current program).'),
+      h('p', { class: 'muted' }, 'Choose a progress JSON file, or paste JSON / a list of courses. A progress file is merged into the saved progress of its program (the higher grade wins on conflicts).'),
       h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (e.target.files[0]) ta.value = await readFile(e.target.files[0]); } }),
-      ta, out,
+      ta,
+      h('label', { class: 'muted', style: 'display:block;margin-top:.5rem' }, replace, ' Replace the saved progress of that program instead of merging (asks for confirmation)'),
+      out,
       h('div', { class: 'row', style: 'margin-top:.75rem' },
-        h('button', { class: 'btn primary', onclick: () => { const r = doImport(ta.value); if (r) { dlg.close(); dlg.remove(); } else out.replaceChildren(msgBox(state.message)); } }, 'Import'),
+        h('button', { class: 'btn primary', onclick: () => { const r = doImport(ta.value, replace.checked); if (r) { dlg.close(); dlg.remove(); } else out.replaceChildren(msgBox(state.message)); } }, 'Import'),
         h('button', { class: 'btn', onclick: () => { dlg.close(); dlg.remove(); } }, 'Cancel')));
     document.body.appendChild(dlg);
     dlg.showModal();
   }
 
-  function doImport(text) {
+  function doImport(text, replaceExisting) {
     const t = text.trim();
     if (!t) { state.message = { kind: 'bad', text: 'Nothing to import.' }; return false; }
     if (t.startsWith('{')) {
       const r = C.parseProgress(t, ctx);
       if (!r.ok) { state.message = { kind: 'bad', text: r.error }; return false; }
       const p = r.progress;
-      const target = p.programId && ctx.byId.has(p.programId) ? p.programId : store.current;
-      store.docs[target] = Object.assign(C.emptyProgress(target, p.university), p);
+      const known = p.programId && ctx.byId.has(p.programId);
+      const target = known ? p.programId : store.current;
+      const existing = store.docs[target];
+      const hasData = existing && (existing.completed.length || existing.interested.length || existing.plan.sections.length);
+      if (replaceExisting && hasData && !confirm('Replace ALL saved progress for ' + ctx.byId.get(target).name + ' with the imported file? This cannot be undone.')) {
+        state.message = { kind: 'bad', text: 'Import cancelled; nothing was changed.' }; return false;
+      }
+      const base = replaceExisting || !existing ? C.emptyProgress(target, p.university) : existing;
+      store.docs[target] = C.mergeProgress(base, p);
       store.docs[target].programId = target;
+      if (replaceExisting || !existing) store.docs[target].passingGrade = p.passingGrade;
       store.current = target;
-      const list = [...r.warnings, ...(r.unknownCodes.length ? ['Unknown codes (kept): ' + r.unknownCodes.join(', ')] : [])];
-      state.message = { kind: list.length ? '' : 'ok', text: 'Imported ' + p.completed.length + ' completed courses into ' + ctx.byId.get(target).name + '.', list };
+      const list = [...r.warnings, ...(known || !p.programId ? [] : ['The file is for unknown program "' + p.programId + '"; it was imported into the current program.']), ...(r.unknownCodes.length ? ['Unknown codes (kept): ' + r.unknownCodes.join(', ')] : [])];
+      state.message = { kind: list.length ? '' : 'ok', text: (replaceExisting ? 'Replaced progress of ' : 'Merged ' + p.completed.length + ' completed courses into ') + ctx.byId.get(target).name + '.', list };
     } else {
       const r = C.parsePaste(t);
       const d = doc();
@@ -174,7 +188,7 @@
         h('div', { class: 'stat' }, h('b', {}, st.available.length), 'courses available now')),
       h('div', { class: 'bar', style: 'margin:.75rem 0' }, h('span', { style: 'width:' + pct + '%' })),
       h('div', { class: 'row' },
-        h('label', {}, 'Passing grade ', h('input', { type: 'number', class: 'grade', min: 0, max: 100, value: d.passingGrade, onchange: (e) => { const v = Number(e.target.value); if (v >= 0 && v <= 100) { d.passingGrade = v; commit(); } } })),
+        h('label', {}, 'Passing grade ', h('input', { type: 'number', class: 'grade', min: 0, max: 100, value: d.passingGrade, onchange: (e) => { const v = C.parsePassingGrade(e.target.value); d.passingGrade = v === null ? C.DEFAULT_PASSING_GRADE : v; commit(); } })),
         h('span', { class: 'muted' }, 'Courses without a grade count as passed; grades below the passing grade do not.')),
       st.assumedCredits.length ? h('p', { class: 'muted' }, 'Credits assumed as ' + C.ASSUMED_OTHER_CREDITS + ' for unknown courses: ' + st.assumedCredits.join(', ')) : null);
   }
@@ -227,14 +241,18 @@
   function courseRow(r, hlSet) {
     const c = r.course;
     const e = entryOf(c.code);
-    const failed = e && e.grade != null && r.status !== 'passed';
+    const failed = e && (e.invalid || e.grade != null) && r.status !== 'passed';
+    // Passed through an equivalent code: the checkbox reflects the status, and unchecking clears that pass.
+    const via = r.status === 'passed' && !e ? doc().completed.filter((x) => ctx.equivalent(x.code, c.code)).map((x) => x.code) : [];
     return h('tr', { class: r.status + (state.highlight === c.code || hlSet.has(c.code) ? ' hl' : '') },
-      h('td', {}, h('input', { type: 'checkbox', checked: !!e && !failed, 'aria-label': 'Passed ' + c.displayCode, onchange: (ev) => setPassed(c.code, ev.target.checked) })),
+      h('td', {}, h('input', { type: 'checkbox', checked: r.status === 'passed', 'aria-label': 'Passed ' + c.displayCode, onchange: (ev) => setPassed(c.code, ev.target.checked) })),
       h('td', {}, h('b', {}, c.displayCode)),
-      h('td', {}, c.name, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null),
+      h('td', {}, c.name, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null,
+        via.length ? h('div', { class: 'muted' }, 'passed via ' + via.map(C.displayCode).join(', ')) : null,
+        r.status === 'passed' && !r.credited ? h('div', { class: 'muted' }, 'credit counted on another course (shared equivalent)') : null),
       h('td', { class: 'num' }, c.credits),
-      h('td', {}, h('input', { type: 'number', class: 'grade', min: 0, max: 100, placeholder: 'grade', value: e && e.grade != null ? e.grade : '', 'aria-label': 'Grade ' + c.displayCode, onchange: (ev) => setGrade(c.code, ev.target.value) }),
-        failed ? h('span', { class: 'badge bad', style: 'margin-left:.4rem' }, 'below ' + doc().passingGrade) : null),
+      h('td', {}, h('input', { type: 'number', class: 'grade', min: 0, max: 100, placeholder: 'grade', value: e && e.grade != null ? e.grade : e && e.invalid && e.rawGrade != null ? e.rawGrade : '', 'aria-label': 'Grade ' + c.displayCode, onchange: (ev) => setGrade(c.code, ev.target.value) }),
+        failed ? h('span', { class: 'badge bad', style: 'margin-left:.4rem' }, e.invalid ? 'invalid grade' : 'below ' + doc().passingGrade) : null),
       h('td', {}, h('span', { class: 'badge ' + (r.status === 'passed' ? 'ok' : r.status === 'available' ? 'medium' : 'terminal') }, r.status)),
       h('td', { class: 'hide-sm' }, r.score ? h('span', { class: 'badge ' + r.tier, title: 'unlocks ' + r.score }, r.score) : ''),
       h('td', {}, h('button', { class: 'btn', onclick: () => { state.highlight = state.highlight === c.code ? null : c.code; render(); } }, 'Unlocks')));
@@ -352,6 +370,7 @@
     if (!chosen.length) return h('p', { class: 'muted' }, 'Choose sections to see your week.');
     const toMin = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b; };
     const meetings = chosen.flatMap((s) => s.meetings.map((m) => ({ s, m })));
+    if (!meetings.length) return h('p', { class: 'muted' }, 'The chosen sections have no meeting times (for example online sections), so there is nothing to draw.');
     const days = C.DAYS.filter((dd) => dd !== 'DO' || meetings.some((x) => x.m.day === 'DO'));
     const first = Math.floor(Math.min(...meetings.map((x) => toMin(x.m.start))) / 60);
     const last = Math.ceil(Math.max(...meetings.map((x) => toMin(x.m.end))) / 60);
@@ -398,7 +417,7 @@
     const controls = h('div', { class: 'card' }, h('h2', {}, 'Convalidation'),
       h('p', { class: 'muted' }, 'Same university: which courses of the target program are covered by a grade record of the source program (same code or an equivalent, passing grade).'),
       h('div', { class: 'row' }, progSel(cv.sourceId, (e) => { cv.sourceId = e.target.value; cv.record = null; cv.mode = 'current'; render(); }, 'From'), progSel(cv.targetId, (e) => { cv.targetId = e.target.value; render(); }, 'To'),
-        h('label', {}, 'Passing grade ', h('input', { type: 'number', class: 'grade', min: 0, max: 100, value: passing, onchange: (e) => { const v = Number(e.target.value); if (v >= 0 && v <= 100) { cv.passing = v; render(); } } }))),
+        h('label', {}, 'Passing grade ', h('input', { type: 'number', class: 'grade', min: 0, max: 100, value: passing, onchange: (e) => { cv.passing = C.parsePassingGrade(e.target.value); render(); } }))),
       h('div', { class: 'row', style: 'margin-top:.75rem' },
         h('label', {}, h('input', { type: 'radio', name: 'cvmode', checked: cv.mode === 'current', onchange: () => { cv.mode = 'current'; render(); } }), ' Use saved progress of the source program (' + sourceDoc.completed.length + ' courses)'),
         h('label', {}, h('input', { type: 'radio', name: 'cvmode', checked: cv.mode === 'import', disabled: !cv.record, onchange: () => { cv.mode = 'import'; render(); } }), ' Use imported grade record' + (cv.record ? ' (' + cv.record.completed.length + ' courses)' : ''))),
@@ -421,7 +440,10 @@
         res.convalidated.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Target', 'Course', 'Cr', 'Counted from', 'Grade'].map((x) => h('th', {}, x)))), h('tbody', {}, res.convalidated.map((x) => h('tr', {},
           h('td', {}, h('b', {}, x.target.displayCode)), h('td', {}, x.target.name + (x.target.kind === 'elective' ? ' (elective)' : '')), h('td', {}, x.target.credits),
           h('td', {}, C.displayCode(x.source.code) + (x.source.name ? ' ' + x.source.name : '') + (x.exact ? '' : ' (equivalent)')), h('td', {}, x.source.grade == null ? '—' : x.source.grade))))) : h('p', {}, 'No course convalidates.')),
-      res.failed.length ? h('div', { class: 'card' }, h('h3', {}, 'Below passing grade (excluded)'), res.failed.map((f) => h('span', { class: 'badge bad', style: 'margin-right:.4rem' }, C.displayCode(f.code) + ' ' + f.grade))) : null,
+      res.matchedElsewhere.length ? h('div', { class: 'card' }, h('h3', {}, 'Matched elsewhere'),
+        h('p', { class: 'muted' }, 'One source course credits one target course only.'),
+        h('ul', {}, res.matchedElsewhere.map((m) => h('li', {}, m.target.displayCode + ' ' + m.target.name + ': ' + C.displayCode(m.source) + ' already credits ' + C.displayCode(m.creditedTo))))) : null,
+      res.failed.length ? h('div', { class: 'card' }, h('h3', {}, 'Below passing grade or invalid (excluded)'), res.failed.map((f) => h('span', { class: 'badge bad', style: 'margin-right:.4rem' }, C.displayCode(f.code) + ' ' + (f.invalid ? 'invalid grade' : f.grade)))) : null,
       h('div', { class: 'card' }, h('h3', {}, 'Source courses that do not transfer'),
         h('p', { class: 'muted' }, 'They are not in ' + t.id + '; they can only count toward its other-department slot.'),
         res.nonTransferring.length ? h('ul', {}, res.nonTransferring.map((x) => h('li', {}, C.displayCode(x.code) + (x.name ? ' ' + x.name : '') + ' — ' + x.credits + ' cr' + (x.assumed ? ' (assumed)' : '')))) : h('p', {}, 'None.'),
@@ -451,9 +473,16 @@
     const root = document.getElementById('app');
     const scroll = window.scrollY;
     const tabs = [['progress', 'Progress'], ['sections', 'Sections'], ['convalidation', 'Convalidation']];
-    const view = state.tab === 'progress' ? progressTab() : state.tab === 'sections' ? sectionsTab() : convalidationTab();
+    let view;
+    try {
+      view = state.tab === 'progress' ? progressTab() : state.tab === 'sections' ? sectionsTab() : convalidationTab();
+    } catch (err) {
+      // Never leave a blank page: show the error and a way out.
+      view = h('div', { class: 'msg bad', role: 'alert' }, 'This view could not be displayed (' + (err && err.message) + '). Your saved data may be damaged.',
+        h('div', { class: 'row', style: 'margin-top:.4rem' }, h('button', { class: 'btn danger', onclick: () => { if (confirm('Delete ALL saved progress and sections in this browser?')) resetSavedData(); } }, 'Reset saved data')));
+    }
     root.replaceChildren(header(),
-      h('main', {}, h('nav', { class: 'tabs', role: 'tablist' }, tabs.map(([id, label]) => h('button', { role: 'tab', 'aria-selected': state.tab === id ? 'true' : 'false', onclick: () => { state.tab = id; render(); } }, label))), view));
+      h('main', {}, state.banners.map(bannerBox), h('nav', { class: 'tabs', role: 'tablist' }, tabs.map(([id, label]) => h('button', { role: 'tab', 'aria-selected': state.tab === id ? 'true' : 'false', onclick: () => { state.tab = id; render(); } }, label))), view));
     window.scrollTo(0, scroll);
   }
 

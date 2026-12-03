@@ -28,7 +28,9 @@
    * Parse a prerequisite string into CNF.
    * "," = AND, "/" = OR (binds tighter than ","). Parentheses are stripped.
    * Tokens that are not /^[A-Z]{3}\d{4}$/ are dropped and reported as warnings.
-   * A token XXX0000 sets `all` (all required courses + all elective slots done).
+   * A token XXX0000 sets `all` (all required courses + all elective slots done) only when it
+   * stands alone in its AND part. Inside an OR group ("IDI0000 / ABC1234") it has no defined
+   * meaning: it is ignored with a warning and the remaining alternatives are kept.
    * Returns { groups: string[][], all: boolean, warnings: string[] }.
    */
   function parsePrereq(raw) {
@@ -39,11 +41,17 @@
     const text = String(raw == null ? '' : raw).replace(/[()]/g, ' ');
     for (const andPart of text.split(',')) {
       const group = [];
+      // Strip spaces and dashes only: lowercase tokens must still fail the regex.
+      const strip = (t) => t.replace(/[\s-]/g, '');
+      const inOr = andPart.split('/').filter((t) => strip(t)).length > 1;
       for (const tokenRaw of andPart.split('/')) {
-        // Strip spaces and dashes only: lowercase tokens must still fail the regex.
-        const token = tokenRaw.replace(/[\s-]/g, '');
+        const token = strip(tokenRaw);
         if (!token) continue;
-        if (ALL_RE.test(token)) { all = true; continue; }
+        if (ALL_RE.test(token)) {
+          if (inOr) warnings.push('Ignored "' + token + '" inside an OR group');
+          else all = true;
+          continue;
+        }
         if (!CODE_RE.test(token)) {
           warnings.push('Ignored prerequisite token "' + tokenRaw.trim() + '"');
           continue;
@@ -126,28 +134,44 @@
   // Passed courses
   // ---------------------------------------------------------------------
 
+  const DEFAULT_PASSING_GRADE = 70;
+
   function parseGrade(g) {
     if (g === null || g === undefined || g === '') return null;
     const n = typeof g === 'number' ? g : Number(String(g).replace(',', '.'));
     return Number.isFinite(n) ? n : NaN;
   }
 
+  /** A valid grade is a number in 0..100. Returns the number, or null for empty/invalid input. */
+  function parsePassingGrade(v) {
+    const g = parseGrade(v);
+    return g !== null && Number.isFinite(g) && g >= 0 && g <= 100 ? g : null;
+  }
+
+  const effectivePassingGrade = (pg) => { const g = parsePassingGrade(pg); return g === null ? DEFAULT_PASSING_GRADE : g; };
+
   /**
    * Entries without a grade count as passed (the user marked them).
-   * Entries with grade < passingGrade do not. Returns Map code -> best entry.
+   * Entries with grade < passingGrade do not; neither do entries flagged `invalid` or whose
+   * grade is not a number in 0..100 (fail closed). An invalid passingGrade falls back to 70.
+   * Returns Map code -> best entry.
    */
   function passingEntries(entries, passingGrade) {
-    const pg = passingGrade == null ? 70 : passingGrade;
+    const pg = effectivePassingGrade(passingGrade);
     const out = new Map();
     for (const e of entries || []) {
-      const code = normCode(e && typeof e === 'object' ? e.code : e);
+      const obj = e && typeof e === 'object';
+      const code = normCode(obj ? e.code : e);
       if (!code) continue;
-      const g = parseGrade(e && typeof e === 'object' ? e.grade : null);
-      if (g !== null && !(g >= pg)) continue;
+      if (obj && e.invalid) continue;
+      const g = parseGrade(obj ? e.grade : null);
+      if (g !== null && !(g >= pg && g <= 100)) continue;
+      const term = obj ? e.term : undefined;
       const prev = out.get(code);
-      if (!prev || (g !== null && (prev.grade == null || g > prev.grade))) {
-        out.set(code, { code, grade: g, term: e && e.term });
-      }
+      const better = !prev
+        || (g !== null && (prev.grade == null || g > prev.grade))
+        || (g === prev.grade && String(term || '') > String(prev.term || '')); // deterministic on ties
+      if (better) out.set(code, { code, grade: g, term });
     }
     return out;
   }
@@ -240,6 +264,44 @@
   }
 
   // ---------------------------------------------------------------------
+  // Credit assignment: one passed entry credits at most ONE course
+  // ---------------------------------------------------------------------
+
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+  /**
+   * Equivalence is not transitive, so a hub source code (LET0130) can match several target
+   * courses. Each source entry may credit only one of them and each target is credited by
+   * only one source. Deterministic and independent of input order: candidate pairs are sorted
+   * by exact code match, then target credits (desc), target code, source grade (desc), source
+   * code, and assigned greedily.
+   * @param targets non-slot courses of the target program
+   * @param sources [{code, grade?}] unique by code
+   * @returns { byTarget: Map targetCode -> source, bySource: Map sourceCode -> target course }
+   */
+  function assignCredits(ctx, targets, sources) {
+    const byCode = new Map(targets.map((t) => [normCode(t.code), t]));
+    const pairs = [];
+    for (const s of sources) {
+      const sc = normCode(s.code);
+      for (const x of ctx.eqOf(sc)) {
+        const t = byCode.get(x);
+        if (t) pairs.push({ s, sc, t, exact: x === sc });
+      }
+    }
+    const gv = (g) => (g == null ? -1 : g);
+    pairs.sort((a, b) => (Number(b.exact) - Number(a.exact)) || (b.t.credits - a.t.credits) || cmp(a.t.code, b.t.code) || (gv(b.s.grade) - gv(a.s.grade)) || cmp(a.sc, b.sc));
+    const byTarget = new Map();
+    const bySource = new Map();
+    for (const p of pairs) {
+      if (byTarget.has(p.t.code) || bySource.has(p.sc)) continue;
+      byTarget.set(p.t.code, p.s);
+      bySource.set(p.sc, p.t);
+    }
+    return { byTarget, bySource };
+  }
+
+  // ---------------------------------------------------------------------
   // Program status: passed / available / blocked, slots, credits
   // ---------------------------------------------------------------------
 
@@ -250,18 +312,23 @@
   function programStatus(ctx, programId, passed, opts) {
     const prog = getProgram(ctx, programId);
     const creditsByCode = (opts && opts.creditsByCode) || {};
-    const passedList = [...passed].map(normCode);
+    const passedList = [...new Set([...passed].map(normCode).filter(Boolean))].sort(); // canonical order
     const passedSet = new Set(passedList);
     const courses = prog.courses.filter((c) => !isSlot(c));
     const programCodes = new Set(courses.map((c) => c.code));
     const isPassed = (code) => ctx.anyIn(code, passedSet);
+    // One passed entry credits one course (hub codes); a course can be 'passed' without credit.
+    const assign = assignCredits(ctx, courses, passedList.map((code) => ({ code })));
+    const isCredited = (code) => assign.byTarget.has(code);
 
-    // Elective slots
+    // Elective slots. Equivalent electives count once (canonical code order).
     const slotDefs = prog.courses.filter(isSlot);
     const langPool = [];
     const seenLang = new Set();
-    for (const c of courses) {
-      if (c.kind === 'elective' && isPassed(c.code) && !ctx.anyIn(c.code, seenLang)) { seenLang.add(c.code); langPool.push({ code: c.code, credits: c.credits }); }
+    for (const c of courses.filter((x) => x.kind === 'elective' && isCredited(x.code)).sort((a, b) => cmp(a.code, b.code))) {
+      if (ctx.anyIn(c.code, seenLang)) continue;
+      seenLang.add(c.code);
+      langPool.push({ code: c.code, credits: c.credits });
     }
     const otherPool = [];
     const seenOther = new Set();
@@ -304,11 +371,17 @@
         course: c,
         code: c.code,
         status: passedNow ? 'passed' : !missingGroups.length && !missingAll ? 'available' : 'blocked',
+        credited: isCredited(c.code),
         missingGroups,
         missingAll,
         allDetail: missingAll ? { requiredPending, slotsPending } : null,
         score: st.score, children: st.children, tier: st.tier,
       };
+    });
+    // Passed (through an equivalent) but not credited: the shared source credits another course.
+    const matchedElsewhere = rows.filter((r) => r.status === 'passed' && !r.credited).map((r) => {
+      const via = passedList.filter((s) => ctx.equivalent(r.code, s));
+      return { code: r.code, via, creditedTo: via.map((s) => assign.bySource.get(s)).filter(Boolean).map((t) => t.code) };
     });
     const sortAvail = (a, b) => b.score - a.score || semOf(a.course) - semOf(b.course) || a.code.localeCompare(b.code);
     const slotCredits = slots.reduce((a, s) => a + s.total, 0);
@@ -327,10 +400,11 @@
       slotsPending,
       credits: {
         total: credit((r) => countable(r)) + slotCredits,
-        passed: credit((r) => countable(r) && r.status === 'passed') + slotFilled,
+        passed: credit((r) => countable(r) && r.credited) + slotFilled,
         requiredTotal: credit((r) => r.course.kind === 'required'),
-        requiredPassed: credit((r) => r.course.kind === 'required' && r.status === 'passed'),
+        requiredPassed: credit((r) => r.course.kind === 'required' && r.credited),
       },
+      matchedElsewhere,
       assumedCredits: otherPool.filter((x) => x.assumed).map((x) => x.code),
     };
   }
@@ -353,22 +427,20 @@
    */
   function convalidate(ctx, record, opts) {
     const target = getProgram(ctx, opts.targetProgramId);
-    const passingGrade = opts.passingGrade == null ? 70 : opts.passingGrade;
+    const passingGrade = effectivePassingGrade(opts.passingGrade);
     const entries = record.completed || [];
     const best = passingEntries(entries, passingGrade);
-    const bestFor = (code) => {
-      let found = null;
-      for (const x of ctx.eqOf(code)) {
-        const e = best.get(x);
-        if (!e) continue;
-        if (!found || (e.grade != null && (found.grade == null || e.grade > found.grade))) found = e;
-      }
-      return found;
-    };
-    const failed = [];
+    // Failed attempts: one row per code (highest attempt); invalid grades are flagged, grade null.
+    const failedBy = new Map();
     for (const e of entries) {
-      const code = normCode(e && typeof e === 'object' ? e.code : e);
-      if (code && !best.has(code)) failed.push({ code, grade: parseGrade(e.grade) });
+      const obj = e && typeof e === 'object';
+      const code = normCode(obj ? e.code : e);
+      if (!code || best.has(code)) continue;
+      const g = parseGrade(obj ? e.grade : null);
+      const invalid = !!(obj && e.invalid) || (g !== null && !(g >= 0 && g <= 100)); // NaN is invalid too
+      const row = { code, grade: invalid ? null : g, invalid };
+      const prev = failedBy.get(code);
+      if (!prev || (prev.invalid && !invalid) || (!invalid && !prev.invalid && row.grade != null && (prev.grade == null || row.grade > prev.grade))) failedBy.set(code, row);
     }
     const srcInfo = (code) => {
       const sp = opts.sourceProgramId && ctx.byId.get(opts.sourceProgramId);
@@ -381,8 +453,10 @@
     const targetCodes = new Set(targetCourses.map((c) => c.code));
     const convalidated = [];
     const pending = [];
+    const sources = [...best.values()].sort((a, b) => cmp(a.code, b.code));
+    const assign = assignCredits(ctx, targetCourses, sources);
     for (const c of targetCourses) {
-      const src = bestFor(c.code);
+      const src = assign.byTarget.get(c.code);
       if (src) {
         convalidated.push({
           target: c,
@@ -393,8 +467,20 @@
         pending.push(c);
       }
     }
+    // Targets left uncredited because every matching source was assigned to another course.
+    const matchedElsewhere = [];
+    for (const c of targetCourses) {
+      if (assign.byTarget.has(c.code)) continue;
+      for (const s of sources) {
+        const to = assign.bySource.get(s.code);
+        if (to && ctx.equivalent(c.code, s.code)) matchedElsewhere.push({ target: c, source: s.code, creditedTo: to.code });
+      }
+    }
+    const failed = [...failedBy.values()]
+      .filter((f) => !ctx.anyIn(f.code, new Set(best.keys())) && !convalidated.some((x) => ctx.equivalent(x.target.code, f.code)))
+      .sort((a, b) => cmp(a.code, b.code));
     const nonTransferring = [];
-    for (const e of best.values()) {
+    for (const e of sources) {
       if (ctx.anyIn(e.code, targetCodes)) continue;
       const info = srcInfo(e.code);
       nonTransferring.push({ code: e.code, grade: e.grade, name: info.name, credits: info.credits == null ? ASSUMED_OTHER_CREDITS : info.credits, assumed: info.credits == null });
@@ -409,6 +495,7 @@
       convalidated,
       pending,
       failed,
+      matchedElsewhere,
       nonTransferring,
       convalidatedCredits,
       totalRequiredCredits,
@@ -508,7 +595,9 @@
     const seen = new Set();
     let credits = 0;
     const unknown = [];
-    for (const s of chosen) {
+    // Canonical order: equivalence is not transitive, so the result must not depend on input order.
+    const ordered = [...chosen].sort((a, b) => cmp(normCode(a.courseCode), normCode(b.courseCode)));
+    for (const s of ordered) {
       const k = normCode(s.courseCode);
       if (ctx.anyIn(k, seen)) continue;
       seen.add(k);
@@ -525,7 +614,101 @@
   const PROGRESS_SCHEMA = 'pensum-comparator/progress@1';
 
   function emptyProgress(programId, university) {
-    return { schema: PROGRESS_SCHEMA, university: university || 'UASD', programId: programId || null, passingGrade: 70, completed: [], plan: { term: null, sections: [] }, interested: [] };
+    return { schema: PROGRESS_SCHEMA, university: university || 'UASD', programId: programId || null, passingGrade: DEFAULT_PASSING_GRADE, completed: [], plan: { term: null, sections: [] }, interested: [] };
+  }
+
+  /** Ranks entries for merging/dedup: passing beats failing/invalid, then higher grade. */
+  function entryScore(e, pg) {
+    if (!e || e.invalid) return [0, -1];
+    const g = parseGrade(e.grade);
+    if (g === null) return [2, -1]; // marked passed without grade
+    if (Number.isNaN(g) || g < 0 || g > 100) return [0, -1];
+    return [g >= pg ? 3 : 1, g];
+  }
+  function betterEntry(a, b, passingGrade) {
+    const pg = effectivePassingGrade(passingGrade);
+    const x = entryScore(a, pg), y = entryScore(b, pg);
+    return x[0] !== y[0] ? x[0] > y[0] : x[1] > y[1];
+  }
+
+  /**
+   * Merge `incoming` progress into `base` (pure; neither is mutated). Per course the better
+   * entry wins (passing beats failing/invalid, then the higher grade; ties keep `base`).
+   * Interested courses are unioned, planned sections are unioned (incoming wins per course),
+   * base keeps its passingGrade and plan term unless empty.
+   */
+  function mergeProgress(base, incoming) {
+    const b = JSON.parse(JSON.stringify(base));
+    const inc = incoming || {};
+    const byCode = new Map(b.completed.map((e) => [e.code, e]));
+    for (const e of inc.completed || []) {
+      const prev = byCode.get(e.code);
+      if (!prev || betterEntry(e, prev, b.passingGrade)) byCode.set(e.code, JSON.parse(JSON.stringify(e)));
+    }
+    b.completed = [...byCode.values()];
+    b.interested = [...new Set([...(b.interested || []), ...(inc.interested || [])])];
+    const sections = new Map((b.plan.sections || []).map((s) => [normCode(s.courseCode), s]));
+    for (const s of (inc.plan && inc.plan.sections) || []) sections.set(normCode(s.courseCode), { ...s });
+    b.plan = { term: b.plan.term || (inc.plan && inc.plan.term) || null, sections: [...sections.values()] };
+    return b;
+  }
+
+  // --- progress editing (pure, mutate the given doc) ---
+
+  /** Mark/unmark a course. Unmarking clears every entry that makes the course count (equivalents too). */
+  function setPassed(doc, ctx, code, on) {
+    const c = normCode(code);
+    doc.completed = doc.completed.filter((e) => (on ? e.code !== c : !ctx.equivalent(e.code, c)));
+    if (on) doc.completed.push({ code: c });
+    return doc;
+  }
+
+  /** Set/clear a grade. Returns { ok, error }. Empty clears the grade (course stays marked). */
+  function setGrade(doc, code, value) {
+    const c = normCode(code);
+    const v = String(value == null ? '' : value).trim();
+    let e = doc.completed.find((x) => x.code === c);
+    if (v === '') {
+      if (e) { delete e.grade; delete e.invalid; delete e.rawGrade; }
+      return { ok: true, error: null };
+    }
+    const g = parsePassingGrade(v);
+    if (g === null) return { ok: false, error: 'Grade must be a number from 0 to 100.' };
+    if (!e) { e = { code: c }; doc.completed.push(e); }
+    delete e.invalid; delete e.rawGrade;
+    e.grade = g;
+    return { ok: true, error: null };
+  }
+
+  function toggleInterest(doc, code) {
+    const c = normCode(code);
+    doc.interested = doc.interested.includes(c) ? doc.interested.filter((x) => x !== c) : [...doc.interested, c];
+    return doc;
+  }
+
+  /**
+   * Validate a persisted store ({current, docs}) of unknown shape; never throws.
+   * Every doc is re-parsed with parseProgress, so a corrupted doc cannot break rendering.
+   * Returns { store, problems: string[] }.
+   */
+  function sanitizeStore(raw, ctx, fallbackProgramId) {
+    const problems = [];
+    const first = fallbackProgramId || (ctx.programs[0] && ctx.programs[0].id);
+    const store = { current: first, docs: {} };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !raw.docs || typeof raw.docs !== 'object' || Array.isArray(raw.docs)) {
+      problems.push('Saved data has an unexpected shape and was ignored.');
+      return { store, problems };
+    }
+    for (const [id, d] of Object.entries(raw.docs)) {
+      if (!ctx.byId.has(id)) { problems.push('Ignored saved progress for unknown program "' + id + '".'); continue; }
+      const r = parseProgress(d, ctx);
+      if (!r.ok) { problems.push('Saved progress for ' + id + ' was unreadable and was ignored.'); continue; }
+      r.progress.programId = id;
+      store.docs[id] = r.progress;
+      for (const w of r.warnings) if (!/^Unexpected schema/.test(w)) problems.push(id + ': ' + w);
+    }
+    if (typeof raw.current === 'string' && ctx.byId.has(raw.current)) store.current = raw.current;
+    return { store, problems };
   }
 
   /**
@@ -542,9 +725,9 @@
     const warnings = [];
     if (doc.schema !== PROGRESS_SCHEMA) warnings.push('Unexpected schema "' + doc.schema + '" (expected ' + PROGRESS_SCHEMA + ')');
     const progress = emptyProgress(doc.programId || null, doc.university);
-    const pg = parseGrade(doc.passingGrade);
-    if (pg !== null && Number.isFinite(pg) && pg >= 0 && pg <= 100) progress.passingGrade = pg;
-    else if (doc.passingGrade != null) warnings.push('Ignored invalid passingGrade');
+    const pg = parsePassingGrade(doc.passingGrade);
+    if (pg !== null) progress.passingGrade = pg;
+    else if (doc.passingGrade != null && doc.passingGrade !== '') warnings.push('Ignored invalid passingGrade');
 
     const byCode = new Map();
     for (const e of Array.isArray(doc.completed) ? doc.completed : []) {
@@ -553,11 +736,18 @@
       if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(code)) { warnings.push('Ignored entry with invalid code "' + raw.code + '"'); continue; }
       const entry = { code };
       const g = parseGrade(raw.grade);
-      if (g === null) { /* no grade: counts as passed */ } else if (Number.isNaN(g) || g < 0 || g > 100) warnings.push('Ignored invalid grade for ' + code);
-      else entry.grade = g;
+      if (g === null) {
+        // no grade: counts as passed, unless a previous export already flagged it invalid
+        if (raw.invalid === true) { entry.invalid = true; if (raw.rawGrade != null) entry.rawGrade = String(raw.rawGrade); }
+      } else if (Number.isNaN(g) || g < 0 || g > 100) {
+        // Fail closed: keep the entry (so the user can fix it) but never count it as passed.
+        entry.invalid = true;
+        entry.rawGrade = String(raw.grade);
+        warnings.push('Invalid grade "' + raw.grade + '" for ' + code + ' (entry kept, not counted as passed)');
+      } else entry.grade = g;
       if (raw.term) entry.term = String(raw.term);
       const prev = byCode.get(code);
-      if (!prev || (entry.grade != null && (prev.grade == null || entry.grade > prev.grade))) byCode.set(code, entry);
+      if (!prev || betterEntry(entry, prev, progress.passingGrade)) byCode.set(code, entry);
     }
     progress.completed = [...byCode.values()];
     const plan = doc.plan && typeof doc.plan === 'object' ? doc.plan : {};
@@ -599,5 +789,6 @@
     buildContext, parseGrade, passingEntries, passedCodes, computeImportance, descendantsOf,
     programStatus, formatMissing, convalidate, normalizeSections, detectConflicts, planCredits,
     emptyProgress, parseProgress, parsePaste,
+    DEFAULT_PASSING_GRADE, parsePassingGrade, assignCredits, mergeProgress, setPassed, setGrade, toggleInterest, sanitizeStore,
   };
 })(globalThis);

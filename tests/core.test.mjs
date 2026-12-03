@@ -328,7 +328,13 @@ test('parseProgress tolerates unknown fields and reports unknown codes (kept)', 
   assert.equal(r.progress.passingGrade, 65);
   assert.deepEqual(r.progress.completed.map((e) => e.code).sort(), ['FIL0110', 'IDI0230', 'MAT0140', 'ZZZ9999']);
   assert.equal(r.progress.completed.find((e) => e.code === 'IDI0230').grade, 90); // best grade kept
-  assert.equal(r.progress.completed.find((e) => e.code === 'MAT0140').grade, undefined);
+  // invalid grade: entry kept but flagged, never counted as passed (fail closed), warning surfaced
+  const mat = r.progress.completed.find((e) => e.code === 'MAT0140');
+  assert.equal(mat.grade, undefined);
+  assert.equal(mat.invalid, true);
+  assert.equal(mat.rawGrade, 'abc');
+  assert.ok(!C.passedCodes(r.progress.completed, 70).has('MAT0140'));
+  assert.ok(r.warnings.some((w) => /MAT0140/.test(w) && /not counted as passed/.test(w)));
   assert.deepEqual(r.unknownCodes, ['ZZZ9999']);
   assert.deepEqual(r.progress.plan, { term: '2027-1', sections: [{ courseCode: 'IDI0240', section: '1' }] });
   assert.deepEqual(r.progress.interested, ['IDI0240']);
