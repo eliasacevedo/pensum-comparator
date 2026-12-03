@@ -35,7 +35,8 @@ header.top details.menu > summary::-webkit-details-marker { display: none; }
 header.top details.menu > summary:hover { border-color: var(--accent); }
 .menu-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; display: flex; flex-direction: column; gap: .25rem; min-width: 12rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: .4rem; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .menu-items button { text-align: left; }
-main { max-width: 1100px; margin: 0 auto; padding: 1rem; }
+main { width: 100%; margin: 0; padding: clamp(.75rem, 1.6vw, 2rem); }
+header.top { padding-inline: clamp(.75rem, 1.6vw, 2rem); }
 nav.tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; flex-wrap: wrap; }
 nav.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: .6rem 1rem; color: var(--muted); cursor: pointer; font: inherit; }
 nav.tabs button[aria-selected="true"] { color: var(--text); border-color: var(--accent); font-weight: 600; }
@@ -88,6 +89,22 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .block.conflict { background: var(--bad); color: #fff; outline: 2px solid var(--bad); }
 .sec { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .3rem 0; border-bottom: 1px solid var(--border); }
 .sec.chosen { background: var(--ok-bg); }
+/* Plan: on wide screens, available list and the blocked/slots column sit side by side. */
+.plan-cols > * { min-width: 0; }
+@media (min-width: 1400px) { .plan-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; } }
+/* Tier tables in Plan share column widths so they line up across tiers. */
+table.tier-table { width: 100%; }
+@media (min-width: 1000px) {
+  table.tier-table { table-layout: fixed; }
+  table.tier-table td:nth-child(1) { width: 2.75rem; }
+  table.tier-table td:nth-child(2) { width: 6.5rem; }
+  table.tier-table td:nth-child(3) { overflow-wrap: anywhere; }
+  table.tier-table td:nth-child(4) { width: 6rem; }
+  table.tier-table td:nth-child(5) { width: 6.5rem; }
+  table.tier-table td:nth-child(6) { width: 5.5rem; }
+  table.tier-table td:nth-child(7) { width: 4rem; }
+  table.tier-table td:nth-child(8) { width: 4.5rem; }
+}
 @media (max-width: 640px) { th, td { padding: .3rem .25rem; font-size: .9rem; } .hide-sm { display: none; } }
 
 /* Accessibility: visible focus, skip link, reduced motion (docs/a11y.md) */
@@ -4992,7 +5009,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 .pm-board{overflow-x:auto;padding:.25rem .25rem .5rem;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
 .pm-canvas{position:relative;display:inline-block;min-width:100%}
 .pm-grid{display:flex;gap:var(--pm-gap);align-items:flex-start;position:relative;z-index:1}
-.pm-col{width:var(--pm-col);flex:0 0 var(--pm-col);display:flex;flex-direction:column;gap:.5rem}
+.pm-col{min-width:var(--pm-col);flex:1 0 var(--pm-col);display:flex;flex-direction:column;gap:.5rem}
 .pm-head{display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:.85rem;padding:.1rem .2rem}
 .pm-menu{font:inherit;border:1px solid transparent;background:transparent;color:var(--muted);border-radius:6px;cursor:pointer;padding:.05rem .4rem;line-height:1.2}
 .pm-menu:hover{border-color:var(--border);color:var(--text)}
@@ -5021,7 +5038,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 .pm-card.pm-sel{box-shadow:0 0 0 3px var(--pm-sel)}
 .pm-card.pm-crit{box-shadow:0 0 0 2px var(--pm-crit)}
 .pm-strip{display:flex;gap:var(--pm-gap);margin-top:.6rem;font-size:.72rem;color:var(--muted)}
-.pm-strip>div{width:var(--pm-col);flex:0 0 var(--pm-col)}
+.pm-strip>div{min-width:var(--pm-col);flex:1 0 var(--pm-col)}
 .pm-meter{height:.5rem;border-radius:4px;background:var(--border);overflow:hidden;margin-bottom:.15rem}
 .pm-meter>span{display:block;height:100%;background:var(--ok)}
 .pm-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}
@@ -5041,6 +5058,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 .pm-board{scroll-snap-type:x mandatory;width:100%}
 .pm-col{scroll-snap-align:start;--pm-col:78vw}
 .pm-grid,.pm-strip{--pm-col:78vw}
+.pm-col,.pm-strip>div{flex:0 0 var(--pm-col)}
 .pm-links{display:none}
 .pm-side{position:fixed;left:0;right:0;bottom:0;top:auto;flex:none;border-radius:12px 12px 0 0;max-height:45vh;overflow:auto;z-index:20;box-shadow:0 -4px 16px rgba(0,0,0,.25);padding-bottom:calc(.7rem + env(safe-area-inset-bottom,0px));touch-action:pan-y;overscroll-behavior:contain}
 .pm-side:focus{outline:none}
@@ -6707,10 +6725,10 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       for (const r of st.available) (byTier[r.tier] = byTier[r.tier] || []).push(r);
       const sections = ['critical', 'high', 'medium', 'terminal'].filter((t) => byTier[t]).map((t) => h('div', {},
         h('div', { class: 'tier-title' }, TIER_LABEL[t] + ' (' + byTier[t].length + ')'),
-        h('table', {}, h('tbody', {}, byTier[t].map((r) => h('tr', { class: 'clickable' + (vs.highlight === r.code ? ' hl' : ''), onclick: (e) => { if (e.target.closest('button')) return; vs.highlight = vs.highlight === r.code ? null : r.code; render(); } },
+        h('table', { class: 'tier-table' }, h('tbody', {}, byTier[t].map((r) => h('tr', { class: 'clickable' + (vs.highlight === r.code ? ' hl' : ''), onclick: (e) => { if (e.target.closest('button')) return; vs.highlight = vs.highlight === r.code ? null : r.code; render(); } },
           h('td', {}, h('button', { class: 'star' + (d.interested.includes(r.code) ? ' on' : ''), title: 'Mark as interested', 'aria-label': 'Toggle interested for ' + r.code, onclick: () => toggleInterest(r.code) }, d.interested.includes(r.code) ? '★' : '☆')),
           h('td', {}, h('b', {}, r.course.displayCode)),
-          h('td', {}, r.course.name),
+          h('td', { title: r.course.name }, r.course.name),
           h('td', {}, h('span', { class: 'badge ' + r.tier }, TIER_LABEL[r.tier])),
           h('td', { class: 'num hide-sm', title: 'Distinct transitive descendants' }, 'unlocks ' + r.score),
           h('td', { class: 'num hide-sm', title: 'Direct children' }, r.children + ' direct'),
@@ -6793,7 +6811,9 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 
     function progressTab() {
       const st = status();
-      return h('div', {}, msgBox(state.message), summaryCard(st), availableCard(st), blockedCard(st), slotsCard(st), pensumCard(st), warningsCard());
+      return h('div', {}, msgBox(state.message), summaryCard(st),
+        h('div', { class: 'plan-cols' }, availableCard(st), h('div', { class: 'plan-side' }, blockedCard(st), slotsCard(st))),
+        pensumCard(st), warningsCard());
     }
 
 
