@@ -226,3 +226,32 @@ test('sanitizeStore repairs or drops corrupted stores and never throws', () => {
   assert.ok(r.problems.some((p) => /unknown program "GONE"/.test(p)));
   assert.equal(C.sanitizeStore({ current: 'U', docs: {} }, ctx).store.current, 'U');
 });
+
+// ---- assignCredits: maximum matching ------------------------------------
+
+test('assignCredits: maximum matching credits both courses when greedy would credit one (hub = A,B; X = B only)', () => {
+  // B (4 cr) outranks A (3 cr), so a greedy pass gives the hub to B and leaves X without a target.
+  const p = { id: 'T', courses: [course('AAA0001', { equivalents: ['HUB0001'], credits: 3 }), course('BBB0001', { equivalents: ['HUB0001', 'XXX0001'], credits: 4 })] };
+  const ctx = ctxOf(p);
+  const targets = p.courses;
+  const sources = [{ code: 'HUB0001', grade: 90 }, { code: 'XXX0001', grade: 80 }];
+  for (const order of permutations(sources)) {
+    const r = C.assignCredits(ctx, targets, order);
+    assert.equal(r.byTarget.size, 2);
+    assert.equal(r.byTarget.get('AAA0001').code, 'HUB0001');
+    assert.equal(r.byTarget.get('BBB0001').code, 'XXX0001');
+    assert.equal(r.bySource.get('HUB0001').code, 'AAA0001');
+  }
+  const st = C.programStatus(ctx, 'T', new Set(['HUB0001', 'XXX0001']));
+  assert.equal(st.credits.passed, 7);
+});
+
+test('assignCredits: keeps the preference (exact code, credits, code) when matchings are equally large', () => {
+  const ctx = ctxOf(hubProgram());
+  const targets = hubProgram().courses;
+  const r = C.assignCredits(ctx, targets, [{ code: 'HUB0001' }]);
+  assert.equal(r.bySource.get('HUB0001').code, 'BBB0001'); // 4 credits beats 3
+  const exact = C.assignCredits(ctx, targets, [{ code: 'HUB0001' }, { code: 'BBB0001' }]);
+  assert.equal(exact.bySource.get('BBB0001').code, 'BBB0001'); // exact match first
+  assert.equal(exact.bySource.get('HUB0001').code, 'AAA0001'); // the hub takes the other one
+});

@@ -50,3 +50,23 @@ test('OR group order of duplicates is irrelevant', () => {
   const r = parsePrereq('AAA1111 / BBB2222, BBB2222 / AAA1111');
   assert.equal(r.groups.length, 1);
 });
+
+test('XXX0000 inside an OR group with usable alternatives is ignored with a warning', () => {
+  const r = parsePrereq('IDI0000 / ABC1234');
+  assert.deepEqual(r.groups, [['ABC1234']]);
+  assert.equal(r.all, false);
+  assert.match(r.warnings.join('\n'), /inside an OR group/);
+});
+
+test('XXX0000 in an OR group with only unparsable tokens fails closed as the all rule (never an empty passing group)', () => {
+  for (const raw of ['IDI0000 / bpLEMI-12', 'bpLEMI-12 / IDI0000', 'IDI0000 / IDI0000 / xx']) {
+    const r = parsePrereq('MAT0140, ' + raw);
+    assert.deepEqual(r.groups, [['MAT0140']], raw);
+    assert.equal(r.all, true, raw);
+    assert.match(r.warnings.join('\n'), /treated as "all required courses"/, raw);
+  }
+  // an OR group of only unparsable tokens (no all-token) keeps the documented "dropped and warned" behaviour
+  const plain = parsePrereq('bpLEMI-12 / bpLEMI-13');
+  assert.equal(plain.all, false);
+  assert.deepEqual(plain.groups, []);
+});

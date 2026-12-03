@@ -33,8 +33,10 @@
    * "," = AND, "/" = OR (binds tighter than ","). Parentheses are stripped.
    * Tokens that are not /^[A-Z]{3}\d{4}$/ are dropped and reported as warnings.
    * A token XXX0000 sets `all` (all required courses + all elective slots done) only when it
-   * stands alone in its AND part. Inside an OR group ("IDI0000 / ABC1234") it has no defined
-   * meaning: it is ignored with a warning and the remaining alternatives are kept.
+   * stands alone in its AND part. Inside an OR group ("XXX0000 / ABC1234") it has no defined
+   * meaning: it is ignored with a warning and the remaining alternatives are kept. If nothing
+   * parsable remains ("XXX0000 / bpLEMI-12"), the group would be empty and silently pass, so it
+   * fails closed: it is treated as the `all` rule, with a warning.
    * Returns { groups: string[][], all: boolean, warnings: string[] }.
    */
   function parsePrereq(raw) {
@@ -48,11 +50,12 @@
       // Strip spaces and dashes only: lowercase tokens must still fail the regex.
       const strip = (t) => t.replace(/[\s-]/g, '');
       const inOr = andPart.split('/').filter((t) => strip(t)).length > 1;
+      let allInOr = false;
       for (const tokenRaw of andPart.split('/')) {
         const token = strip(tokenRaw);
         if (!token) continue;
         if (ALL_RE.test(token)) {
-          if (inOr) warnings.push('Ignored "' + token + '" inside an OR group');
+          if (inOr) { warnings.push('Ignored "' + token + '" inside an OR group'); allInOr = true; }
           else all = true;
           continue;
         }
@@ -62,7 +65,10 @@
         }
         if (!group.includes(token)) group.push(token);
       }
-      if (!group.length) continue;
+      if (!group.length) {
+        if (allInOr) { all = true; warnings.push('OR group has no usable alternative besides XXX0000: treated as "all required courses"'); }
+        continue;
+      }
       const key = group.slice().sort().join('|');
       if (seen.has(key)) continue;
       seen.add(key);
@@ -276,15 +282,17 @@
   /**
    * Equivalence is not transitive, so a hub source code (LET0130) can match several target
    * courses. Each source entry may credit only one of them and each target is credited by
-   * only one source. Deterministic and independent of input order: candidate pairs are sorted
-   * by exact code match, then target credits (desc), target code, source grade (desc), source
-   * code, and assigned greedily.
+   * only one source. The assignment is a maximum bipartite matching (as many courses credited
+   * as possible). Deterministic and independent of input order: candidate pairs are ranked by
+   * exact code match, then target credits (desc), target code, source grade (desc), source
+   * code, and that ranking decides among equally large matchings.
    * @param targets non-slot courses of the target program
    * @param sources [{code, grade?}] unique by code
    * @returns { byTarget: Map targetCode -> source, bySource: Map sourceCode -> target course }
    */
   function assignCredits(ctx, targets, sources) {
     const byCode = new Map(targets.map((t) => [normCode(t.code), t]));
+    const gv = (g) => (g == null ? -1 : g);
     const pairs = [];
     for (const s of sources) {
       const sc = normCode(s.code);
@@ -293,15 +301,34 @@
         if (t) pairs.push({ s, sc, t, exact: x === sc });
       }
     }
-    const gv = (g) => (g == null ? -1 : g);
-    pairs.sort((a, b) => (Number(b.exact) - Number(a.exact)) || (b.t.credits - a.t.credits) || cmp(a.t.code, b.t.code) || (gv(b.s.grade) - gv(a.s.grade)) || cmp(a.sc, b.sc));
+    const prefer = (a, b) => (Number(b.exact) - Number(a.exact)) || (b.t.credits - a.t.credits) || cmp(a.t.code, b.t.code) || (gv(b.s.grade) - gv(a.s.grade)) || cmp(a.sc, b.sc);
+    pairs.sort(prefer);
+    // Maximum bipartite matching (Kuhn). Sources are tried in order of their best pair and each
+    // tries its targets in preference order, so the result is deterministic and, among maximum
+    // matchings, favours the preferred pairs. A free target is taken before one is re-routed.
+    const adj = new Map(); // source code -> pairs, best first
+    const order = []; // source codes, best pair first
+    for (const p of pairs) {
+      if (!adj.has(p.sc)) { adj.set(p.sc, []); order.push(p.sc); }
+      adj.get(p.sc).push(p);
+    }
+    const owner = new Map(); // target code -> pair
+    const augment = (sc, seen) => {
+      const list = adj.get(sc);
+      for (const p of list) {
+        if (!seen.has(p.t.code) && !owner.has(p.t.code)) { seen.add(p.t.code); owner.set(p.t.code, p); return true; }
+      }
+      for (const p of list) {
+        if (seen.has(p.t.code)) continue;
+        seen.add(p.t.code);
+        if (augment(owner.get(p.t.code).sc, seen)) { owner.set(p.t.code, p); return true; }
+      }
+      return false;
+    };
+    for (const sc of order) augment(sc, new Set());
     const byTarget = new Map();
     const bySource = new Map();
-    for (const p of pairs) {
-      if (byTarget.has(p.t.code) || bySource.has(p.sc)) continue;
-      byTarget.set(p.t.code, p.s);
-      bySource.set(p.sc, p.t);
-    }
+    for (const [tc, p] of owner) { byTarget.set(tc, p.s); bySource.set(p.sc, p.t); }
     return { byTarget, bySource };
   }
 
