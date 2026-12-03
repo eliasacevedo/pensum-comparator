@@ -23,7 +23,7 @@
  *   ctx.status(programId?)       programStatus over ctx.passed + ctx.creditsByCode
  *   ctx.summary(opts?)           progressSummary(program, status, doc, ...) for dashboards (opts.creditCap overrides settings)
  *   ctx.setPrograms(list)        replace the program list (rebuilds ctx.core)
- *   ctx.addBanner({id, kind, text, list?, reset?}) / ctx.removeBanner(id) / ctx.resetSavedData()
+ *   ctx.addBanner({id, kind, text, list?, reset?, actions?: [{label, run()}], onDismiss?}) / ctx.removeBanner(id) / ctx.resetSavedData()
  */
 (function (root) {
   'use strict';
@@ -162,7 +162,8 @@
       b.list && b.list.length ? h('ul', {}, b.list.slice(0, 10).map((x) => h('li', {}, x))) : null,
       h('div', { class: 'row', style: 'margin-top:.4rem' },
         b.reset ? h('button', { class: 'btn danger', onclick: confirmReset }, 'Reset saved data') : null,
-        h('button', { class: 'btn', onclick: () => { removeBanner(b.id); render(); } }, 'Dismiss')));
+        (b.actions || []).map((a) => h('button', { class: 'btn', onclick: () => a.run() }, a.label)),
+        h('button', { class: 'btn', onclick: () => { removeBanner(b.id); if (b.onDismiss) { try { b.onDismiss(); } catch (_) { /* best effort */ } } render(); } }, 'Dismiss')));
   }
 
   function dataMenu() {
@@ -265,5 +266,6 @@
 
   root.PensumApp = { ctx, state, store: state.store, render };
   if (UI.marker && UI.marker.attach) UI.marker.attach(ctx); // idempotent; marker also self-attaches
+  if (UI.backup && UI.backup.attach) UI.backup.attach(ctx); // shows the "Imported backup ... Restore previous data" banner after a reload
   render();
 })(globalThis);
