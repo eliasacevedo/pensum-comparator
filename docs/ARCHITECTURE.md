@@ -91,7 +91,9 @@ PensumUI.programPicker = (ctx) => element    // optional header slot, owned by u
 
 ### Exams hook and store keys
 
-`src/ui/exams.js` loads the exam definitions into `PensumCore.setExamDefs` at boot (`app.js` calls
+`scripts/build.mjs` inlines `data/*/exams.json` as `window.PENSUM_EXAMS` (official, read-only). Core gates grants through `examState`: `passed`, `attempted` (score below `minScore`) or `locked` (a `requiresExams` exam not passed). Hidden official exams live in `pc/v2/exams.hidden`.
+
+`src/ui/exams.js` merges built-in and user exam definitions by id and loads them into `PensumCore.setExamDefs` at boot (`app.js` calls
 `UI.exams.load()` before the first render); `ctx.completed()` then merges the exam-granted entries via
 `PensumCore.effectiveCompleted`. Exam entries are synthetic: never written to `doc.completed`, no grade, and
 `averageGrade` skips `via` `exam`/`convalidated`. Persistence (`docs/store.md`): `pc/v2/settings`,

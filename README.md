@@ -7,7 +7,7 @@ Offline, single-file tool for UASD students. Open `index.html` directly (file://
 3. **Marking and undo** - every change shows a toast with Undo; Ctrl/Cmd+Z undoes and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes, including imports and exam changes. Blocked courses explain what is missing and can be marked anyway.
 4. **Plan** - the full list: mark completed courses with optional grades, see which courses are available now ranked by importance, which are blocked and why, and elective-slot progress.
 5. **Sections** - load a sections JSON, pick at most one section per course, see the weekly grid with conflicts highlighted and the total credits.
-6. **Exams** - define convalidation exams (empty by default, user-defined) and mark the ones you passed; the exempted courses count as passed for credits and prerequisites, never for the grade average.
+6. **Exams** - official UASD level exams (English/French 1-2, 3-4, 5-6 for Lenguas Modernas, min score 85, chained) ship built in; you can also define your own. Mark the ones you passed; the exempted courses count as passed for credits and prerequisites, never for the grade average.
 7. **Convalidation** - for two programs of the same university, see which target courses a grade record covers.
 8. **Imports (Data menu)** - Import pensum / Manage programs (add a program from a raw UASD extract or an exported program JSON), Import grade record (paste or load a portal record, preview, then confirm), Import / Export progress, Import / Export exam definitions.
 
@@ -55,7 +55,7 @@ All files are JSON; unknown fields are ignored on import and unknown course code
 
 Entries may also carry `via` (`passed`, `convalidated`, `exam`), `source`, `credits`, `recordCode`, `examId`, `rawGrade`; the document may carry `exams: [{examId, passedAt?, score?}]`. Docs: `docs/store.md`, `docs/exams.md`.
 
-**Exam definitions** (`pensum-comparator/exams@1`): `{"schema":"pensum-comparator/exams@1","exams":[{"schema":"pensum-comparator/exam@1","id":"english-placement","programIds":["P-LEMI"],"name":"English placement","grants":[{"code":"IDI0230"}],"source":{"kind":"user"}}]}`. No official UASD credit-by-exam source was found, so none ship built in; see `docs/exams.md`.
+**Exam definitions** (`pensum-comparator/exams@1`): `{"schema":"pensum-comparator/exams@1","exams":[{"schema":"pensum-comparator/exam@1","id":"english-placement","programIds":["P-LEMI"],"name":"English placement","grants":[{"code":"IDI0230"}],"source":{"kind":"user"}}]}`. Official exams: `data/uasd/exams.json` (UASD Escuela de Idiomas notice, Oct 2026; source photo in `data/uasd/sources/`) is inlined as `window.PENSUM_EXAMS` and shown read-only in the Exams view (hide per program, edit a copy, restore official). The level-to-course mapping is inferred; confirm with the Escuela de Idiomas. Definitions are `exam@2` (`exam@1` still accepted): `minScore`, `requiresExams`, `sessions`, `fee`, `deadlines`, `contact`, `mappingConfidence`. See `docs/exams.md`.
 
 **Grade record import** (Data menu): free text or tab/CSV/HTML lines such as `CODE<TAB>name<TAB>credits<TAB>term<TAB>grade`; parsers are auto-detected, nothing is saved until you confirm. See `docs/records.md`.
 

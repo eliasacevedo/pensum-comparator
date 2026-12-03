@@ -977,12 +977,19 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
  * USER-DEFINED: no official UASD source was found for P-LEMI / P-LEMF / P-PSIC, so the built-in
  * list is empty and every definition carries a source/confidence field.
  *
- * Exam definition (schema 'pensum-comparator/exam@1'):
+ * Exam definition (schema 'pensum-comparator/exam@2'; 'exam@1' definitions are accepted and are
+ * normalized to @2, every @2 field below the source is optional):
  *   { schema, id, university, programIds: ['P-LEMI'] | ['*'], name,
  *     grants: [{ code, credits? }],                 // courses always exempted
  *     levelRule?: { type: 'score-bands', bands: [{ min, max?, grants: [code] }] },
  *     requirements?, maxAttempts?,
- *     source: { kind: 'official'|'student-reported'|'user', url?, note?, verifiedAt? } }
+ *     minScore?,                                    // recorded score below it = attempted, grants nothing
+ *     requiresExams?: [examId],                     // sequential chain: those must be passed first
+ *     eligibility?: { notes?: [text], blockedIfEnrolledIn?: [code] },   // advisory (see enrollmentConflicts)
+ *     sessions?: [{ date: 'YYYY-MM-DD', time?: 'HH:MM', place?, note? }],
+ *     fee?: { amount, currency?, per? }, deadlines?: [{ kind, date, note? }], contact?: { email?, note? },
+ *     mappingConfidence?: 'official'|'inferred', mappingNote?,   // how sure we are about grants
+ *     source: { kind: 'official'|'student-reported'|'user', url?, file?, note?, verifiedAt? } }
  * Passed exams live in the progress doc: doc.exams = [{ examId, passedAt?, score? }].
  *
  * Exports (PensumCore):
@@ -996,6 +1003,10 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
  *   effectiveCompleted(program, doc, examDefs?, ctx?) -> doc.completed + exam entries (hook for base)
  *   statusWithExams(ctx, programId, doc, examDefs?) -> { status, base, entries, newlyAvailable }
  *   examLimits(program, doc, examDefs?, entries?, ctx?) -> [{ level, kind, message }]
+ *   examState(exam, doc, examDefs?) -> { state: 'none'|'passed'|'attempted'|'locked', scoreMissing?, missing? }
+ *   examStates(doc, examDefs?) -> Map(examId -> state object)       (chain + minScore gating)
+ *   enrollmentConflicts(exam, doc) -> [code]                         (advisory, from plan/interested)
+ *   upcomingSessions(examDefs, today?) -> [{ exam, session }] sorted; isPast(session, today?) -> boolean
  *   setExamPassed(doc, examId, { passedAt?, score? }) / clearExamPassed(doc, examId)
  *   serializeExams(list) / parseExamsFile(text, ctx?) / mergeExams(existing, incoming)
  *   parseBandsText(text) -> { bands, errors } / formatBandsText(levelRule) -> string   (form helpers)
@@ -1005,22 +1016,33 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   const C = root.PensumCore = root.PensumCore || {};
   const { normCode, CODE_RE } = C;
 
-  const EXAM_SCHEMA = 'pensum-comparator/exam@1';
+  const EXAM_SCHEMA = 'pensum-comparator/exam@2';
+  /** Accepted on input; everything is normalized to EXAM_SCHEMA. */
+  const EXAM_SCHEMAS = ['pensum-comparator/exam@1', 'pensum-comparator/exam@2'];
+  /** The share-file container is unchanged; exams@2 is accepted too, exams@1 is always written. */
   const EXAMS_FILE_SCHEMA = 'pensum-comparator/exams@1';
+  const EXAMS_FILE_SCHEMAS = ['pensum-comparator/exams@1', 'pensum-comparator/exams@2'];
+  const MAPPING_CONFIDENCE = ['official', 'inferred'];
   const EXAM_SOURCE_KINDS = ['official', 'student-reported', 'user'];
   /** External-convalidation cap (UASD DVET): max share of the pensum credits. */
   const EXTERNAL_CAP = 0.49;
   const DVET_URL = 'https://uasd.edu.do/revalida/proceso-de-revalida/';
 
   /**
-   * Built-in exam definitions: intentionally EMPTY. Research (2026-12-03) found no official UASD
-   * source describing convalidation exams for P-LEMI / P-LEMF / P-PSIC, and we never ship invented
-   * exams. Students add their own (or import a shared file); each carries a source field.
+   * Built-in exam definitions in the core: intentionally EMPTY. The official ones live in
+   * data/uasd/exams.json, are inlined by the build as window.PENSUM_EXAMS and merged by the UI
+   * (src/ui/exams.js) before it calls setExamDefs. We never ship invented exams.
    */
   const BUILTIN_EXAMS = [];
 
   const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
   const str = (v) => (v == null ? '' : String(v).trim());
+  const validDate = (v) => {
+    const t = str(v);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return false;
+    const d = new Date(t + 'T00:00:00Z');
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
+  };
   const num = (v) => (v === '' || v == null ? null : Number.isFinite(Number(v)) ? Number(v) : NaN);
 
   function normGrant(g, errors, where) {
@@ -1087,18 +1109,91 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     if (!grants.length && !levelRule) errors.push(label + ': the exam must grant at least one course (grants) or define levelRule bands.');
     const maxAttempts = def.maxAttempts == null || def.maxAttempts === '' ? null : num(def.maxAttempts);
     if (maxAttempts !== null && !(Number.isInteger(maxAttempts) && maxAttempts > 0)) errors.push(label + ': maxAttempts must be a positive integer.');
+    if (def.schema != null && def.schema !== '' && !EXAM_SCHEMAS.includes(def.schema)) errors.push(label + ': unsupported schema "' + str(def.schema) + '".');
+    const minScore = def.minScore == null || def.minScore === '' ? null : num(def.minScore);
+    if (minScore !== null && !(Number.isFinite(minScore) && minScore >= 0)) errors.push(label + ': minScore must be a number of at least 0.');
+    let requiresExams = [];
+    if (def.requiresExams != null) {
+      if (!Array.isArray(def.requiresExams)) errors.push(label + ': requiresExams must be a list of exam ids.');
+      else requiresExams = [...new Set(def.requiresExams.map(str).filter(Boolean))];
+      if (requiresExams.includes(id)) errors.push(label + ': requiresExams cannot include the exam itself.');
+    }
+    const eligibility = {};
+    if (def.eligibility != null) {
+      if (!isObj(def.eligibility)) errors.push(label + ': eligibility must be an object.');
+      else {
+        const notes = Array.isArray(def.eligibility.notes) ? def.eligibility.notes.map(str).filter(Boolean) : [];
+        if (notes.length) eligibility.notes = notes;
+        const blocked = [];
+        for (const raw of Array.isArray(def.eligibility.blockedIfEnrolledIn) ? def.eligibility.blockedIfEnrolledIn : []) {
+          const code = normCode(raw);
+          if (!CODE_RE.test(code)) errors.push(label + ': invalid course code in blockedIfEnrolledIn "' + str(raw) + '"');
+          else if (!blocked.includes(code)) blocked.push(code);
+        }
+        if (blocked.length) eligibility.blockedIfEnrolledIn = blocked;
+      }
+    }
+    const sessions = [];
+    if (def.sessions != null && !Array.isArray(def.sessions)) errors.push(label + ': sessions must be a list.');
+    (Array.isArray(def.sessions) ? def.sessions : []).forEach((s, i) => {
+      const where = label + ' session ' + (i + 1);
+      if (!isObj(s) || !validDate(s.date)) { errors.push(where + ': date must be a real YYYY-MM-DD date.'); return; }
+      const out = { date: str(s.date) };
+      if (str(s.time)) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(str(s.time))) { errors.push(where + ': time must be HH:MM (24 h).'); return; } out.time = str(s.time); }
+      for (const k of ['place', 'note']) if (str(s[k])) out[k] = str(s[k]);
+      sessions.push(out);
+    });
+    sessions.sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    let fee = null;
+    if (def.fee != null) {
+      const amount = isObj(def.fee) ? num(def.fee.amount) : null;
+      if (!(Number.isFinite(amount) && amount >= 0)) errors.push(label + ': fee.amount must be a number of at least 0.');
+      else { fee = { amount }; for (const k of ['currency', 'per']) if (str(def.fee[k])) fee[k] = str(def.fee[k]); }
+    }
+    const deadlines = [];
+    if (def.deadlines != null && !Array.isArray(def.deadlines)) errors.push(label + ': deadlines must be a list.');
+    (Array.isArray(def.deadlines) ? def.deadlines : []).forEach((d, i) => {
+      const where = label + ' deadline ' + (i + 1);
+      if (!isObj(d) || !str(d.kind)) { errors.push(where + ': kind is required.'); return; }
+      if (!validDate(d.date)) { errors.push(where + ': date must be a real YYYY-MM-DD date.'); return; }
+      const out = { kind: str(d.kind), date: str(d.date) };
+      if (str(d.note)) out.note = str(d.note);
+      deadlines.push(out);
+    });
+    let contact = null;
+    if (def.contact != null) {
+      if (!isObj(def.contact)) errors.push(label + ': contact must be an object.');
+      else {
+        contact = {};
+        const email = str(def.contact.email);
+        if (email) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push(label + ': contact.email is not a valid address.'); else contact.email = email; }
+        if (str(def.contact.note)) contact.note = str(def.contact.note);
+        if (!Object.keys(contact).length) contact = null;
+      }
+    }
+    let mappingConfidence = str(def.mappingConfidence);
+    if (mappingConfidence && !MAPPING_CONFIDENCE.includes(mappingConfidence)) { warnings.push(label + ': unknown mappingConfidence "' + mappingConfidence + '", ignored.'); mappingConfidence = ''; }
     const sIn = isObj(def.source) ? def.source : {};
     let kind = str(sIn.kind) || 'user';
     if (!EXAM_SOURCE_KINDS.includes(kind)) { warnings.push(label + ': unknown source kind "' + kind + '", using "user".'); kind = 'user'; }
     const source = { kind };
-    for (const k of ['url', 'note', 'verifiedAt']) if (str(sIn[k])) source[k] = str(sIn[k]);
-    if (kind === 'official' && !source.url) warnings.push(label + ': an "official" exam should cite a source url.');
+    for (const k of ['url', 'file', 'note', 'verifiedAt']) if (str(sIn[k])) source[k] = str(sIn[k]);
+    if (kind === 'official' && !source.url && !source.file) warnings.push(label + ': an "official" exam should cite a source url or file.');
 
     if (errors.length) return { ok: false, exam: null, errors, warnings };
     const exam = { schema: EXAM_SCHEMA, id, university: str(def.university) || 'UASD', programIds, name, grants };
     if (levelRule) exam.levelRule = levelRule;
     if (str(def.requirements)) exam.requirements = str(def.requirements);
     if (maxAttempts !== null) exam.maxAttempts = maxAttempts;
+    if (minScore !== null) exam.minScore = minScore;
+    if (requiresExams.length) exam.requiresExams = requiresExams;
+    if (Object.keys(eligibility).length) exam.eligibility = eligibility;
+    if (sessions.length) exam.sessions = sessions;
+    if (fee) exam.fee = fee;
+    if (deadlines.length) exam.deadlines = deadlines;
+    if (contact) exam.contact = contact;
+    if (mappingConfidence) exam.mappingConfidence = mappingConfidence;
+    if (str(def.mappingNote)) exam.mappingNote = str(def.mappingNote);
     exam.source = source;
 
     if (ctx && ctx.programs) {
@@ -1114,6 +1209,11 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     return { ok: true, exam, errors, warnings };
   }
 
+  function hasCycle(exam, byId) {
+    const walk = (e, path) => (e.requiresExams || []).some((id) => path.has(id) || (byId.has(id) && walk(byId.get(id), new Set([...path, id]))));
+    return walk(exam, new Set([exam.id]));
+  }
+
   /** Validate a list: invalid ones are dropped with errors; duplicate ids keep the first. */
   function validateExams(list, ctx) {
     const exams = [], errors = [], warnings = [];
@@ -1124,6 +1224,11 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       if (!r.ok) { errors.push(...r.errors); continue; }
       if (ids.has(r.exam.id)) { errors.push('Duplicate exam id "' + r.exam.id + '": the later definition was ignored.'); continue; }
       ids.add(r.exam.id); exams.push(r.exam);
+    }
+    const byId = new Map(exams.map((x) => [x.id, x]));
+    for (const e of exams) {
+      for (const req of e.requiresExams || []) if (!ids.has(req)) warnings.push('Exam "' + e.id + '" requires unknown exam "' + req + '"; it can never be granted until that definition exists.');
+      if (hasCycle(e, byId)) warnings.push('Exam "' + e.id + '" is part of a requiresExams cycle; it can never be granted.');
     }
     return { exams, errors, warnings };
   }
@@ -1157,6 +1262,63 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
   const passedRecords = (doc) => (doc && Array.isArray(doc.exams) ? doc.exams : []).filter((r) => r && str(r.examId));
 
+  const scoreOf = (rec) => (rec && rec.score != null && rec.score !== '' && Number.isFinite(Number(rec.score)) ? Number(rec.score) : NaN);
+
+  /**
+   * State of one exam for a progress doc: 'none' (no record), 'attempted' (score below minScore:
+   * grants nothing), 'locked' (a requiresExams exam is not passed: grants nothing) or 'passed'.
+   * A pass without a recorded score still counts when minScore is set, flagged scoreMissing.
+   */
+  function examState(exam, doc, examDefs) {
+    const byId = new Map((examDefs || activeDefs).map((e) => [e.id, e]));
+    return stateOf(exam, doc, byId, new Set());
+  }
+  function stateOf(exam, doc, byId, stack) {
+    const rec = passedRecords(doc).find((r) => str(r.examId) === exam.id);
+    if (!rec) return { state: 'none' };
+    const score = scoreOf(rec);
+    if (exam.minScore != null && Number.isFinite(score) && score < exam.minScore) return { state: 'attempted', score, minScore: exam.minScore };
+    if (stack.has(exam.id)) return { state: 'locked', missing: [...(exam.requiresExams || [])] };
+    const missing = [];
+    for (const id of exam.requiresExams || []) {
+      const req = byId.get(id);
+      if (!req || stateOf(req, doc, byId, new Set([...stack, exam.id])).state !== 'passed') missing.push(id);
+    }
+    if (missing.length) return { state: 'locked', missing };
+    return exam.minScore != null && !Number.isFinite(score) ? { state: 'passed', scoreMissing: true } : { state: 'passed' };
+  }
+  /** examId -> state for every definition (including the ones with no record). */
+  function examStates(doc, examDefs) {
+    const defs = examDefs || activeDefs;
+    const byId = new Map(defs.map((e) => [e.id, e]));
+    return new Map(defs.map((e) => [e.id, stateOf(e, doc, byId, new Set())]));
+  }
+
+  /** Advisory: codes from exam.eligibility.blockedIfEnrolledIn that the plan or interest list contains. */
+  function enrollmentConflicts(exam, doc) {
+    const blocked = (exam && exam.eligibility && exam.eligibility.blockedIfEnrolledIn) || [];
+    if (!blocked.length || !doc) return [];
+    const have = new Set([...(doc.interested || []).map(normCode), ...((doc.plan && doc.plan.sections) || []).map((s) => normCode(s && s.courseCode))]);
+    return blocked.filter((c) => have.has(c));
+  }
+
+  // ---- sessions ----
+
+  const pad = (n) => String(n).padStart(2, '0');
+  function todayText(today) {
+    if (typeof today === 'string') return today.slice(0, 10);
+    const d = today instanceof Date ? today : new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  /** A session is past once its calendar day is before today (day granularity, local date). */
+  const isPast = (session, today) => !!session && str(session.date) < todayText(today);
+  /** Sessions of the definitions that are today or later, soonest first. */
+  function upcomingSessions(examDefs, today) {
+    const out = [];
+    for (const exam of examDefs || []) for (const session of exam.sessions || []) if (!isPast(session, today)) out.push({ exam, session });
+    return out.sort((a, b) => (a.session.date + (a.session.time || '')).localeCompare(b.session.date + (b.session.time || '')));
+  }
+
   /**
    * Synthetic progress entries for the courses granted by passed exams. A real passed entry (or an
    * equivalent) wins; the first exam granting a course wins; codes outside the program are skipped.
@@ -1172,6 +1334,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     for (const rec of passedRecords(doc)) {
       const exam = byId.get(str(rec.examId));
       if (!exam || !examAppliesTo(exam, program.id)) continue;
+      if (stateOf(exam, doc, byId, new Set()).state !== 'passed') continue;
       for (const g of grantedCodes(exam, rec)) {
         const course = programCourse(cx, program, g.code);
         if (!course) continue;
@@ -1222,6 +1385,13 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       const exam = byId.get(str(rec.examId));
       if (!exam) { out.push({ level: 'warn', kind: 'unknown-exam', message: 'Passed exam "' + rec.examId + '" has no definition (import or re-create it).' }); continue; }
       if (!examAppliesTo(exam, program.id)) { out.push({ level: 'warn', kind: 'not-applicable', message: '"' + exam.name + '" is not defined for ' + program.id + '; its courses are ignored here.' }); continue; }
+      const st = stateOf(exam, doc, byId, new Set());
+      if (st.state === 'attempted') { out.push({ level: 'warn', kind: 'attempted', message: '"' + exam.name + '": score ' + st.score + ' is below the minimum ' + st.minScore + ', so it counts as attempted and grants nothing.' }); continue; }
+      if (st.state === 'locked') {
+        for (const id of st.missing) out.push({ level: 'warn', kind: 'requires', message: '"' + exam.name + '" requires "' + ((byId.get(id) || {}).name || id) + '" first; it grants nothing until that one is passed.' });
+        continue;
+      }
+      if (st.scoreMissing) out.push({ level: 'warn', kind: 'score-not-recorded', message: '"' + exam.name + '" has a minimum score of ' + exam.minScore + ' but no score is recorded: counted as passed, score not recorded.' });
       if (exam.levelRule && (rec.score == null || rec.score === '')) out.push({ level: 'info', kind: 'score-missing', message: '"' + exam.name + '" decides courses by score; record the score to apply its bands.' });
       for (const g of grantedCodes(exam, rec)) {
         const course = programCourse(cx, program, g.code);
@@ -1276,7 +1446,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   function parseExamsFile(text, ctx) {
     let data;
     try { data = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { return { ok: false, exams: [], errors: ['Not valid JSON: ' + e.message], warnings: [] }; }
-    if (!isObj(data) || data.schema !== EXAMS_FILE_SCHEMA) return { ok: false, exams: [], errors: ['Not an exam definitions file (expected schema "' + EXAMS_FILE_SCHEMA + '").'], warnings: [] };
+    if (!isObj(data) || !EXAMS_FILE_SCHEMAS.includes(data.schema)) return { ok: false, exams: [], errors: ['Not an exam definitions file (expected schema "' + EXAMS_FILE_SCHEMA + '").'], warnings: [] };
     if (!Array.isArray(data.exams)) return { ok: false, exams: [], errors: ['"exams" must be a list.'], warnings: [] };
     const r = validateExams(data.exams, ctx);
     return { ok: r.exams.length > 0 || !r.errors.length, ...r };
@@ -1307,7 +1477,8 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
   Object.assign(C, {
     parseBandsText, formatBandsText,
-    EXAM_SCHEMA, EXAMS_FILE_SCHEMA, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP,
+    EXAM_SCHEMA, EXAM_SCHEMAS, EXAMS_FILE_SCHEMA, EXAMS_FILE_SCHEMAS, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP,
+    examState, examStates, enrollmentConflicts, upcomingSessions, isPast,
     validateExam, validateExams, examAppliesTo, grantedCodes, setExamDefs, getExamDefs,
     examEntries, effectiveCompleted, statusWithExams, examLimits,
     setExamPassed, clearExamPassed, serializeExams, parseExamsFile, mergeExams,
@@ -2463,6 +2634,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 </script>
 <script>
 window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name":"Licenciatura en Lenguas Modernas Mención Francés","school":"Escuela de Idiomas","plan":"000012","sourceUrl":"https://app.uasd.edu.do/PensumGrado/?periodoV=999999&programa=P-LEMF&plan=000012&nivel=GR","extractedAt":"2026-12-03","courses":[{"code":"DOP1000","displayCode":"DOP-1000","name":"Orientación Institucional","ht":1,"hp":0,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["DOP0100","OSI0310","OSI1000","PED3110","TEG3110"],"warnings":[]},{"code":"EFS0110","displayCode":"EFS-0110","name":"Educación Física","ht":0,"hp":3,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART0410","ART0420","ART0510","EFI0120","EFI1700","EFS0120","EXT0110","PED1700"],"warnings":[]},{"code":"FIL0110","displayCode":"FIL-0110","name":"Int a la Filosofía","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"FIL1250","displayCode":"FIL-1250","name":"Técnica De Investigación Y Est","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI0230","displayCode":"IDI-0230","name":"Inglés Elemental I","ht":5,"hp":2,"credits":6,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI0510","displayCode":"IDI-0510","name":"Francés Elemental I","ht":4,"hp":2,"credits":5,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0110","displayCode":"LET-0110","name":"Lengua Española Básica I","ht":3,"hp":1,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["LET0130","LET0150"],"warnings":[]},{"code":"SOC0110","displayCode":"SOC-0110","name":"Int A Las Ciencias Sociales","ht":2,"hp":0,"credits":2,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ICS0110","SOC0100","SOC0120"],"warnings":[]},{"code":"BIO0140","displayCode":"BIO-0140","name":"Biología Básica","ht":2,"hp":2,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["BIO0110","BIO0130","BIO2100"],"warnings":[]},{"code":"HIS0110","displayCode":"HIS-0110","name":"Fund de Hist Social Dominicana","ht":3,"hp":0,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["HIS1100"],"warnings":[]},{"code":"IDI0240","displayCode":"IDI-0240","name":"Inglés Elemental II","ht":5,"hp":2,"credits":6,"semester":2,"kind":"required","prereqRaw":"IDI0230","prereq":{"groups":[["IDI0230"]],"all":false},"equivalents":["IDI0220"],"warnings":[]},{"code":"IDI0520","displayCode":"IDI-0520","name":"Francés Elemental II","ht":4,"hp":2,"credits":5,"semester":2,"kind":"required","prereqRaw":"IDI0510","prereq":{"groups":[["IDI0510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0120","displayCode":"LET-0120","name":"Lengua Española Básica II","ht":3,"hp":1,"credits":3,"semester":2,"kind":"required","prereqRaw":"LET0110 / LET0130 / LET0150","prereq":{"groups":[["LET0110","LET0130","LET0150"]],"all":false},"equivalents":["LET0130","LET0160"],"warnings":[]},{"code":"QUI0140","displayCode":"QUI-0140","name":"Química Básica","ht":2,"hp":3,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["QUI0110","QUI0120","QUI1020"],"warnings":[]},{"code":"FIS0140","displayCode":"FIS-0140","name":"Física Básica","ht":3,"hp":3,"credits":4,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["FIS0120","FIS0130","FIS0180","FIS0310","FIS0510","FIS1510","FIS1520"],"warnings":[]},{"code":"IDI1250","displayCode":"IDI-1250","name":"Inglés Intermedio I","ht":5,"hp":2,"credits":6,"semester":3,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"]],"all":false},"equivalents":["IDI1210"],"warnings":[]},{"code":"IDI1510","displayCode":"IDI-1510","name":"Francés Intermedio I","ht":4,"hp":2,"credits":5,"semester":3,"kind":"required","prereqRaw":"IDI0510, IDI0520","prereq":{"groups":[["IDI0510"],["IDI0520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1130","displayCode":"LET-1130","name":"Lengua Española III","ht":3,"hp":1,"credits":3,"semester":3,"kind":"required","prereqRaw":"LET0120 / LET0160","prereq":{"groups":[["LET0120","LET0160"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1240","displayCode":"LET-1240","name":"Int A La Lingüística General","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"LET0120","prereq":{"groups":[["LET0120"]],"all":false},"equivalents":[],"warnings":[]},{"code":"MAT0140","displayCode":"MAT-0140","name":"Matemática Básica","ht":4,"hp":0,"credits":4,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["MAT0120","MAT0130","MAT0840"],"warnings":[]},{"code":"ECN1100","displayCode":"ECN-1100","name":"Nociones De Economía","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ECN1110","ECN1150","ECN2110"],"warnings":[]},{"code":"HIS1390","displayCode":"HIS-1390","name":"Historia De La Cultura Univers","ht":2,"hp":0,"credits":2,"semester":4,"kind":"required","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1260","displayCode":"IDI-1260","name":"Inglés Intermedio II","ht":5,"hp":2,"credits":6,"semester":4,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250 / IDI1210","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250","IDI1210"]],"all":false},"equivalents":["IDI1220"],"warnings":[]},{"code":"IDI1520","displayCode":"IDI-1520","name":"Francés Intermedio II","ht":4,"hp":2,"credits":5,"semester":4,"kind":"required","prereqRaw":"IDI0510, IDI0520, IDI1510","prereq":{"groups":[["IDI0510"],["IDI0520"],["IDI1510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1220","displayCode":"LET-1220","name":"Morfología Y Sintaxis I","ht":2,"hp":2,"credits":3,"semester":4,"kind":"required","prereqRaw":"LET0120","prereq":{"groups":[["LET0120"]],"all":false},"equivalents":["LET2210"],"warnings":[]},{"code":"PSI1050","displayCode":"PSI-1050","name":"Int A La Psicología","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED2500","PSI1000","PSI1010"],"warnings":[]},{"code":"HIS3130","displayCode":"HIS-3130","name":"His De La Cultura Dom I","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2230","displayCode":"IDI-2230","name":"Inglés Intermedio III","ht":4,"hp":2,"credits":5,"semester":5,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250, IDI1260","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250"],["IDI1260"]],"all":false},"equivalents":["IDI2210"],"warnings":[]},{"code":"IDI2510","displayCode":"IDI-2510","name":"Francés Avanzado I","ht":4,"hp":2,"credits":5,"semester":5,"kind":"required","prereqRaw":"IDI1520","prereq":{"groups":[["IDI1520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2700","displayCode":"IDI-2700","name":"Anal E Interp Text En Francés","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"IDI1520","prereq":{"groups":[["IDI1520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET2230","displayCode":"LET-2230","name":"Fonética Y Fonología","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"LET1240","prereq":{"groups":[["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET2470","displayCode":"LET-2470","name":"Literatura Dominicana I","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"PED1110","displayCode":"PED-1110","name":"Int A La Educación","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED1130","TEG1110","TEG1130"],"warnings":[]},{"code":"IDI1630","displayCode":"IDI-1630","name":"Gramática Francesa I","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"IDI2510","prereq":{"groups":[["IDI2510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1650","displayCode":"IDI-1650","name":"Fonética Francesa","ht":4,"hp":0,"credits":4,"semester":6,"kind":"required","prereqRaw":"IDI2510","prereq":{"groups":[["IDI2510"]],"all":false},"equivalents":["IDI1610"],"warnings":[]},{"code":"IDI2240","displayCode":"IDI-2240","name":"Inglés Avanzado I","ht":4,"hp":2,"credits":5,"semester":6,"kind":"required","prereqRaw":"IDI0230, IDI0240, IDI1250, IDI1260, IDI2230 / IDI2210","prereq":{"groups":[["IDI0230"],["IDI0240"],["IDI1250"],["IDI1260"],["IDI2230","IDI2210"]],"all":false},"equivalents":["IDI2220"],"warnings":[]},{"code":"IDI2520","displayCode":"IDI-2520","name":"Francés Avanzado II","ht":4,"hp":2,"credits":5,"semester":6,"kind":"required","prereqRaw":"IDI2510","prereq":{"groups":[["IDI2510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2750","displayCode":"IDI-2750","name":"Literatura Francesa I","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"IDI2700","prereq":{"groups":[["IDI2700"]],"all":false},"equivalents":["IDI2710"],"warnings":[]},{"code":"IDI1720","displayCode":"IDI-1720","name":"Cultura Y Civiliz Francesa I","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI2520","prereq":{"groups":[["IDI2520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2530","displayCode":"IDI-2530","name":"Francés Avanzado III","ht":4,"hp":2,"credits":5,"semester":7,"kind":"required","prereqRaw":"IDI0510, IDI1510, IDI1520, IDI2510, IDI2520","prereq":{"groups":[["IDI0510"],["IDI1510"],["IDI1520"],["IDI2510"],["IDI2520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2630","displayCode":"IDI-2630","name":"Composición Francesa I","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI1520","prereq":{"groups":[["IDI1520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2660","displayCode":"IDI-2660","name":"Conversación Francesa","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI1520, IDI1650","prereq":{"groups":[["IDI1520"],["IDI1650"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1640","displayCode":"IDI-1640","name":"Gramática Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI1630","prereq":{"groups":[["IDI1630"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1660","displayCode":"IDI-1660","name":"Met Del Francés Como Leng Extr","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"PED1110","prereq":{"groups":[["PED1110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2540","displayCode":"IDI-2540","name":"Francés Avanzado IV","ht":4,"hp":2,"credits":5,"semester":8,"kind":"required","prereqRaw":"IDI0510, IDI1510, IDI1520, IDI2510, IDI2520, IDI2530","prereq":{"groups":[["IDI0510"],["IDI1510"],["IDI1520"],["IDI2510"],["IDI2520"],["IDI2530"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2720","displayCode":"IDI-2720","name":"Int A La Lit Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2740","displayCode":"IDI-2740","name":"Lit De Expres Caribeña Y Afric","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3620","displayCode":"IDI-3620","name":"Seminario De Tesis En Francés","ht":2,"hp":0,"credits":2,"semester":8,"kind":"required","prereqRaw":"IDI2630","prereq":{"groups":[["IDI2630"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDIZ060","displayCode":"IDI-Z060","name":"Optativa de Otro Departamento","ht":0,"hp":0,"credits":6,"semester":8,"kind":"elective-slot","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[],"slotType":"other-department"},{"code":"IDIZ090","displayCode":"IDI-Z090","name":"Asignatura Optativa de Idiomas","ht":0,"hp":0,"credits":9,"semester":8,"kind":"elective-slot","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[],"slotType":"language"},{"code":"IDI6000","displayCode":"IDI-6000","name":"Tesis De Grado O Curso Equival","ht":0,"hp":0,"credits":5,"semester":"thesis","kind":"thesis","prereqRaw":"IDI0000","prereq":{"groups":[],"all":true},"equivalents":[],"warnings":[]},{"code":"ART1130","displayCode":"ART-1130","name":"Historia Del Arte I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["CRI1130"],"warnings":[]},{"code":"ART1140","displayCode":"ART-1140","name":"Historia Del Arte II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"ART1130 / CRI1130","prereq":{"groups":[["ART1130","CRI1130"]],"all":false},"equivalents":["CRI1140"],"warnings":[]},{"code":"ART2130","displayCode":"ART-2130","name":"Arte En Santo Domingo","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"ART1140 / CRI1140","prereq":{"groups":[["ART1140","CRI1140"]],"all":false},"equivalents":["CRI2130"],"warnings":[]},{"code":"CRI1130","displayCode":"CRI-1130","name":"Historia del Arte I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART1130"],"warnings":[]},{"code":"CRI1140","displayCode":"CRI-1140","name":"Historia del Arte II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"CRI1130 / ART1130","prereq":{"groups":[["CRI1130","ART1130"]],"all":false},"equivalents":["ART1140"],"warnings":[]},{"code":"CRI2130","displayCode":"CRI-2130","name":"Arte en Santo Domingo","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART2130"],"warnings":[]},{"code":"HIS1110","displayCode":"HIS-1110","name":"Historia Social Dominicana I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":["HIS1140"],"warnings":[]},{"code":"HIS1120","displayCode":"HIS-1120","name":"Historia Social Dominicana II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS1110","prereq":{"groups":[["HIS1110"]],"all":false},"equivalents":["HIS2140"],"warnings":[]},{"code":"HIS3140","displayCode":"HIS-3140","name":"His De La Cultura Dom II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS3130","prereq":{"groups":[["HIS3130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"HIS4560","displayCode":"HIS-4560","name":"Curso Mon Pueblos Y Cul Amer","ht":2,"hp":0,"credits":2,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["HIS5510"],"warnings":[]},{"code":"IDI1620","displayCode":"IDI-1620","name":"Fonética Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI1650","prereq":{"groups":[["IDI1650"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1730","displayCode":"IDI-1730","name":"Cultura Y Civiliz Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI1720","prereq":{"groups":[["IDI1720"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2550","displayCode":"IDI-2550","name":"Tema Y Versión Del Francés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2520","prereq":{"groups":[["IDI2520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2640","displayCode":"IDI-2640","name":"Composición Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2630","prereq":{"groups":[["IDI2630"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2670","displayCode":"IDI-2670","name":"Conversación Francesa I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2660","prereq":{"groups":[["IDI2660"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2680","displayCode":"IDI-2680","name":"Eval En La Enseñanz De Leng Ex","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"PED1110","prereq":{"groups":[["PED1110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3730","displayCode":"IDI-3730","name":"Pens Francés Del Siglo Xviii","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3760","displayCode":"IDI-3760","name":"La Novela Francesa","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3770","displayCode":"IDI-3770","name":"La Poesía Francesa","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3780","displayCode":"IDI-3780","name":"El Teatro Francés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1270","displayCode":"LET-1270","name":"Raíces Griegas Y Latinas","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1130","prereq":{"groups":[["LET1130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PED1220","displayCode":"PED-1220","name":"Didáctica General","ht":4,"hp":2,"credits":5,"semester":8,"kind":"elective","prereqRaw":"PED1110 / PED2120 / PED1130 / TEG1110 / TEG2120 / TEG1130","prereq":{"groups":[["PED1110","PED2120","PED1130","TEG1110","TEG2120","TEG1130"]],"all":false},"equivalents":["FIB0210","FIB1220","PED0210"],"warnings":[]},{"code":"POL3210","displayCode":"POL-3210","name":"His De Las Ideas Políticas I","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["POL3240","POL3280"],"warnings":[]},{"code":"POL3220","displayCode":"POL-3220","name":"His De Las Ideas Políticas II","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"POL3210","prereq":{"groups":[["POL3210"]],"all":false},"equivalents":["POL3290"],"warnings":[]},{"code":"PSI2350","displayCode":"PSI-2350","name":"Psicología Social I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"PSI1050, ICS0110 / SOC0100","prereq":{"groups":[["PSI1050"],["ICS0110","SOC0100"]],"all":false},"equivalents":[],"warnings":[]}]},{"id":"P-LEMI","number":"30701","university":"UASD","name":"Licenciatura en Lenguas Modernas Mención Inglés","school":"Escuela de Idiomas","plan":"000012","sourceUrl":"https://app.uasd.edu.do/PensumGrado/?periodoV=999999&programa=P-LEMI&plan=000012&nivel=GR","extractedAt":"2026-12-03","courses":[{"code":"DOP1000","displayCode":"DOP-1000","name":"Orientación Institucional","ht":1,"hp":0,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["DOP0100","OSI0310","OSI1000","PED3110","TEG3110"],"warnings":[]},{"code":"EFS0110","displayCode":"EFS-0110","name":"Educación Física","ht":0,"hp":3,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART0410","ART0420","ART0510","EFI0120","EFI1700","EFS0120","EXT0110","PED1700"],"warnings":[]},{"code":"FIL0110","displayCode":"FIL-0110","name":"Int a la Filosofía","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"FIL1250","displayCode":"FIL-1250","name":"Técnica De Investigación Y Est","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI0230","displayCode":"IDI-0230","name":"Inglés Elemental I","ht":5,"hp":2,"credits":6,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI0510","displayCode":"IDI-0510","name":"Francés Elemental I","ht":4,"hp":2,"credits":5,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0110","displayCode":"LET-0110","name":"Lengua Española Básica I","ht":3,"hp":1,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["LET0130","LET0150"],"warnings":[]},{"code":"SOC0110","displayCode":"SOC-0110","name":"Int A Las Ciencias Sociales","ht":2,"hp":0,"credits":2,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ICS0110","SOC0100","SOC0120"],"warnings":[]},{"code":"BIO0140","displayCode":"BIO-0140","name":"Biología Básica","ht":2,"hp":2,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["BIO0110","BIO0130","BIO2100"],"warnings":[]},{"code":"FIS0140","displayCode":"FIS-0140","name":"Física Básica","ht":3,"hp":3,"credits":4,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["FIS0120","FIS0130","FIS0180","FIS0310","FIS0510","FIS1510","FIS1520"],"warnings":[]},{"code":"HIS0110","displayCode":"HIS-0110","name":"Fund de Hist Social Dominicana","ht":3,"hp":0,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["HIS1100"],"warnings":[]},{"code":"IDI0240","displayCode":"IDI-0240","name":"Inglés Elemental II","ht":5,"hp":2,"credits":6,"semester":2,"kind":"required","prereqRaw":"IDI0230","prereq":{"groups":[["IDI0230"]],"all":false},"equivalents":["IDI0220"],"warnings":[]},{"code":"IDI0520","displayCode":"IDI-0520","name":"Francés Elemental II","ht":4,"hp":2,"credits":5,"semester":2,"kind":"required","prereqRaw":"IDI0510","prereq":{"groups":[["IDI0510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0120","displayCode":"LET-0120","name":"Lengua Española Básica II","ht":3,"hp":1,"credits":3,"semester":2,"kind":"required","prereqRaw":"LET0110 / LET0130 / LET0150","prereq":{"groups":[["LET0110","LET0130","LET0150"]],"all":false},"equivalents":["LET0130","LET0160"],"warnings":[]},{"code":"HIS1390","displayCode":"HIS-1390","name":"Historia De La Cultura Univers","ht":2,"hp":0,"credits":2,"semester":3,"kind":"required","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1250","displayCode":"IDI-1250","name":"Inglés Intermedio I","ht":5,"hp":2,"credits":6,"semester":3,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"]],"all":false},"equivalents":["IDI1210"],"warnings":[]},{"code":"IDI1510","displayCode":"IDI-1510","name":"Francés Intermedio I","ht":4,"hp":2,"credits":5,"semester":3,"kind":"required","prereqRaw":"IDI0510, IDI0520","prereq":{"groups":[["IDI0510"],["IDI0520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1130","displayCode":"LET-1130","name":"Lengua Española III","ht":3,"hp":1,"credits":3,"semester":3,"kind":"required","prereqRaw":"LET0120 / LET0160","prereq":{"groups":[["LET0120","LET0160"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1240","displayCode":"LET-1240","name":"Int A La Lingüística General","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"LET0120 / LET0130 / LET0160","prereq":{"groups":[["LET0120","LET0130","LET0160"]],"all":false},"equivalents":[],"warnings":[]},{"code":"MAT0140","displayCode":"MAT-0140","name":"Matemática Básica","ht":4,"hp":0,"credits":4,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["MAT0120","MAT0130","MAT0840"],"warnings":[]},{"code":"QUI0140","displayCode":"QUI-0140","name":"Química Básica","ht":2,"hp":3,"credits":3,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["QUI0110","QUI0120","QUI1020"],"warnings":[]},{"code":"HIS3130","displayCode":"HIS-3130","name":"His De La Cultura Dom I","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1260","displayCode":"IDI-1260","name":"Inglés Intermedio II","ht":5,"hp":2,"credits":6,"semester":4,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250 / IDI1210","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250","IDI1210"]],"all":false},"equivalents":["IDI1220"],"warnings":[]},{"code":"IDI1520","displayCode":"IDI-1520","name":"Francés Intermedio II","ht":4,"hp":2,"credits":5,"semester":4,"kind":"required","prereqRaw":"IDI0510, IDI0520, IDI1510","prereq":{"groups":[["IDI0510"],["IDI0520"],["IDI1510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1220","displayCode":"LET-1220","name":"Morfología Y Sintaxis I","ht":2,"hp":2,"credits":3,"semester":4,"kind":"required","prereqRaw":"LET0120 / LET0130 / LET0160","prereq":{"groups":[["LET0120","LET0130","LET0160"]],"all":false},"equivalents":["LET2210"],"warnings":[]},{"code":"PED1110","displayCode":"PED-1110","name":"Int A La Educación","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED1130","TEG1110","TEG1130"],"warnings":[]},{"code":"PSI1050","displayCode":"PSI-1050","name":"Int A La Psicología","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED2500","PSI1000","PSI1010"],"warnings":[]},{"code":"FIL1240","displayCode":"FIL-1240","name":"Metodología De La Inv Cientif","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"FIL0110","prereq":{"groups":[["FIL0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1350","displayCode":"IDI-1350","name":"Gramática Inglesa","ht":5,"hp":0,"credits":5,"semester":5,"kind":"required","prereqRaw":"IDI1260","prereq":{"groups":[["IDI1260"]],"all":false},"equivalents":["IDI1340"],"warnings":[]},{"code":"IDI2230","displayCode":"IDI-2230","name":"Inglés Intermedio III","ht":4,"hp":2,"credits":5,"semester":5,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250, IDI1260","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250"],["IDI1260"]],"all":false},"equivalents":["IDI2210"],"warnings":[]},{"code":"LET2230","displayCode":"LET-2230","name":"Fonética Y Fonología","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"LET1240","prereq":{"groups":[["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET2470","displayCode":"LET-2470","name":"Literatura Dominicana I","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"LET1240","prereq":{"groups":[["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET3210","displayCode":"LET-3210","name":"His De La Lengua Española I","ht":4,"hp":0,"credits":4,"semester":5,"kind":"required","prereqRaw":"LET1240","prereq":{"groups":[["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2240","displayCode":"IDI-2240","name":"Inglés Avanzado I","ht":4,"hp":2,"credits":5,"semester":6,"kind":"required","prereqRaw":"IDI0230, IDI0240, IDI1250, IDI1260, IDI2230 / IDI2210","prereq":{"groups":[["IDI0230"],["IDI0240"],["IDI1250"],["IDI1260"],["IDI2230","IDI2210"]],"all":false},"equivalents":["IDI2220"],"warnings":[]},{"code":"IDI2280","displayCode":"IDI-2280","name":"Composición Inglesa I","ht":5,"hp":0,"credits":5,"semester":6,"kind":"required","prereqRaw":"IDI1350, IDI2230","prereq":{"groups":[["IDI1350"],["IDI2230"]],"all":false},"equivalents":["IDI2310"],"warnings":[]},{"code":"IDI2330","displayCode":"IDI-2330","name":"Fonética Inglesa","ht":4,"hp":0,"credits":4,"semester":6,"kind":"required","prereqRaw":"IDI2230","prereq":{"groups":[["IDI2230"]],"all":false},"equivalents":["IDI1310"],"warnings":[]},{"code":"IDI2440","displayCode":"IDI-2440","name":"Civiliz Norteam E Inglesa","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"IDI2230 / IDI2210, IDI2240 / (IDI2240)","prereq":{"groups":[["IDI2230","IDI2210"],["IDI2240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3350","displayCode":"IDI-3350","name":"Adquisición De Una Leng Extran","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"IDI2230 / IDI2210","prereq":{"groups":[["IDI2230","IDI2210"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2340","displayCode":"IDI-2340","name":"Estilística Inglesa","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI2240 / IDI2220, IDI2280 / IDI2310","prereq":{"groups":[["IDI2240","IDI2220"],["IDI2280","IDI2310"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2450","displayCode":"IDI-2450","name":"Int Lit Paises Angloparlantes","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI2280 / IDI2310","prereq":{"groups":[["IDI2280","IDI2310"]],"all":false},"equivalents":["IDI2410","IDI2430"],"warnings":[]},{"code":"IDI3230","displayCode":"IDI-3230","name":"Inglés Avanzado II","ht":4,"hp":1,"credits":4,"semester":7,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250 / IDI1210, IDI1260 / IDI1220, IDI2230, IDI2240 / IDI2220","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250","IDI1210"],["IDI1260","IDI1220"],["IDI2230"],["IDI2240","IDI2220"]],"all":false},"equivalents":["IDI3210"],"warnings":[]},{"code":"IDI3360","displayCode":"IDI-3360","name":"Met De La Enseñanza Del Inglés","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI3350","prereq":{"groups":[["IDI3350"]],"all":false},"equivalents":["IDI3320"],"warnings":[]},{"code":"IDI2460","displayCode":"IDI-2460","name":"Literatura Inglesa Siglo XX","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2450 / IDI2410","prereq":{"groups":[["IDI2450","IDI2410"]],"all":false},"equivalents":["IDI2420"],"warnings":[]},{"code":"IDI3240","displayCode":"IDI-3240","name":"Inglés Avanzado III","ht":4,"hp":1,"credits":4,"semester":8,"kind":"required","prereqRaw":"IDI0230, IDI0240, IDI1250, IDI1260, IDI2230, IDI2240, IDI3230 / IDI3210","prereq":{"groups":[["IDI0230"],["IDI0240"],["IDI1250"],["IDI1260"],["IDI2230"],["IDI2240"],["IDI3230","IDI3210"]],"all":false},"equivalents":["IDI3220"],"warnings":[]},{"code":"IDI3310","displayCode":"IDI-3310","name":"Historia Del Idioma Inglés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2220 / IDI2240","prereq":{"groups":[["IDI2220","IDI2240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3420","displayCode":"IDI-3420","name":"Lit Norteamericana Siglo XX","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2450 / IDI2410","prereq":{"groups":[["IDI2450","IDI2410"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3480","displayCode":"IDI-3480","name":"Seminario De Tesis En Inglés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI3360 / IDI3320","prereq":{"groups":[["IDI3360","IDI3320"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDIZ120","displayCode":"IDI-Z120","name":"Asignatura Optativa de Idiomas","ht":0,"hp":0,"credits":12,"semester":8,"kind":"elective-slot","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[],"slotType":"language"},{"code":"IDIZZ90","displayCode":"IDI-ZZ90","name":"Optativa de Otro Departamento","ht":0,"hp":0,"credits":6,"semester":8,"kind":"elective-slot","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[],"slotType":"other-department"},{"code":"IDI6000","displayCode":"IDI-6000","name":"Tesis De Grado O Curso Equival","ht":0,"hp":0,"credits":5,"semester":"thesis","kind":"thesis","prereqRaw":"IDI0000","prereq":{"groups":[],"all":true},"equivalents":[],"warnings":[]},{"code":"ART1130","displayCode":"ART-1130","name":"Historia Del Arte I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["CRI1130"],"warnings":[]},{"code":"ART1140","displayCode":"ART-1140","name":"Historia Del Arte II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"ART1130 / CRI1130","prereq":{"groups":[["ART1130","CRI1130"]],"all":false},"equivalents":["CRI1140"],"warnings":[]},{"code":"ART2130","displayCode":"ART-2130","name":"Arte En Santo Domingo","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"ART1140 / CRI1140","prereq":{"groups":[["ART1140","CRI1140"]],"all":false},"equivalents":["CRI2130"],"warnings":[]},{"code":"CRI1130","displayCode":"CRI-1130","name":"Historia del Arte I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART1130"],"warnings":[]},{"code":"CRI1140","displayCode":"CRI-1140","name":"Historia del Arte II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"CRI1130 / ART1130","prereq":{"groups":[["CRI1130","ART1130"]],"all":false},"equivalents":["ART1140"],"warnings":[]},{"code":"CRI2130","displayCode":"CRI-2130","name":"Arte en Santo Domingo","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART2130"],"warnings":[]},{"code":"HIS1130","displayCode":"HIS-1130","name":"Historia Dominicana I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":["HIS1120","HIS2110"],"warnings":[]},{"code":"HIS1140","displayCode":"HIS-1140","name":"Historia Dominicana II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS1120 / HIS1130","prereq":{"groups":[["HIS1120","HIS1130"]],"all":false},"equivalents":["HIS2120"],"warnings":[]},{"code":"HIS3140","displayCode":"HIS-3140","name":"His De La Cultura Dom II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS3130","prereq":{"groups":[["HIS3130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2290","displayCode":"IDI-2290","name":"Composición Inglesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2280","prereq":{"groups":[["IDI2280"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2510","displayCode":"IDI-2510","name":"Francés Avanzado I","ht":4,"hp":2,"credits":5,"semester":8,"kind":"elective","prereqRaw":"IDI1520","prereq":{"groups":[["IDI1520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2520","displayCode":"IDI-2520","name":"Francés Avanzado II","ht":4,"hp":2,"credits":5,"semester":8,"kind":"elective","prereqRaw":"IDI2510","prereq":{"groups":[["IDI2510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3250","displayCode":"IDI-3250","name":"Conversación Inglesa","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI3230","prereq":{"groups":[["IDI3230"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3370","displayCode":"IDI-3370","name":"Lingüística Inglesa Aplicada","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI3230, LET1240","prereq":{"groups":[["IDI3230"],["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3380","displayCode":"IDI-3380","name":"Evaluación Del Aprendizaje","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI3350","prereq":{"groups":[["IDI3350"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3390","displayCode":"IDI-3390","name":"Sociolingüística","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI3230","prereq":{"groups":[["IDI3230"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3410","displayCode":"IDI-3410","name":"Shakespeare","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2450 / IDI2410 / IDI2430, IDI3230","prereq":{"groups":[["IDI2450","IDI2410","IDI2430"],["IDI3230"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3460","displayCode":"IDI-3460","name":"Textos Culturales En Inglés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2440","prereq":{"groups":[["IDI2440"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3470","displayCode":"IDI-3470","name":"Liter Del Caribe Angloparlante","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2450","prereq":{"groups":[["IDI2450"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1230","displayCode":"LET-1230","name":"Morfología Y Sintaxis II","ht":2,"hp":2,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1220","prereq":{"groups":[["LET1220"]],"all":false},"equivalents":["LET2220"],"warnings":[]},{"code":"LET1250","displayCode":"LET-1250","name":"Lengua Latina I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1260","displayCode":"LET-1260","name":"Lengua Latina II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1250","prereq":{"groups":[["LET1250"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1270","displayCode":"LET-1270","name":"Raíces Griegas Y Latinas","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1130","prereq":{"groups":[["LET1130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1410","displayCode":"LET-1410","name":"Int A La His Gral Lit I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["LET2400"],"warnings":[]},{"code":"LET1430","displayCode":"LET-1430","name":"Int A La Lit Española I","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1440","displayCode":"LET-1440","name":"Int A La Lit Española II","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"LET1430","prereq":{"groups":[["LET1430"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET2210","displayCode":"LET-2210","name":"Curso Sup De Leng Española I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET0120","prereq":{"groups":[["LET0120"]],"all":false},"equivalents":["LET1220"],"warnings":[]},{"code":"LET2240","displayCode":"LET-2240","name":"Redacción Y Estilo","ht":2,"hp":2,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1230","prereq":{"groups":[["LET1230"]],"all":false},"equivalents":["LET2270"],"warnings":[]},{"code":"LET2480","displayCode":"LET-2480","name":"Literatura Dominicana II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET2470","prereq":{"groups":[["LET2470"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PED1220","displayCode":"PED-1220","name":"Didáctica General","ht":4,"hp":2,"credits":5,"semester":8,"kind":"elective","prereqRaw":"PED1110 / PED2120 / PED1130 / TEG1110 / TEG2120 / TEG1130","prereq":{"groups":[["PED1110","PED2120","PED1130","TEG1110","TEG2120","TEG1130"]],"all":false},"equivalents":["FIB0210","FIB1220","PED0210"],"warnings":[]},{"code":"POL3210","displayCode":"POL-3210","name":"His De Las Ideas Políticas I","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["POL3240","POL3280"],"warnings":[]},{"code":"POL3220","displayCode":"POL-3220","name":"His De Las Ideas Políticas II","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"POL3210","prereq":{"groups":[["POL3210"]],"all":false},"equivalents":["POL3290"],"warnings":[]},{"code":"PSI2350","displayCode":"PSI-2350","name":"Psicología Social I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"PSI1050, ICS0110 / SOC0100 / bpLEMI-12, PSI1050, SOC0100","prereq":{"groups":[["PSI1050"],["ICS0110","SOC0100"],["SOC0100"]],"all":false},"equivalents":[],"warnings":["Ignored prerequisite token \"bpLEMI-12\""]}]},{"id":"P-PSIC","number":"31002","university":"UASD","name":"Licenciatura en Psicología Mención Psicología Clínica","school":"Escuela de Psicología","plan":"000012","sourceUrl":"https://app.uasd.edu.do/PensumGrado/?periodoV=999999&programa=P-PSIC&plan=000012&nivel=GR","extractedAt":"2026-12-03","courses":[{"code":"BIO0140","displayCode":"BIO-0140","name":"Biología Básica","ht":2,"hp":2,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["BIO0110","BIO0130","BIO2100"],"warnings":[]},{"code":"DOP1000","displayCode":"DOP-1000","name":"Orientación Institucional","ht":1,"hp":0,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["DOP0100","OSI0310","OSI1000","PED3110","TEG3110"],"warnings":[]},{"code":"FIL0110","displayCode":"FIL-0110","name":"Int a la Filosofía","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0110","displayCode":"LET-0110","name":"Lengua Española Básica I","ht":3,"hp":1,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["LET0130","LET0150"],"warnings":[]},{"code":"MAT0140","displayCode":"MAT-0140","name":"Matemática Básica","ht":4,"hp":0,"credits":4,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["MAT0120","MAT0130","MAT0840"],"warnings":[]},{"code":"PSI1000","displayCode":"PSI-1000","name":"Psicología General","ht":4,"hp":2,"credits":5,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PSI1020"],"warnings":[]},{"code":"QUI0140","displayCode":"QUI-0140","name":"Química Básica","ht":2,"hp":3,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["QUI0110","QUI0120","QUI1020"],"warnings":[]},{"code":"BIO1300","displayCode":"BIO-1300","name":"Bases Neurobio De La Conducta","ht":4,"hp":0,"credits":4,"semester":2,"kind":"required","prereqRaw":"BIO0140 / BIO0110 / BIO0170, BIO0180, QUI0140 / QUI0110 / QUI1020","prereq":{"groups":[["BIO0140","BIO0110","BIO0170"],["BIO0180"],["QUI0140","QUI0110","QUI1020"]],"all":false},"equivalents":["CFI1140"],"warnings":[]},{"code":"EFS0110","displayCode":"EFS-0110","name":"Educación Física","ht":0,"hp":3,"credits":1,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART0410","ART0420","ART0510","EFI0120","EFI1700","EFS0120","EXT0110","PED1700"],"warnings":[]},{"code":"EST2250","displayCode":"EST-2250","name":"Estadística Descrip Para Psi","ht":2,"hp":2,"credits":3,"semester":2,"kind":"required","prereqRaw":"MAT0140 / MAT0120 / MAT0110","prereq":{"groups":[["MAT0140","MAT0120","MAT0110"]],"all":false},"equivalents":["EST1100","EST1210","EST2110","EST2200","EST2210"],"warnings":[]},{"code":"FIS0140","displayCode":"FIS-0140","name":"Física Básica","ht":3,"hp":3,"credits":4,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["FIS0120","FIS0130","FIS0180","FIS0310","FIS0510","FIS1510","FIS1520"],"warnings":[]},{"code":"LET0120","displayCode":"LET-0120","name":"Lengua Española Básica II","ht":3,"hp":1,"credits":3,"semester":2,"kind":"required","prereqRaw":"LET0110 / LET0130 / LET0150","prereq":{"groups":[["LET0110","LET0130","LET0150"]],"all":false},"equivalents":["LET0130","LET0160"],"warnings":[]},{"code":"PSI1030","displayCode":"PSI-1030","name":"Historia De La Psicología","ht":3,"hp":0,"credits":3,"semester":2,"kind":"required","prereqRaw":"FIL0110","prereq":{"groups":[["FIL0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI1130","displayCode":"PSI-1130","name":"Conducta Animal","ht":2,"hp":2,"credits":3,"semester":2,"kind":"required","prereqRaw":"BIO0110 / BIO0140 / BIO0170, BIO0180","prereq":{"groups":[["BIO0110","BIO0140","BIO0170"],["BIO0180"]],"all":false},"equivalents":[],"warnings":[]},{"code":"SOC0110","displayCode":"SOC-0110","name":"Int A Las Ciencias Sociales","ht":2,"hp":0,"credits":2,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ICS0110","SOC0100","SOC0120"],"warnings":[]},{"code":"CFI1190","displayCode":"CFI-1190","name":"Psicofisiología","ht":4,"hp":0,"credits":4,"semester":3,"kind":"required","prereqRaw":"BIO1300","prereq":{"groups":[["BIO1300"]],"all":false},"equivalents":["CFI1150"],"warnings":[]},{"code":"EST2280","displayCode":"EST-2280","name":"Estadist Inferencial Para Psi","ht":2,"hp":2,"credits":3,"semester":3,"kind":"required","prereqRaw":"EST2250 / EST2110","prereq":{"groups":[["EST2250","EST2110"]],"all":false},"equivalents":["EST2220","EST2260","EST3410"],"warnings":[]},{"code":"HIS0110","displayCode":"HIS-0110","name":"Fund de Hist Social Dominicana","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["HIS1100"],"warnings":[]},{"code":"HIS1510","displayCode":"HIS-1510","name":"Int A La Antropología","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED3400"],"warnings":[]},{"code":"PSI1040","displayCode":"PSI-1040","name":"Psicología Contemporánea","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"PSI1030","prereq":{"groups":[["PSI1030"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI1160","displayCode":"PSI-1160","name":"Análisis De La Conducta","ht":4,"hp":2,"credits":5,"semester":3,"kind":"required","prereqRaw":"BIO1300","prereq":{"groups":[["BIO1300"]],"all":false},"equivalents":["PSI1110","PSI1120"],"warnings":[]},{"code":"PSI2020","displayCode":"PSI-2020","name":"Percepción Humana","ht":2,"hp":0,"credits":2,"semester":3,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":["PSI1020"],"warnings":[]},{"code":"FIL1240","displayCode":"FIL-1240","name":"Metodología De La Inv Cientif","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"FIL0110","prereq":{"groups":[["FIL0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2030","displayCode":"PSI-2030","name":"Motivación Y Emoción","ht":2,"hp":0,"credits":2,"semester":4,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":["PSI1020"],"warnings":[]},{"code":"PSI2040","displayCode":"PSI-2040","name":"Psicología Del Aprendizaje","ht":4,"hp":0,"credits":4,"semester":4,"kind":"required","prereqRaw":"PSI1000, PSI1160","prereq":{"groups":[["PSI1000"],["PSI1160"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2110","displayCode":"PSI-2110","name":"Teoría De Los Test","ht":2,"hp":2,"credits":3,"semester":4,"kind":"required","prereqRaw":"EST2280 / EST3410","prereq":{"groups":[["EST2280","EST3410"]],"all":false},"equivalents":["PSI2150"],"warnings":[]},{"code":"PSI2350","displayCode":"PSI-2350","name":"Psicología Social I","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"ICS0110 / SOC0100 / SOC0120, PSI1000","prereq":{"groups":[["ICS0110","SOC0100","SOC0120"],["PSI1000"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2470","displayCode":"PSI-2470","name":"Psicopatología I","ht":2,"hp":2,"credits":3,"semester":4,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":["PSI2410"],"warnings":[]},{"code":"SOC2180","displayCode":"SOC-2180","name":"Realidad Social Dominicana","ht":2,"hp":0,"credits":2,"semester":4,"kind":"required","prereqRaw":"ICS0110 / SOC0100 / SOC0120","prereq":{"groups":[["ICS0110","SOC0100","SOC0120"]],"all":false},"equivalents":["SOC1370"],"warnings":[]},{"code":"PSI2050","displayCode":"PSI-2050","name":"Procesos Cognoscitivos","ht":4,"hp":0,"credits":4,"semester":5,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2130","displayCode":"PSI-2130","name":"Metodología De La Inv Psi I","ht":2,"hp":2,"credits":3,"semester":5,"kind":"required","prereqRaw":"EST2280 / EST2220 / EST2260 / EST3410, FIL1240","prereq":{"groups":[["EST2280","EST2220","EST2260","EST3410"],["FIL1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2260","displayCode":"PSI-2260","name":"Desarrollo Psicológico","ht":4,"hp":2,"credits":5,"semester":5,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":["PSI2240"],"warnings":[]},{"code":"PSI2390","displayCode":"PSI-2390","name":"Psicología De Los Grupos","ht":2,"hp":0,"credits":2,"semester":5,"kind":"required","prereqRaw":"PSI2350","prereq":{"groups":[["PSI2350"]],"all":false},"equivalents":["PSI2360"],"warnings":[]},{"code":"PSI2480","displayCode":"PSI-2480","name":"Psicopatología II","ht":2,"hp":2,"credits":3,"semester":5,"kind":"required","prereqRaw":"PSI2470","prereq":{"groups":[["PSI2470"]],"all":false},"equivalents":["PSI2420"],"warnings":[]},{"code":"PSI3110","displayCode":"PSI-3110","name":"Test De Aptitudes","ht":2,"hp":2,"credits":3,"semester":5,"kind":"required","prereqRaw":"PSI2110","prereq":{"groups":[["PSI2110"]],"all":false},"equivalents":["PSI2160"],"warnings":[]},{"code":"PSI2060","displayCode":"PSI-2060","name":"Psicología De La Personalidad","ht":4,"hp":0,"credits":4,"semester":6,"kind":"required","prereqRaw":"PSI1000, PSI2470","prereq":{"groups":[["PSI1000"],["PSI2470"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2140","displayCode":"PSI-2140","name":"Metodología De La Inv Psi II","ht":2,"hp":2,"credits":3,"semester":6,"kind":"required","prereqRaw":"PSI2130","prereq":{"groups":[["PSI2130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3010","displayCode":"PSI-3010","name":"Psicología Escolar","ht":2,"hp":0,"credits":2,"semester":6,"kind":"required","prereqRaw":"PSI2040","prereq":{"groups":[["PSI2040"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3120","displayCode":"PSI-3120","name":"Test De La Personalidad","ht":2,"hp":2,"credits":3,"semester":6,"kind":"required","prereqRaw":"PSI2110","prereq":{"groups":[["PSI2110"]],"all":false},"equivalents":["PSI2170"],"warnings":[]},{"code":"PSI3300","displayCode":"PSI-3300","name":"Psicología Industrial Y Org","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"PSI1000, PSI2390","prereq":{"groups":[["PSI1000"],["PSI2390"]],"all":false},"equivalents":["PSI2370"],"warnings":[]},{"code":"PSI3330","displayCode":"PSI-3330","name":"Problemas Psicosociales Dom","ht":2,"hp":0,"credits":2,"semester":6,"kind":"required","prereqRaw":"PSI2350, SOC2180","prereq":{"groups":[["PSI2350"],["SOC2180"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3410","displayCode":"PSI-3410","name":"Psicología Clínica","ht":2,"hp":0,"credits":2,"semester":6,"kind":"required","prereqRaw":"PSI2480","prereq":{"groups":[["PSI2480"]],"all":false},"equivalents":["PSI3470"],"warnings":[]},{"code":"PSI3130","displayCode":"PSI-3130","name":"Modelos De Entrevista Psi","ht":2,"hp":2,"credits":3,"semester":7,"kind":"required","prereqRaw":"PSI3300, PSI3410","prereq":{"groups":[["PSI3300"],["PSI3410"]],"all":false},"equivalents":["PSI2430"],"warnings":[]},{"code":"PSI3250","displayCode":"PSI-3250","name":"Psicología Diferencial","ht":2,"hp":2,"credits":3,"semester":7,"kind":"required","prereqRaw":"PSI2260","prereq":{"groups":[["PSI2260"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3420","displayCode":"PSI-3420","name":"Psicoterapia Cognoscitiva","ht":2,"hp":2,"credits":3,"semester":7,"kind":"required","prereqRaw":"PSI2050, PSI2060, PSI3410","prereq":{"groups":[["PSI2050"],["PSI2060"],["PSI3410"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3430","displayCode":"PSI-3430","name":"Psicodiagnóstico Estructurado","ht":3,"hp":2,"credits":4,"semester":7,"kind":"required","prereqRaw":"PSI3120, PSI3410","prereq":{"groups":[["PSI3120"],["PSI3410"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3440","displayCode":"PSI-3440","name":"Terapia Conductual","ht":2,"hp":2,"credits":3,"semester":7,"kind":"required","prereqRaw":"PSI1160, PSI3410","prereq":{"groups":[["PSI1160"],["PSI3410"]],"all":false},"equivalents":["PSI3450","PSI3460"],"warnings":[]},{"code":"CFI1480","displayCode":"CFI-1480","name":"Psicofarmacología","ht":2,"hp":2,"credits":3,"semester":8,"kind":"required","prereqRaw":"CFI1190, PSI2480","prereq":{"groups":[["CFI1190"],["PSI2480"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI4170","displayCode":"PSI-4170","name":"Seminario De Tesis En Psi","ht":2,"hp":0,"credits":2,"semester":8,"kind":"required","prereqRaw":"PSI2140","prereq":{"groups":[["PSI2140"]],"all":false},"equivalents":["PSI3140"],"warnings":[]},{"code":"PSI4410","displayCode":"PSI-4410","name":"Psicodiagnóstico Proyectivo","ht":2,"hp":2,"credits":3,"semester":8,"kind":"required","prereqRaw":"PSI2060, PSI3120 / PSI2170","prereq":{"groups":[["PSI2060"],["PSI3120","PSI2170"]],"all":false},"equivalents":["PSI2180"],"warnings":[]},{"code":"PSI4420","displayCode":"PSI-4420","name":"Psicoterapia Analítica","ht":3,"hp":2,"credits":4,"semester":8,"kind":"required","prereqRaw":"PSI2060, PSI3410","prereq":{"groups":[["PSI2060"],["PSI3410"]],"all":false},"equivalents":["PSI3480"],"warnings":[]},{"code":"PSI4440","displayCode":"PSI-4440","name":"Psicología Clínica Comunitaria","ht":1,"hp":2,"credits":2,"semester":8,"kind":"required","prereqRaw":"PSI3330, PSI2480","prereq":{"groups":[["PSI3330"],["PSI2480"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI5400","displayCode":"PSI-5400","name":"Prácticas Supervisadas","ht":0,"hp":18,"credits":6,"semester":9,"kind":"required","prereqRaw":"BIO0140 / BIO0170, BIO0180, DOP1000 / OSI1000, FIL0110, LET0110 / LET0130 / LET0150, MAT0140, PSI1000, QUI0140, BIO1300, EFS0110 / EFS0120 / EFI0120, EST2250, FIS0140 / FIS0180, FIS0200, LET0120, PSI1030, PSI1130, SOC0100 / ICS0110, CFI1190, EST2280, HIS0110, HIS1510, PSI1040, PSI1160, PSI2020, FIL1240, PSI2030, PSI2040, PSI2110, PSI2350, PSI2470, SOC2180, PSI2050, PSI2130, PSI2260, PSI2390, PSI2480, PSI3110, PSI2060, PSI2140, PSI3010, PSI3120, PSI3300, PSI3330, PSI3410, PSI3130, PSI3250, PSI3420, PSI3430, PSI3440, CFI1480, PSI4170, PSI4410, PSI4420, PSI4440","prereq":{"groups":[["BIO0140","BIO0170"],["BIO0180"],["DOP1000","OSI1000"],["FIL0110"],["LET0110","LET0130","LET0150"],["MAT0140"],["PSI1000"],["QUI0140"],["BIO1300"],["EFS0110","EFS0120","EFI0120"],["EST2250"],["FIS0140","FIS0180"],["FIS0200"],["LET0120"],["PSI1030"],["PSI1130"],["SOC0100","ICS0110"],["CFI1190"],["EST2280"],["HIS0110"],["HIS1510"],["PSI1040"],["PSI1160"],["PSI2020"],["FIL1240"],["PSI2030"],["PSI2040"],["PSI2110"],["PSI2350"],["PSI2470"],["SOC2180"],["PSI2050"],["PSI2130"],["PSI2260"],["PSI2390"],["PSI2480"],["PSI3110"],["PSI2060"],["PSI2140"],["PSI3010"],["PSI3120"],["PSI3300"],["PSI3330"],["PSI3410"],["PSI3130"],["PSI3250"],["PSI3420"],["PSI3430"],["PSI3440"],["CFI1480"],["PSI4170"],["PSI4410"],["PSI4420"],["PSI4440"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI7020","displayCode":"PSI-7020","name":"Tesis de Grado o Curso Equival","ht":0,"hp":0,"credits":8,"semester":"thesis","kind":"thesis","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]}]}];
+window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2","university":"UASD","programIds":["P-LEMI","P-LEMF"],"name":"English levels 1-2 placement exam (Lenguas Modernas)","grants":[{"code":"IDI0230"},{"code":"IDI0240"}],"minScore":85,"eligibility":{"notes":["Ser estudiante de las carreras de Lenguas Modernas.","No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar."],"blockedIfEnrolledIn":["IDI0230","IDI0240","IDI1250","IDI1260","IDI2230","IDI2240"]},"sessions":[{"date":"2026-10-06","time":"10:00","place":"Facultad de Humanidades"}],"fee":{"amount":200,"currency":"DOP","per":"exam"},"deadlines":[{"kind":"payment-authorization","date":"2026-10-02","note":"La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."}],"contact":{"email":"escidiomas@uasd.edu.do","note":"Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."},"mappingConfidence":"inferred","mappingNote":"Inferred: level N = Nth course of the English sequence in the pensum (Inglés Elemental I, Inglés Elemental II). Confirm with Escuela de Idiomas.","requirements":"Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.","source":{"kind":"official","note":"Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026","file":"data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png","verifiedAt":"2026-12-03"}},{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-3-4","university":"UASD","programIds":["P-LEMI","P-LEMF"],"name":"English levels 3-4 placement exam (Lenguas Modernas)","grants":[{"code":"IDI1250"},{"code":"IDI1260"}],"minScore":85,"requiresExams":["uasd-lm-en-1-2"],"eligibility":{"notes":["Ser estudiante de las carreras de Lenguas Modernas.","No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar.","Para tomar el nivel siguiente debe haber aprobado el anterior."],"blockedIfEnrolledIn":["IDI0230","IDI0240","IDI1250","IDI1260","IDI2230","IDI2240"]},"sessions":[{"date":"2026-10-07","time":"10:00","place":"Facultad de Humanidades"}],"fee":{"amount":200,"currency":"DOP","per":"exam"},"deadlines":[{"kind":"payment-authorization","date":"2026-10-02","note":"La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."}],"contact":{"email":"escidiomas@uasd.edu.do","note":"Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."},"mappingConfidence":"inferred","mappingNote":"Inferred: level N = Nth course of the English sequence in the pensum (Inglés Intermedio I, Inglés Intermedio II). Confirm with Escuela de Idiomas.","requirements":"Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.","source":{"kind":"official","note":"Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026","file":"data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png","verifiedAt":"2026-12-03"}},{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-5-6","university":"UASD","programIds":["P-LEMI","P-LEMF"],"name":"English levels 5-6 placement exam (Lenguas Modernas)","grants":[{"code":"IDI2230"},{"code":"IDI2240"}],"minScore":85,"requiresExams":["uasd-lm-en-3-4"],"eligibility":{"notes":["Ser estudiante de las carreras de Lenguas Modernas.","No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar.","Para tomar el nivel siguiente debe haber aprobado el anterior."],"blockedIfEnrolledIn":["IDI0230","IDI0240","IDI1250","IDI1260","IDI2230","IDI2240"]},"sessions":[{"date":"2026-10-08","time":"10:00","place":"Facultad de Humanidades"}],"fee":{"amount":200,"currency":"DOP","per":"exam"},"deadlines":[{"kind":"payment-authorization","date":"2026-10-02","note":"La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."}],"contact":{"email":"escidiomas@uasd.edu.do","note":"Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."},"mappingConfidence":"inferred","mappingNote":"Inferred: level N = Nth course of the English sequence in the pensum (Inglés Intermedio III, Inglés Avanzado I). Confirm with Escuela de Idiomas.","requirements":"Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.","source":{"kind":"official","note":"Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026","file":"data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png","verifiedAt":"2026-12-03"}},{"schema":"pensum-comparator/exam@2","id":"uasd-lm-fr-1-2","university":"UASD","programIds":["P-LEMI","P-LEMF"],"name":"French levels 1-2 placement exam (Lenguas Modernas)","grants":[{"code":"IDI0510"},{"code":"IDI0520"}],"minScore":85,"eligibility":{"notes":["Ser estudiante de las carreras de Lenguas Modernas.","No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar."],"blockedIfEnrolledIn":["IDI0510","IDI0520","IDI1510","IDI1520","IDI2510","IDI2520"]},"sessions":[{"date":"2026-10-13","time":"10:00","place":"Facultad de Humanidades"}],"fee":{"amount":200,"currency":"DOP","per":"exam"},"deadlines":[{"kind":"payment-authorization","date":"2026-10-02","note":"La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."}],"contact":{"email":"escidiomas@uasd.edu.do","note":"Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."},"mappingConfidence":"inferred","mappingNote":"Inferred: level N = Nth course of the French sequence in the pensum (Francés Elemental I, Francés Elemental II). Confirm with Escuela de Idiomas.","requirements":"Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.","source":{"kind":"official","note":"Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026","file":"data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png","verifiedAt":"2026-12-03"}},{"schema":"pensum-comparator/exam@2","id":"uasd-lm-fr-3-4","university":"UASD","programIds":["P-LEMI","P-LEMF"],"name":"French levels 3-4 placement exam (Lenguas Modernas)","grants":[{"code":"IDI1510"},{"code":"IDI1520"}],"minScore":85,"requiresExams":["uasd-lm-fr-1-2"],"eligibility":{"notes":["Ser estudiante de las carreras de Lenguas Modernas.","No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar.","Para tomar el nivel siguiente debe haber aprobado el anterior."],"blockedIfEnrolledIn":["IDI0510","IDI0520","IDI1510","IDI1520","IDI2510","IDI2520"]},"sessions":[{"date":"2026-10-14","time":"10:00","place":"Facultad de Humanidades"}],"fee":{"amount":200,"currency":"DOP","per":"exam"},"deadlines":[{"kind":"payment-authorization","date":"2026-10-02","note":"La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."}],"contact":{"email":"escidiomas@uasd.edu.do","note":"Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."},"mappingConfidence":"inferred","mappingNote":"Inferred: level N = Nth course of the French sequence in the pensum (Francés Intermedio I, Francés Intermedio II). Confirm with Escuela de Idiomas.","requirements":"Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.","source":{"kind":"official","note":"Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026","file":"data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png","verifiedAt":"2026-12-03"}},{"schema":"pensum-comparator/exam@2","id":"uasd-lm-fr-5-6","university":"UASD","programIds":["P-LEMI","P-LEMF"],"name":"French levels 5-6 placement exam (Lenguas Modernas)","grants":[{"code":"IDI2510"},{"code":"IDI2520"}],"minScore":85,"requiresExams":["uasd-lm-fr-3-4"],"eligibility":{"notes":["Ser estudiante de las carreras de Lenguas Modernas.","No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar.","Para tomar el nivel siguiente debe haber aprobado el anterior."],"blockedIfEnrolledIn":["IDI0510","IDI0520","IDI1510","IDI1520","IDI2510","IDI2520"]},"sessions":[{"date":"2026-10-15","time":"10:00","place":"Facultad de Humanidades"}],"fee":{"amount":200,"currency":"DOP","per":"exam"},"deadlines":[{"kind":"payment-authorization","date":"2026-10-02","note":"La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."}],"contact":{"email":"escidiomas@uasd.edu.do","note":"Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."},"mappingConfidence":"inferred","mappingNote":"Inferred: level N = Nth course of the French sequence in the pensum (Francés Avanzado I, Francés Avanzado II). Confirm with Escuela de Idiomas.","requirements":"Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.","source":{"kind":"official","note":"Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026","file":"data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png","verifiedAt":"2026-12-03"}}];
 </script>
 <script>
 /*
@@ -3201,13 +3373,19 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
  * Pensum Comparator UI / exams: the "Exams" view (order 45) plus the Data actions
  * "Import exam definitions" / "Export exam definitions". Owner: T9u.
  *
- * Exam definitions are USER-DEFINED data kept in localStorage under 'pc/v2/exams'
- * ({ schema: 'pensum-comparator/exams@1', exams: [...] }). The built-in list is empty: no official
- * UASD source exists for the supported programs (see src/core/exams.js and docs/exams.md).
- * Passed exams are stored in the progress doc (doc.exams) through ctx.update.
+ * Two sources of definitions, merged by id (mirrors the programs module):
+ *  - built-in OFFICIAL ones: window.PENSUM_EXAMS, inlined by the build from data/<university>/exams.json.
+ *    Read-only: they cannot be deleted, only hidden per program (localStorage 'pc/v2/exams.hidden',
+ *    { [programId]: [examId] }) or overridden by a user definition with the same id ("Restore official"
+ *    removes the override).
+ *  - USER-DEFINED ones in localStorage under 'pc/v2/exams' ({ schema: 'pensum-comparator/exams@1', exams }).
+ * Passed exams are stored in the progress doc (doc.exams) through ctx.update. Hidden exams stay in
+ * the registry, so a record that references one keeps granting its courses.
  *
- * PensumUI.exams = { KEY, load(), save(list), list(), set(list) }
- * Loading registers the definitions with PensumCore.setExamDefs so core helpers see them.
+ * PensumUI.exams = { KEY, HIDDEN_KEY, load(), save(userList), list() (user definitions), set(userList),
+ *   all() (merged), builtins(), isBuiltinId(id), configure({builtins}), hidden(programId),
+ *   setHidden(programId, examId, hide) -> boolean, restore(examId) -> boolean }
+ * Loading registers the merged definitions with PensumCore.setExamDefs so core helpers see them.
  */
 (function (root) {
   'use strict';
@@ -3215,9 +3393,38 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
   const C = root.PensumCore;
   const { h, msgBox, download, readFile } = UI;
   const KEY = 'pc/v2/exams';
+  const HIDDEN_KEY = 'pc/v2/exams.hidden';
 
   let cache = null;
   let problems = [];
+  let builtinList = null;
+  function loadBuiltins(raw) {
+    const src = raw !== undefined ? raw : root.PENSUM_EXAMS;
+    builtinList = C.validateExams(Array.isArray(src) ? src : []).exams;
+  }
+  const builtins = () => { if (!builtinList) loadBuiltins(); return builtinList; };
+  const isBuiltinId = (id) => builtins().some((e) => e.id === id);
+  /** Built-ins with user definitions overriding by id, then the user-only ones. */
+  function merged(user) {
+    const byId = new Map((user || []).map((e) => [e.id, e]));
+    return [...builtins().map((e) => byId.get(e.id) || e), ...(user || []).filter((e) => !isBuiltinId(e.id))];
+  }
+  function readHidden() {
+    try {
+      const o = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '{}');
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch (_) { return {}; }
+  }
+  const hidden = (programId) => (Array.isArray(readHidden()[programId]) ? readHidden()[programId] : []).filter(isBuiltinId);
+  /** Only built-in exams can be hidden (user-defined ones are deleted instead). False when storage refused. */
+  function setHidden(programId, examId, hide) {
+    if (!isBuiltinId(examId)) return false;
+    const all = readHidden();
+    const ids = new Set(hidden(programId));
+    if (hide) ids.add(examId); else ids.delete(examId);
+    if (ids.size) all[programId] = [...ids]; else delete all[programId];
+    try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(all)); return true; } catch (_) { return false; }
+  }
   const FAIL_BANNER = { id: 'exams-save', kind: 'bad', text: 'Could not save exam definitions to browser storage (full or disabled). They are kept for this session only: export them (Data > Export exam definitions) to keep them.' };
   /**
    * Reads the stored definitions. Anything that is dropped (bad JSON, invalid definitions) is reported in
@@ -3239,16 +3446,22 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       } else if (parsed !== null) problems.push('Saved exam definitions were unreadable and ignored.');
       if (problems.length) { try { localStorage.setItem(KEY + '.invalid-' + Date.now(), text); } catch (_) { /* best effort */ } }
     }
-    cache = list; C.setExamDefs(list);
+    cache = list; C.setExamDefs(merged(list));
     return list;
   }
   /** Returns false when storage refused the write (the definitions stay active in memory). */
   function save(list) {
-    cache = C.validateExams(list).exams; C.setExamDefs(cache);
+    cache = C.validateExams(list).exams; C.setExamDefs(merged(cache));
     try { localStorage.setItem(KEY, JSON.stringify(C.serializeExams(cache))); return true; } catch (_) { return false; }
   }
   const list = () => (cache || load());
-  UI.exams = { KEY, load, save, list, set: save, get problems() { return problems; }, FAIL_BANNER };
+  /** Drops a user override so the official definition shows again. */
+  const restore = (examId) => isBuiltinId(examId) && save(list().filter((e) => e.id !== examId));
+  const all = () => merged(list());
+  function configure(opts) {
+    if (opts && 'builtins' in opts) { loadBuiltins(opts.builtins); C.setExamDefs(merged(list())); }
+  }
+  UI.exams = { KEY, HIDDEN_KEY, load, save, list, set: save, all, builtins, isBuiltinId, configure, hidden, setHidden, restore, get problems() { return problems; }, FAIL_BANNER };
 
   const SOURCE_LABEL = { official: 'Official', 'student-reported': 'Student-reported', user: 'Mine' };
   const SOURCE_CLASS = { official: 'ok', 'student-reported': 'high', user: 'medium' };
@@ -3258,13 +3471,20 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     const ctx = ui.core;
     const program = ui.program();
     const doc = ui.doc();
-    const defs = list();
+    const userDefs = list();
+    const defs = all();
     const st = ui.viewState('exams', { editing: null, draft: null, msg: null });
     const refresh = () => ui.update(() => {}, { persist: false });
     // save + tell the user when storage refused (otherwise the definition silently vanishes on reload)
     const persist = (next) => { const ok = save(next); if (ok) ui.removeBanner('exams-save'); else ui.addBanner(FAIL_BANNER); return ok; };
-    const applicable = defs.filter((e) => C.examAppliesTo(e, program.id));
+    const hiddenIds = new Set(hidden(program.id));
+    const applicable = defs.filter((e) => C.examAppliesTo(e, program.id) && !hiddenIds.has(e.id));
+    const hiddenApplicable = defs.filter((e) => C.examAppliesTo(e, program.id) && hiddenIds.has(e.id));
     const others = defs.filter((e) => !C.examAppliesTo(e, program.id));
+    const states = C.examStates(doc, defs);
+    const byId = new Map(defs.map((e) => [e.id, e]));
+    const examName = (id) => (byId.get(id) || {}).name || id;
+    const isOverride = (e) => isBuiltinId(e.id) && userDefs.some((u) => u.id === e.id);
     const passedRec = (id) => (doc.exams || []).find((r) => r.examId === id);
     const courseLabel = (code) => {
       const c = ctx.courseInfo(code);
@@ -3279,6 +3499,8 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     function sourceBadge(e) {
       return h('span', { class: 'badge ' + SOURCE_CLASS[e.source.kind], title: e.source.note || '' }, SOURCE_LABEL[e.source.kind]);
     }
+    const when = (item, today) => (C.isPast(item, today) ? h('span', { class: 'badge medium' }, 'Past') : h('span', { class: 'badge ok' }, 'Upcoming'));
+    const money = (f) => f.amount + (f.currency ? ' ' + f.currency : '') + (f.per ? ' per ' + f.per : '');
     function grantsText(e) {
       const fixed = e.grants.map((g) => C.displayCode(g.code));
       const bands = e.levelRule ? e.levelRule.bands.map((b) => 'score ' + b.min + (b.max != null ? '-' + b.max : '+') + ': ' + (b.grants.map(C.displayCode).join(', ') || 'nothing')) : [];
@@ -3286,22 +3508,37 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     }
     function passForm(e, rec) {
       const date = h('input', { type: 'date', value: (rec && rec.passedAt) || '', 'aria-label': 'Date passed' });
-      const score = h('input', { type: 'number', class: 'grade', min: 0, step: 'any', value: rec && rec.score != null ? rec.score : '', placeholder: 'score', 'aria-label': 'Score' });
-      const save = () => ui.update(() => { C.setExamPassed(ui.doc(), e.id, { passedAt: date.value, score: score.value }); });
+      const score = h('input', { type: 'number', class: 'grade', min: 0, max: e.minScore != null ? 100 : undefined, step: 'any', value: rec && rec.score != null ? rec.score : '', placeholder: e.minScore != null ? 'score (min ' + e.minScore + ')' : 'score', 'aria-label': 'Score' });
+      const need = (e.requiresExams || []).filter((id) => (states.get(id) || {}).state !== 'passed');
+      const locked = need.length > 0;
+      const save = () => {
+        const raw = score.value.trim();
+        const n = Number(raw);
+        if (e.minScore != null && raw !== '' && !(Number.isFinite(n) && n >= 0 && n <= 100)) { st.msg = { kind: 'bad', text: 'Enter the score as a number from 0 to 100.' }; return ui.render(); }
+        if (e.minScore != null && raw !== '' && n < e.minScore) st.msg = { kind: '', text: 'Recorded as attempted: ' + n + ' is below the minimum ' + e.minScore + ', so "' + e.name + '" grants nothing and does not unlock the next exam.' };
+        else if (e.minScore != null && raw === '') st.msg = { kind: '', text: 'Marked as passed without a score (score not recorded). Enter the score to confirm it reaches ' + e.minScore + '.' };
+        else st.msg = null;
+        ui.update(() => { C.setExamPassed(ui.doc(), e.id, { passedAt: date.value, score: raw }); });
+      };
       return h('div', { class: 'row', style: 'margin-top:.5rem' },
         h('label', {}, 'Date ', date), h('label', {}, 'Score ', score),
-        h('button', { class: 'btn primary', onclick: save }, rec ? 'Update' : 'Mark as passed'),
+        h('button', { class: 'btn primary', disabled: locked, title: locked ? 'Pass ' + need.map(examName).join(', ') + ' first.' : '', onclick: save }, rec ? 'Update' : 'Mark as passed'),
         rec ? h('button', { class: 'btn', onclick: () => ui.update(() => { C.clearExamPassed(ui.doc(), e.id); }) }, 'Unmark') : null);
     }
     function outcome(e, rec) {
       const mine = sim.entries.filter((x) => x.examId === e.id);
+      const stt = states.get(e.id);
+      if (rec && stt.state === 'attempted') return h('p', {}, h('b', {}, 'Attempted, not passed: '), 'score ' + stt.score + ' is below the minimum ' + stt.minScore + '. Nothing is granted.');
+      if (rec && stt.state === 'locked') return h('p', {}, h('b', {}, 'Not granted: '), 'requires ' + stt.missing.map(examName).join(', ') + ' first.');
       if (rec) {
         const all = C.grantedCodes(e, rec).map((g) => g.code);
         const skipped = all.filter((c) => !mine.some((m) => ctx.equivalent(m.code, c)));
         return h('div', {},
-          h('p', {}, h('b', {}, 'Granted: '), mine.length ? mine.map((m) => courseLabel(m.code)).join('; ') : 'nothing new'),
+          h('p', {}, h('b', {}, 'Granted: '), mine.length ? mine.map((m) => courseLabel(m.code)).join('; ') : 'nothing new', stt.scoreMissing ? ' (score not recorded)' : ''),
           skipped.length ? h('p', { class: 'muted' }, 'Not applied (already passed, outside this program or granted by another exam): ' + skipped.map(C.displayCode).join(', ')) : null);
       }
+      const lockedBy = (e.requiresExams || []).filter((id) => (states.get(id) || {}).state !== 'passed');
+      if (lockedBy.length) return h('p', { class: 'muted' }, 'Locked until you pass ' + lockedBy.map(examName).join(', ') + '.');
       if (e.levelRule && !e.grants.length) return h('p', { class: 'muted' }, 'Courses depend on your score; mark the exam as passed with a score to see them.');
       const probe = JSON.parse(JSON.stringify(doc));
       C.setExamPassed(probe, e.id, {});
@@ -3310,23 +3547,94 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       const unlock = r.status.available.filter((x) => !had.has(x.code));
       return h('p', { class: 'muted' }, 'If passed: ' + (unlock.length ? 'makes available ' + unlock.map((x) => x.code).join(', ') : 'no new course becomes available') + '.');
     }
+    function stateBadge(e, rec) {
+      const stt = states.get(e.id);
+      if (!rec) return (e.requiresExams || []).some((id) => (states.get(id) || {}).state !== 'passed') ? h('span', { class: 'badge medium' }, 'Locked') : null;
+      const tail = (rec.passedAt ? ' ' + rec.passedAt : '') + (rec.score != null ? ' (score ' + rec.score + ')' : '');
+      if (stt.state === 'attempted') return h('span', { class: 'badge bad' }, 'Attempted' + tail);
+      if (stt.state === 'locked') return h('span', { class: 'badge bad' }, 'Not granted' + tail);
+      return h('span', { class: 'badge ok' }, 'Passed' + tail);
+    }
+    /** Official-notice details: requirements block, fee, deadlines, sessions, contact, source. */
+    function official(e) {
+      const conflicts = C.enrollmentConflicts(e, doc);
+      const elig = (e.eligibility && e.eligibility.notes) || [];
+      const bits = [
+        e.minScore != null ? h('li', {}, 'Minimum score: ' + e.minScore + ' points (below it the exam counts as attempted and grants nothing).') : null,
+        e.fee ? h('li', {}, 'Fee: ' + money(e.fee) + '.') : null,
+        e.contact && e.contact.email ? h('li', {}, 'Contact: ', h('a', { href: 'mailto:' + e.contact.email }, e.contact.email), e.contact.note ? ' (' + e.contact.note + ')' : '') : null,
+        ...(e.deadlines || []).map((d) => h('li', {}, d.kind + ': ' + d.date + ' ', when(d), d.note ? h('div', { class: 'muted' }, d.note) : null)),
+        ...(e.sessions || []).map((x) => h('li', {}, 'Session: ' + x.date + (x.time ? ' ' + x.time : '') + (x.place ? ', ' + x.place : '') + ' ', when(x))),
+      ].filter(Boolean);
+      return h('div', {},
+        e.mappingConfidence === 'inferred' ? h('div', { class: 'msg' }, 'Course mapping is inferred, not official. ' + (e.mappingNote || 'Confirm with the issuing office.')) : null,
+        conflicts.length ? h('div', { class: 'msg' }, 'The notice says you must not be enrolled in a level of that language, but your plan or interest list has ' + conflicts.map(C.displayCode).join(', ') + ' (advisory: the app cannot see your real enrollment).') : null,
+        bits.length ? h('ul', {}, bits) : null,
+        elig.length || e.requirements ? h('details', {}, h('summary', {}, 'Requirements (from the official notice)'),
+          h('blockquote', { lang: 'es', style: 'margin:.4rem 0 .4rem 1rem' },
+            elig.length ? h('ul', {}, elig.map((t) => h('li', {}, t))) : null,
+            e.requirements ? h('p', {}, e.requirements) : null)) : null,
+        e.source.file ? h('p', { class: 'muted' }, 'Source image (not bundled in this page): ', h('a', { href: e.source.file, target: '_blank', rel: 'noopener noreferrer' }, h('code', {}, e.source.file)), e.source.verifiedAt ? ', verified ' + e.source.verifiedAt : '') : null);
+    }
     function card(e) {
       const rec = passedRec(e.id);
+      const builtin = isBuiltinId(e.id);
+      const over = isOverride(e);
+      const sessionsOnly = !e.minScore && !e.fee && !e.contact && !(e.deadlines || []).length && !(e.eligibility && e.eligibility.notes);
       return h('div', { class: 'card' },
-        h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, e.name), sourceBadge(e), rec ? h('span', { class: 'badge ok' }, 'Passed' + (rec.passedAt ? ' ' + rec.passedAt : '') + (rec.score != null ? ' (score ' + rec.score + ')' : '')) : null),
+        h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, e.name), sourceBadge(e), over ? h('span', { class: 'badge medium' }, 'Edited copy') : null, stateBadge(e, rec)),
         h('ul', {}, grantsText(e).map((t) => h('li', {}, t))),
-        e.requirements ? h('p', { class: 'muted' }, 'Requirements: ' + e.requirements) : null,
+        e.requiresExams ? h('p', { class: 'muted' }, 'Requires first: ' + e.requiresExams.map((id) => examName(id) + ((states.get(id) || {}).state === 'passed' ? ' (passed)' : ' (not passed)')).join('; ')) : null,
+        e.source.kind === 'official' || e.minScore != null || e.fee || e.sessions ? official(e) : null,
+        sessionsOnly && e.source.kind !== 'official' && e.requirements ? h('p', { class: 'muted' }, 'Requirements: ' + e.requirements) : null,
         e.maxAttempts ? h('p', { class: 'muted' }, 'Max attempts: ' + e.maxAttempts) : null,
         e.source.kind !== 'official' ? h('p', { class: 'muted' }, 'Not verified against an official source' + (e.source.note ? ': ' + e.source.note : '') + '.') : null,
         e.source.url ? h('p', {}, h('a', { href: e.source.url, target: '_blank', rel: 'noopener noreferrer' }, e.source.url)) : null,
         outcome(e, rec),
         passForm(e, rec),
         h('div', { class: 'row', style: 'margin-top:.5rem' },
-          h('button', { class: 'btn', onclick: () => { st.editing = e.id; st.draft = draftFrom(e); st.msg = null; ui.render(); } }, 'Edit'),
-          h('button', { class: 'btn danger', onclick: () => {
+          h('button', { class: 'btn', onclick: () => { st.editing = e.id; st.draft = draftFrom(e); st.msg = null; ui.render(); } }, builtin && !over ? 'Edit a copy' : 'Edit'),
+          builtin ? h('button', { class: 'btn', onclick: () => { if (!setHidden(program.id, e.id, true)) st.msg = { kind: 'bad', text: 'Could not save the hidden state to browser storage.' }; refresh(); } }, 'Hide for ' + program.id) : null,
+          over ? h('button', { class: 'btn', onclick: () => {
+            if (!confirm('Restore the official definition of "' + e.name + '"? Your edited copy is discarded; passed records are kept.')) return;
+            if (!restore(e.id)) st.msg = { kind: 'bad', text: 'Could not save to browser storage.' }; refresh();
+          } }, 'Restore official') : null,
+          !builtin ? h('button', { class: 'btn danger', onclick: () => {
             if (!confirm('Delete the exam definition "' + e.name + '"? Passed records that reference it stop granting courses.')) return;
-            persist(defs.filter((x) => x.id !== e.id)); refresh();
-          } }, 'Delete')));
+            persist(userDefs.filter((x) => x.id !== e.id)); refresh();
+          } }, 'Delete') : null));
+    }
+    /** Chains (1-2 -> 3-4 -> 5-6) of the applicable exams: roots first, following requiresExams. */
+    function chains() {
+      const ids = new Set(applicable.map((e) => e.id));
+      const next = (e) => applicable.find((x) => (x.requiresExams || []).includes(e.id));
+      const out = [];
+      for (const root of applicable.filter((e) => !(e.requiresExams || []).some((id) => ids.has(id)) && next(e))) {
+        const seq = [root];
+        for (let n = next(root); n && !seq.includes(n); n = next(n)) seq.push(n);
+        out.push(seq);
+      }
+      return out;
+    }
+    function chainCard() {
+      const cs = chains();
+      if (!cs.length) return null;
+      const label = (e) => ({ none: 'not taken', passed: 'passed', attempted: 'attempted', locked: 'not granted' }[states.get(e.id).state]);
+      return h('div', { class: 'card' }, h('h3', {}, 'Exam chains'),
+        h('p', { class: 'muted' }, 'Each exam needs the previous one passed with the minimum score.'),
+        cs.map((seq) => {
+          const sug = seq.find((e) => states.get(e.id).state !== 'passed');
+          return h('p', {}, seq.map((e, i) => [i ? ' \u2192 ' : '', h('span', { class: 'badge ' + (states.get(e.id).state === 'passed' ? 'ok' : states.get(e.id).state === 'none' && sug !== e ? 'medium' : states.get(e.id).state === 'none' ? 'high' : 'bad') }, e.name.replace(/ placement exam.*$/, '') + ': ' + label(e))]),
+            sug ? h('span', { class: 'muted' }, '  Next in this chain: ' + sug.name + '.') : h('span', { class: 'muted' }, '  Chain complete.'));
+        }));
+    }
+    function sessionsCard() {
+      const withSessions = applicable.filter((e) => (e.sessions || []).length);
+      if (!withSessions.length) return null;
+      const up = C.upcomingSessions(withSessions);
+      return h('div', { class: 'card' }, h('h3', {}, 'Exam dates'),
+        up.length ? h('p', {}, 'Upcoming: ' + up.map((u) => u.exam.name.replace(/ placement exam.*$/, '') + ' ' + u.session.date + (u.session.time ? ' ' + u.session.time : '')).join('; ') + '.')
+          : h('p', {}, 'No upcoming session is on file: the listed dates are all past. Watch for the next notice from the Escuela de Idiomas (see each exam for the contact email) and add its sessions to the definition.'));
     }
 
     // ---- form ----
@@ -3336,7 +3644,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
         programs: e ? [...e.programIds] : [program.id],
         codes: e ? e.grants.map((g) => g.code) : [],
         extraCodes: '', bands: e && e.levelRule ? C.formatBandsText(e.levelRule) : '',
-        requirements: e ? e.requirements || '' : '', maxAttempts: e && e.maxAttempts ? e.maxAttempts : '',
+        requirements: e ? e.requirements || '' : '', maxAttempts: e && e.maxAttempts ? e.maxAttempts : '', minScore: e && e.minScore != null ? e.minScore : '',
         kind: e ? e.source.kind : 'user', url: e ? e.source.url || '' : '', note: e ? e.source.note || '' : '',
         credits: e ? Object.fromEntries(e.grants.filter((g) => g.credits != null).map((g) => [g.code, g.credits])) : {},
       };
@@ -3362,17 +3670,21 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
         const bandsParsed = C.parseBandsText(d.bands);
         const name = d.name.trim();
         const id = d.id || uniqueId(slug(name));
+        const base = d.id ? defs.find((x) => x.id === d.id) || {} : {};
         const def = {
-          id, name, university: program.university || 'UASD', programIds: d.programs,
+          ...base, // keep what the form does not edit (sessions, fee, chain, ...)
+          id, name, university: base.university || program.university || 'UASD', programIds: d.programs,
           grants: [...new Set([...d.codes, ...extra])].map((code) => (d.credits[code] != null ? { code, credits: d.credits[code] } : { code })),
           requirements: d.requirements, maxAttempts: d.maxAttempts === '' ? null : d.maxAttempts,
-          source: { kind: d.kind, url: d.url, note: d.note },
+          minScore: d.minScore === '' ? null : d.minScore,
+          // an edited copy of an official definition is no longer the official text
+          source: { ...(base.source || {}), kind: isBuiltinId(id) && d.kind === 'official' ? 'user' : d.kind, url: d.url, note: isBuiltinId(id) && d.kind === 'official' ? 'Edited copy of the official definition. ' + d.note : d.note },
         };
         if (bandsParsed.bands.length) def.levelRule = { type: 'score-bands', bands: bandsParsed.bands };
         const r = C.validateExam(def, ctx);
         const errs = [...bandsParsed.errors, ...r.errors];
         if (errs.length) { st.msg = { kind: 'bad', text: 'Cannot save this exam.', list: errs }; return ui.render(); }
-        const saved = persist(defs.some((x) => x.id === id) ? defs.map((x) => (x.id === id ? r.exam : x)) : [...defs, r.exam]);
+        const saved = persist(userDefs.some((x) => x.id === id) ? userDefs.map((x) => (x.id === id ? r.exam : x)) : [...userDefs, r.exam]);
         st.editing = null; st.draft = null;
         st.msg = saved ? { kind: r.warnings.length ? '' : 'ok', text: 'Saved "' + name + '".', list: r.warnings }
           : { kind: 'bad', text: '"' + name + '" is active for this session but could not be saved to browser storage; it will be gone after a reload.', list: r.warnings };
@@ -3387,6 +3699,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
           h('textarea', { rows: 3, style: 'width:100%', oninput: (ev) => { d.bands = ev.target.value; } }, d.bands)),
         h('label', { style: 'display:block;margin:.4rem 0' }, 'Requirements', h('br'), h('textarea', { rows: 2, style: 'width:100%', oninput: (ev) => { d.requirements = ev.target.value; } }, d.requirements)),
         text('maxAttempts', 'Max attempts (optional)', { type: 'number', min: 1 }),
+        text('minScore', 'Minimum score to pass (optional)', { type: 'number', min: 0 }),
         h('div', { class: 'row' },
           h('label', {}, 'Source ', h('select', { onchange: (ev) => { d.kind = ev.target.value; } }, C.EXAM_SOURCE_KINDS.map((k) => h('option', { value: k, selected: k === d.kind }, SOURCE_LABEL[k])))),
           h('label', { style: 'flex:1' }, 'Source URL ', h('input', { type: 'text', style: 'width:100%', value: d.url, oninput: (ev) => { d.url = ev.target.value; } }))),
@@ -3404,21 +3717,25 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     }
 
     // ---- page ----
-    const hasOfficial = defs.some((e) => e.source.kind === 'official');
+    const hasOfficial = applicable.some((e) => e.source.kind === 'official');
     const newly = sim.newlyAvailable;
     return h('div', {},
       h('div', { class: 'card' }, h('h2', {}, 'Convalidation exams'),
         h('p', { class: 'muted' }, 'Record the exams you passed to skip courses. Courses granted by an exam count for credits and prerequisites but NOT for the grade average.'),
-        !hasOfficial ? h('div', { class: 'msg' }, 'No official source describes convalidation exams for the supported programs, so none are built in. Add the ones your department told you about and label where the information came from; do not rely on unverified rules.') : null,
+        !hasOfficial ? h('div', { class: 'msg' }, 'No official exam is built in for ' + program.id + '. Add the ones your department told you about and label where the information came from; do not rely on unverified rules.') : null,
         msgBox(st.editing ? null : st.msg),
         h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => { st.editing = 'new'; st.draft = draftFrom(null); st.msg = null; ui.render(); } }, 'Add exam'),
           h('span', { class: 'muted' }, 'Share definitions with Data > Export exam definitions.'))),
       st.editing ? form() : null,
+      chainCard(), sessionsCard(),
       sim.entries.length ? h('div', { class: 'card' }, h('h3', {}, 'Effect of your passed exams in ' + program.id),
         h('p', {}, sim.entries.length + ' course(s) granted: ' + sim.entries.map((x) => C.displayCode(x.code)).join(', ') + '.'),
         h('p', {}, newly.length ? 'Newly available: ' + newly.map((r) => r.code + ' ' + r.course.name).join('; ') + '.' : 'No new course becomes available.')) : null,
       limits.length ? h('div', { class: 'card' }, h('h3', {}, 'Limits and warnings'), h('ul', {}, limits.map((w) => h('li', {}, h('span', { class: 'badge ' + (w.level === 'warn' ? 'bad' : 'medium'), style: 'margin-right:.4rem' }, w.level === 'warn' ? 'Warning' : 'Note'), w.message)))) : null,
       applicable.length ? applicable.map(card) : h('div', { class: 'card muted' }, 'No exam is defined for ' + program.id + ' yet.'),
+      hiddenApplicable.length ? h('details', { class: 'card' }, h('summary', {}, hiddenApplicable.length + ' hidden official exam(s) for ' + program.id),
+        h('ul', {}, hiddenApplicable.map((e) => h('li', {}, e.name + ' ',
+          h('button', { class: 'btn', onclick: () => { if (!setHidden(program.id, e.id, false)) st.msg = { kind: 'bad', text: 'Could not save to browser storage.' }; refresh(); } }, 'Show'))))) : null,
       others.length ? h('details', { class: 'card' }, h('summary', {}, others.length + ' exam(s) defined for other programs'),
         h('ul', {}, others.map((e) => h('li', {}, e.name + ' (' + e.programIds.join(', ') + ') ', sourceBadge(e), ' ',
           h('button', { class: 'btn', onclick: () => { st.editing = e.id; st.draft = draftFrom(e); ui.render(); } }, 'Edit'))))) : null);
