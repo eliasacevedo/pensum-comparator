@@ -255,3 +255,29 @@ test('assignCredits: keeps the preference (exact code, credits, code) when match
   assert.equal(exact.bySource.get('BBB0001').code, 'BBB0001'); // exact match first
   assert.equal(exact.bySource.get('HUB0001').code, 'AAA0001'); // the hub takes the other one
 });
+
+// ---- progress documents keep the v2 entry fields and exams ---------------
+
+test('parseProgress / mergeProgress / emptyProgress keep via, source, credits, recordCode, examId, rawGrade, term and exams[]', () => {
+  assert.deepEqual(C.emptyProgress('T').exams, []);
+  const raw = {
+    programId: 'T', exams: [{ examId: 'e1', score: '80' }, { examId: 'e1' }, { nope: 1 }, { examId: 'e2', passedAt: '2026-01-01' }],
+    completed: [
+      { code: 'abc-1234', grade: 90, credits: '4', via: 'passed', source: 'record', recordCode: 'ABC-1234', term: '2025-1' },
+      { code: 'AAA0001', via: 'exam', source: 'exam', examId: 'e1' },
+      { code: 'AAA0002', grade: 'x', via: 'bogus', source: 'bogus', credits: -2 },
+    ],
+  };
+  const r = C.parseProgress(raw, null).progress;
+  assert.deepEqual(r.exams, [{ examId: 'e1', score: 80 }, { examId: 'e2', passedAt: '2026-01-01' }]);
+  assert.deepEqual(r.completed[0], { code: 'ABC1234', grade: 90, credits: 4, via: 'passed', source: 'record', recordCode: 'ABC-1234', term: '2025-1' });
+  assert.deepEqual(r.completed[1], { code: 'AAA0001', via: 'exam', source: 'exam', examId: 'e1' });
+  assert.deepEqual(r.completed[2], { code: 'AAA0002', invalid: true, rawGrade: 'x' }); // junk via/source/credits dropped
+  const merged = C.mergeProgress({ ...C.emptyProgress('T'), exams: [{ examId: 'e1', score: 70 }] }, r);
+  assert.deepEqual(merged.exams, [{ examId: 'e1', score: 70 }, { examId: 'e2', passedAt: '2026-01-01' }]); // base wins per examId
+  assert.equal(merged.completed.find((e) => e.code === 'ABC1234').credits, 4);
+  assert.deepEqual(C.creditsFromEntries(r.completed), { ABC1234: 4 });
+  // a convalidation of an entry that brings its own credits uses them for non-transferring courses
+  const res = C.convalidate(ctxOf(hubProgram()), { completed: [{ code: 'QQQ0001', grade: 90, credits: 5 }] }, { targetProgramId: 'T' });
+  assert.deepEqual(res.nonTransferring.map((x) => [x.code, x.credits, x.assumed]), [['QQQ0001', 5, false]]);
+});

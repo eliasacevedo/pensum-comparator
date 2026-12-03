@@ -473,11 +473,12 @@
       const prev = failedBy.get(code);
       if (!prev || (prev.invalid && !invalid) || (!invalid && !prev.invalid && row.grade != null && (prev.grade == null || row.grade > prev.grade))) failedBy.set(code, row);
     }
+    const entryCredits = creditsFromEntries(entries); // credits recorded on the entry itself
     const srcInfo = (code) => {
       const sp = opts.sourceProgramId && ctx.byId.get(opts.sourceProgramId);
       const own = sp && sp.courses.find((c) => normCode(c.code) === normCode(code));
       const info = own || ctx.courseInfo(code);
-      return { name: info ? info.name : null, credits: info ? info.credits : null };
+      return { name: info ? info.name : null, credits: info ? info.credits : entryCredits[normCode(code)] != null ? entryCredits[normCode(code)] : null };
     };
 
     const targetCourses = target.courses.filter((c) => !isSlot(c));
@@ -516,7 +517,7 @@
       const info = srcInfo(e.code);
       nonTransferring.push({ code: e.code, grade: e.grade, name: info.name, credits: info.credits == null ? ASSUMED_OTHER_CREDITS : info.credits, assumed: info.credits == null });
     }
-    const status = programStatus(ctx, target.id, new Set(best.keys()));
+    const status = programStatus(ctx, target.id, new Set(best.keys()), { creditsByCode: entryCredits });
     const totalRequiredCredits = targetCourses.filter((c) => c.kind === 'required').reduce((a, c) => a + c.credits, 0);
     const convalidatedCredits = convalidated.filter((x) => x.target.kind === 'required').reduce((a, x) => a + x.target.credits, 0);
     return {
@@ -645,7 +646,50 @@
   const PROGRESS_SCHEMA = 'pensum-comparator/progress@1';
 
   function emptyProgress(programId, university) {
-    return { schema: PROGRESS_SCHEMA, university: university || 'UASD', programId: programId || null, passingGrade: DEFAULT_PASSING_GRADE, completed: [], plan: { term: null, sections: [] }, interested: [] };
+    return { schema: PROGRESS_SCHEMA, university: university || 'UASD', programId: programId || null, passingGrade: DEFAULT_PASSING_GRADE, completed: [], plan: { term: null, sections: [] }, interested: [], exams: [] };
+  }
+
+  // Entry fields beyond code/grade/term that must survive import, merge and persistence.
+  const ENTRY_VIA_VALUES = ['passed', 'convalidated', 'exam'];
+  const ENTRY_SOURCE_VALUES = ['manual', 'record', 'exam'];
+
+  /** Copies the optional entry fields (via, source, credits, recordCode, examId, rawGrade) that are valid. */
+  function copyEntryExtras(raw, entry) {
+    if (ENTRY_VIA_VALUES.includes(raw.via)) entry.via = raw.via;
+    if (ENTRY_SOURCE_VALUES.includes(raw.source)) entry.source = raw.source;
+    const cr = Number(raw.credits);
+    if (raw.credits != null && raw.credits !== '' && Number.isFinite(cr) && cr > 0) entry.credits = cr;
+    if (typeof raw.recordCode === 'string' && raw.recordCode) entry.recordCode = raw.recordCode;
+    if (typeof raw.examId === 'string' && raw.examId) entry.examId = raw.examId;
+    if (raw.rawGrade != null && raw.rawGrade !== '' && entry.rawGrade === undefined) entry.rawGrade = String(raw.rawGrade);
+    return entry;
+  }
+
+  /** Passed-exam records [{examId, passedAt?, score?}] from untrusted input; invalid items are dropped. */
+  function cleanExamRecords(raw) {
+    const seen = new Set();
+    const out = [];
+    for (const x of Array.isArray(raw) ? raw : []) {
+      if (!x || typeof x !== 'object' || x.examId == null || x.examId === '' || seen.has(String(x.examId))) continue;
+      seen.add(String(x.examId));
+      const e = { examId: String(x.examId) };
+      if (x.passedAt != null && x.passedAt !== '') e.passedAt = String(x.passedAt);
+      if (x.score != null && x.score !== '' && Number.isFinite(Number(x.score))) e.score = Number(x.score);
+      out.push(e);
+    }
+    return out;
+  }
+
+  /** {CODE: credits} from entries that carry their own credits (e.g. other-department records). */
+  function creditsFromEntries(entries) {
+    const out = {};
+    for (const e of entries || []) {
+      if (!e || typeof e !== 'object') continue;
+      const cr = Number(e.credits);
+      const code = normCode(e.code);
+      if (code && Number.isFinite(cr) && cr > 0) out[code] = cr;
+    }
+    return out;
   }
 
   /** Ranks entries for merging/dedup: passing beats failing/invalid, then higher grade. */
@@ -677,6 +721,7 @@
       if (!prev || betterEntry(e, prev, b.passingGrade)) byCode.set(e.code, JSON.parse(JSON.stringify(e)));
     }
     b.completed = [...byCode.values()];
+    b.exams = cleanExamRecords([...(b.exams || []), ...(inc.exams || [])]); // base wins on the same examId
     b.interested = [...new Set([...(b.interested || []), ...(inc.interested || [])])];
     const sections = new Map((b.plan.sections || []).map((s) => [normCode(s.courseCode), s]));
     for (const s of (inc.plan && inc.plan.sections) || []) sections.set(normCode(s.courseCode), { ...s });
@@ -777,6 +822,7 @@
         warnings.push('Invalid grade "' + raw.grade + '" for ' + code + ' (entry kept, not counted as passed)');
       } else entry.grade = g;
       if (raw.term) entry.term = String(raw.term);
+      copyEntryExtras(raw, entry);
       const prev = byCode.get(code);
       if (!prev || betterEntry(entry, prev, progress.passingGrade)) byCode.set(code, entry);
     }
@@ -788,6 +834,7 @@
         .filter((s) => s && s.courseCode && s.section != null)
         .map((s) => ({ courseCode: normCode(s.courseCode), section: String(s.section) })),
     };
+    progress.exams = cleanExamRecords(doc.exams);
     progress.interested = [...new Set((Array.isArray(doc.interested) ? doc.interested : []).map(normCode).filter(Boolean))];
     const unknownCodes = ctx ? progress.completed.map((e) => e.code).filter((c) => !ctx.isKnownCode(c)) : [];
     return { ok: true, progress, warnings, unknownCodes, error: null };
@@ -819,7 +866,7 @@
     ASSUMED_OTHER_CREDITS, TIER_CUTS, DAYS, SECTIONS_SCHEMA, PROGRESS_SCHEMA,
     buildContext, parseGrade, passingEntries, passedCodes, computeImportance, descendantsOf,
     programStatus, formatMissing, convalidate, normalizeSections, detectConflicts, planCredits,
-    emptyProgress, parseProgress, parsePaste,
+    emptyProgress, parseProgress, parsePaste, cleanExamRecords, creditsFromEntries,
     DEFAULT_PASSING_GRADE, parsePassingGrade, assignCredits, mergeProgress, setPassed, setGrade, toggleInterest, sanitizeStore,
   });
 })(globalThis);

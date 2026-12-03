@@ -70,28 +70,15 @@
     return s;
   }
 
-  function cleanExams(raw) {
-    const out = [];
-    for (const x of Array.isArray(raw) ? raw : []) {
-      if (!isObj(x) || x.examId == null || x.examId === '') continue;
-      const e = { examId: String(x.examId) };
-      if (x.passedAt != null && x.passedAt !== '') e.passedAt = String(x.passedAt);
-      if (x.score != null && x.score !== '' && Number.isFinite(Number(x.score))) e.score = Number(x.score);
-      out.push(e);
-    }
-    return out;
-  }
+  const cleanExams = (raw) => C().cleanExamRecords(raw);
 
-  /** Re-attach the v2-only fields that parseProgress does not know about (via, source, exams). */
+  /**
+   * parseProgress keeps the entry fields (via, source, credits, recordCode, examId, rawGrade, term,
+   * invalid) and doc.exams; this fills the v2 defaults (`via`) and the persisted updatedAt.
+   */
   function decorate(progress, rawDoc) {
-    const C0 = C();
-    const byCode = new Map();
-    for (const e of Array.isArray(rawDoc.completed) ? rawDoc.completed : []) if (isObj(e)) byCode.set(C0.normCode(e.code), e);
-    progress.completed = progress.completed.map((e) => {
-      const m = C0.migrateEntry({ ...e, via: (byCode.get(e.code) || {}).via, source: (byCode.get(e.code) || {}).source });
-      return m;
-    });
-    progress.exams = cleanExams(rawDoc.exams);
+    progress.completed = progress.completed.map(C().migrateEntry);
+    progress.exams = cleanExams(progress.exams !== undefined ? progress.exams : rawDoc.exams);
     if (typeof rawDoc.updatedAt === 'string') progress.updatedAt = rawDoc.updatedAt;
     return progress;
   }
@@ -214,6 +201,9 @@
     }
     const problems = [];
     let ok = true;
+    for (const id of Object.keys(p.value.docs || {})) {
+      if (!(id in info.doc.progress)) problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).');
+    }
     for (const [id, d] of Object.entries(info.doc.progress)) {
       const s = sanitizeDoc(d, id);
       if (!s) { problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).'); continue; }

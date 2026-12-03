@@ -223,9 +223,10 @@
   /** Program status with exam entries merged in, and what the exams newly unlock. */
   function statusWithExams(ctx, programId, doc, examDefs) {
     const program = ctx.byId.get(programId);
-    const base = C.programStatus(ctx, programId, C.passedCodes(doc.completed, doc.passingGrade));
+    const cr = { creditsByCode: C.creditsFromEntries(doc.completed) };
+    const base = C.programStatus(ctx, programId, C.passedCodes(doc.completed, doc.passingGrade), cr);
     const entries = examEntries(program, doc, examDefs, ctx);
-    const status = C.programStatus(ctx, programId, C.passedCodes([...doc.completed, ...entries], doc.passingGrade));
+    const status = C.programStatus(ctx, programId, C.passedCodes([...doc.completed, ...entries], doc.passingGrade), cr);
     const before = new Set(base.available.map((r) => r.code));
     return { status, base, entries, newlyAvailable: status.available.filter((r) => !before.has(r.code)) };
   }
