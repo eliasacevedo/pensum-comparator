@@ -293,6 +293,20 @@ test('semester menu: mark with confirmation, then unmark, both undoable', () => 
   assert.match(lastToast(), /Unmarked 3 courses/);
 });
 
+test('semester menu: Unmark semester also clears a course that only shows as passed through an equivalent', () => {
+  const ctx = fresh();
+  assert.ok(core.equivalent('DOP0100', 'DOP1000'), 'precondition: equivalent codes');
+  ctx.update((s) => { s.store.docs['P-LEMI'].completed.push({ code: 'DOP0100' }); });
+  const rowStatus = () => ctx.status().rows.find((r) => r.code === 'DOP1000').status;
+  assert.equal(rowStatus(), 'passed', 'precondition: DOP1000 counts as passed through DOP0100');
+  ctx.emit('semester:menu', { semester: 1, codes: ['DOP1000'] });
+  assert.equal(btn(popover(), 'Unmark semester').disabled, false, 'the equivalent counts as marked');
+  btn(popover(), 'Unmark semester').fire('click');
+  assert.deepEqual(ctx.doc().completed, [], 'the equivalent entry is removed too');
+  assert.notEqual(rowStatus(), 'passed', 'the course really stops being passed');
+  assert.match(lastToast(), /Unmarked 1 course/);
+});
+
 // ---- details popover ------------------------------------------------------------------------------
 
 test('details popover: saves grade, term and marks the course; focus returns to the card', () => {
@@ -386,6 +400,7 @@ test('toggling a course that shows as passed through an equivalent unmarks it (n
   assert.equal(ctx.status().rows.find((r) => r.code === 'DOP1000').status, 'passed', 'precondition: shown as passed through the equivalent');
   ctx.emit('course:activate', { code: 'DOP1000', intent: 'toggle' });
   assert.deepEqual(ctx.doc().completed, []);
+  assert.notEqual(ctx.status().rows.find((r) => r.code === 'DOP1000').status, 'passed', 'the course really stops being passed, not just the toast');
   assert.match(lastToast(), /Unmarked DOP1000/);
 });
 
