@@ -1,13 +1,577 @@
 /*
- * Pensum Comparator UI / map (STUB).
+ * Pensum Comparator UI / map: the "Map" view (order 20), the visual pensum.
  *
- * Owner: T5u.
- * Future contents: Map visualizer (semester columns of course cards, state colors + icons, prerequisite links,
- * critical path, credits-by-semester strip). Registers a view with
- * PensumUI.registerView({ id: 'map', label: 'Map', order: 20, render }).
- * Tests: tests/map.test.mjs (own tests file). Load order: after dom/registry/store, before app.js.
+ * Owner: T5u. Docs: docs/map.md. Tests: tests/map.test.mjs. Load order: after dom/registry/store, before app.js.
+ * Registers PensumUI.registerView({ id: 'map', label: 'Map', order: 20 }).
+ * Exports PensumUI.map: the DOM-free logic (buildModel, linkSets, navigate, filterMatch, panelInfo,
+ * creditsStrip, stateOf, ...) so it can be tested in Node, plus `render`.
+ *
+ * Contract with the marker (T7u): the map never changes pass state. It emits on ctx:
+ *   'course:activate' {code, shiftKey, altKey, source:'map', intent:'select'|'toggle'|'details', key?}
+ *   'semester:menu'   {semester, codes, anchor}
+ * Cards: [data-code] [data-state] role="gridcell", inside [data-semester] role="row", inside
+ * [data-map-grid] role="grid". Roving tabindex (one card has tabindex 0).
  */
 (function (root) {
   'use strict';
-  const UI = root.PensumUI = root.PensumUI || {}; // eslint-disable-line no-unused-vars
+  const UI = root.PensumUI = root.PensumUI || {};
+
+  // ---------------------------------------------------------------------------------------------
+  // Pure logic (no DOM)
+  // ---------------------------------------------------------------------------------------------
+
+  const STATE_LABEL = {
+    passed: 'Passed', convalidated: 'Convalidated', exam: 'Passed by exam', available: 'Available',
+    blocked: 'Blocked', 'in-plan': 'In plan', failed: 'Failed',
+  };
+  const STATE_ICON = { passed: '✓', convalidated: '⇄', exam: '✎', available: '▶', blocked: '⊘', 'in-plan': '◆', failed: '!' };
+  const STATES = Object.keys(STATE_LABEL);
+  const DONE_STATES = ['passed', 'convalidated', 'exam'];
+  const isDone = (s) => DONE_STATES.includes(s);
+  const TIER_LETTER = { critical: 'C', high: 'H', medium: 'M', terminal: 'T' };
+  const TIER_NAME = { critical: 'Critical', high: 'High', medium: 'Medium', terminal: 'Terminal' };
+  const FILTERS = [['all', 'All'], ['available', 'Available'], ['blocked', 'Blocked'], ['remaining', 'Remaining']];
+
+  const isSlot = (c) => c.kind === 'elective-slot';
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+  /** All|Available|Blocked|Remaining filter. Slots count as remaining while open. */
+  function filterMatch(card, filter) {
+    if (!filter || filter === 'all') return true;
+    if (filter === 'available') return !isDone(card.state) && !!card.available;
+    if (filter === 'blocked') return card.state === 'blocked';
+    if (filter === 'remaining') return !isDone(card.state);
+    return true;
+  }
+
+  /**
+   * Visible state of a course. Priority: done (passed / convalidated / exam) > failed > in-plan > available > blocked.
+   * `entries` must be the effective completed list (ctx.completed(), exam grants included).
+   */
+  function stateOf(row, ctx) {
+    const { C, coreCtx, entries, passingGrade, planned } = ctx;
+    const code = row.code;
+    const equiv = (e) => coreCtx.equivalent(e.code, code);
+    if (row.status === 'passed') {
+      const own = entries.filter((e) => equiv(e) && C.passingEntries([e], passingGrade).size > 0);
+      const via = new Set(own.map((e) => e.via || 'passed'));
+      if (via.has('passed')) return 'passed';
+      if (via.has('convalidated')) return 'convalidated';
+      if (via.has('exam')) return 'exam';
+      return 'passed';
+    }
+    const attempted = entries.some((e) => equiv(e) && e.via !== 'exam' && e.via !== 'convalidated' && (e.invalid || (e.grade !== null && e.grade !== undefined && e.grade !== '')));
+    if (attempted) return 'failed';
+    if (planned.has(code)) return 'in-plan';
+    return row.status === 'available' ? 'available' : 'blocked';
+  }
+
+  function prereqGroups(C, course) {
+    if (course.prereq) return course.prereq;
+    return C.parsePrereq(course.prereqRaw);
+  }
+
+  /**
+   * Builds everything the view needs from the program and its status.
+   * input: { C, coreCtx, program, status, entries, plan, interested, passingGrade, critical? }
+   * Returns { columns, cards (Map code -> card), edges, parents, children, critical:{courses,length}, strip }.
+   */
+  function buildModel(input) {
+    const { C, coreCtx, program, status } = input;
+    const entries = input.entries || [];
+    const passingGrade = input.passingGrade;
+    const planned = new Set();
+    for (const s of (input.plan && input.plan.sections) || []) if (s && s.courseCode) planned.add(C.normCode(s.courseCode));
+    if (!planned.size) for (const c of input.interested || []) planned.add(C.normCode(c));
+    const sctx = { C, coreCtx, entries, passingGrade, planned };
+
+    const rowByCode = new Map(status.rows.map((r) => [r.code, r]));
+    const cards = new Map();
+    for (const r of status.rows) {
+      const c = r.course;
+      cards.set(r.code, {
+        code: r.code, displayCode: c.displayCode || C.displayCode(r.code), name: c.name, credits: c.credits,
+        kind: c.kind, semester: c.semester, tier: r.tier, state: stateOf(r, sctx), available: r.status === 'available',
+        slot: false, row: r,
+      });
+    }
+
+    // Edges: prerequisite token -> course (through equivalence, same program).
+    const parents = new Map(), children = new Map();
+    for (const code of rowByCode.keys()) { parents.set(code, new Set()); children.set(code, new Set()); }
+    const edges = [];
+    for (const r of status.rows) {
+      for (const group of prereqGroups(C, r.course).groups) {
+        for (const tok of group) {
+          for (const p of coreCtx.eqOf(tok)) {
+            if (p === r.code || !rowByCode.has(p) || parents.get(r.code).has(p)) continue;
+            parents.get(r.code).add(p); children.get(p).add(r.code);
+            edges.push({ from: p, to: r.code });
+          }
+        }
+      }
+    }
+
+    // Columns: numeric semesters, then electives (slots + touched electives), thesis, other.
+    const numeric = new Map(), electives = [], thesis = [], other = [];
+    for (const card of cards.values()) {
+      if (card.kind === 'thesis' || card.semester === 'thesis') thesis.push(card);
+      else if (card.kind === 'elective') { if (card.state !== 'available' && card.state !== 'blocked') electives.push(card); }
+      else if (typeof card.semester === 'number') { if (!numeric.has(card.semester)) numeric.set(card.semester, []); numeric.get(card.semester).push(card); }
+      else other.push(card);
+    }
+    const order = (a, b) => cmp(a.code, b.code);
+    const columns = [...numeric.keys()].sort((a, b) => a - b).map((n) => ({
+      key: 's' + n, semester: n, label: 'Semester ' + n, cards: numeric.get(n).sort(order),
+    }));
+    const slotCards = (status.slots || []).map((s) => ({
+      code: s.code, displayCode: C.displayCode(s.code), name: s.name, credits: s.total, kind: 'elective-slot', semester: 'electives',
+      tier: null, state: s.filled >= s.total ? 'passed' : 'available', available: s.filled < s.total, slot: true,
+      filled: s.filled, slotType: s.slotType, courses: s.courses, row: null,
+    }));
+    for (const s of slotCards) cards.set(s.code, s);
+    const elective = [...slotCards, ...electives.sort(order)];
+    if (elective.length) columns.push({ key: 'electives', semester: 'electives', label: 'Electives', cards: elective });
+    if (other.length) columns.push({ key: 'other', semester: 'other', label: 'Other', cards: other.sort(order) });
+    if (thesis.length) columns.push({ key: 'thesis', semester: 'thesis', label: 'Thesis', cards: thesis.sort(order) });
+
+    let critical = input.critical;
+    if (!critical && C.criticalPath) critical = C.criticalPath(program, status, { ctx: coreCtx });
+    critical = critical || { length: 0, courses: [] };
+
+    return { columns, cards, edges, parents, children, critical, strip: creditsStrip(columns) };
+  }
+
+  /** Credits per column: passed-ish vs total. Slots contribute their filled credits. */
+  function creditsStrip(columns) {
+    return columns.map((col) => {
+      let total = 0, passed = 0;
+      for (const c of col.cards) {
+        total += c.credits || 0;
+        if (c.slot) passed += Math.min(c.filled || 0, c.credits || 0);
+        else if (isDone(c.state)) passed += c.credits || 0;
+      }
+      return { key: col.key, label: col.label, passed, total, remaining: total - passed };
+    });
+  }
+
+  /** Ancestors (transitive prerequisites), descendants (transitive unlocks) and the edges between them. */
+  function linkSets(model, code) {
+    const walk = (map) => {
+      const seen = new Set(), stack = [...(map.get(code) || [])];
+      while (stack.length) {
+        const n = stack.pop();
+        if (seen.has(n) || n === code) continue;
+        seen.add(n);
+        for (const m of map.get(n) || []) stack.push(m);
+      }
+      return seen;
+    };
+    const ancestors = walk(model.parents), descendants = walk(model.children);
+    const edges = [];
+    for (const e of model.edges) {
+      if (ancestors.has(e.from) && (ancestors.has(e.to) || e.to === code)) edges.push({ ...e, kind: 'anc' });
+      else if (descendants.has(e.to) && (descendants.has(e.from) || e.from === code)) edges.push({ ...e, kind: 'desc' });
+    }
+    return { ancestors, descendants, edges };
+  }
+
+  /** Consecutive pairs of the critical path as edges. */
+  function criticalEdges(model) {
+    const cs = model.critical.courses || [];
+    const out = [];
+    for (let i = 1; i < cs.length; i++) out.push({ from: cs[i - 1], to: cs[i], kind: 'crit' });
+    return out;
+  }
+
+  /**
+   * Keyboard navigation over visible columns. `grid` is an array of arrays of codes (visible cards only).
+   * Left/Right change column (row index clamped), Up/Down move inside it, Home/End jump in the column.
+   */
+  function navigate(grid, from, key) {
+    const cols = grid.filter((c) => c.length);
+    let ci = cols.findIndex((c) => c.includes(from));
+    if (ci < 0) return cols.length ? cols[0][0] : null;
+    let ri = cols[ci].indexOf(from);
+    if (key === 'ArrowLeft') ci = Math.max(0, ci - 1);
+    else if (key === 'ArrowRight') ci = Math.min(cols.length - 1, ci + 1);
+    else if (key === 'ArrowUp') ri = Math.max(0, ri - 1);
+    else if (key === 'ArrowDown') ri = Math.min(cols[ci].length - 1, ri + 1);
+    else if (key === 'Home') ri = 0;
+    else if (key === 'End') ri = cols[ci].length - 1;
+    else return from;
+    return cols[ci][Math.min(ri, cols[ci].length - 1)];
+  }
+
+  /** Human-readable data for the info panel of one card. */
+  function panelInfo(model, code, ctx) {
+    const { C, coreCtx, passed } = ctx;
+    const card = model.cards.get(code);
+    if (!card) return null;
+    const nameOf = (c) => { const i = coreCtx.courseInfo(c); return i ? i.name : ''; };
+    const info = { code, displayCode: card.displayCode, name: card.name, state: card.state, credits: card.credits, tier: card.tier, slot: card.slot, prereqs: [], all: false, missing: '', unlocks: [], unlocksTotal: 0 };
+    if (card.slot) {
+      info.slotText = card.filled + ' / ' + card.credits + ' credits' + (card.courses && card.courses.length ? ' (' + card.courses.join(', ') + ')' : '');
+      return info;
+    }
+    const row = card.row;
+    const course = row.course;
+    const p = prereqGroups(C, course);
+    info.all = !!p.all;
+    info.prereqs = p.groups.map((g) => g.map((tok) => ({ code: tok, name: nameOf(tok), done: coreCtx.anyIn(tok, passed) })));
+    info.missing = C.formatMissing(row.missingGroups, row.missingAll);
+    info.unlocks = [...(model.children.get(code) || [])].sort().map((c) => ({ code: c, name: (model.cards.get(c) || {}).name || '' }));
+    info.unlocksTotal = linkSets(model, code).descendants.size;
+    return info;
+  }
+
+  const cardLabel = (card) => card.displayCode + ' ' + card.name + ', ' + STATE_LABEL[card.state] + ', ' + card.credits + ' credits';
+
+  // ---------------------------------------------------------------------------------------------
+  // Styles (injected once, scoped under .pm)
+  // ---------------------------------------------------------------------------------------------
+
+  const CSS = `
+.pm{--pm-col:11.5rem;--pm-gap:.7rem;--pm-sel:var(--accent);--pm-crit:var(--accent);display:flex;gap:1rem;align-items:flex-start}
+.pm-main{flex:1;min-width:0}
+.pm-bar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin:0 0 .6rem}
+.pm-chips{display:flex;gap:.3rem;flex-wrap:wrap}
+.pm-chip,.pm-toggle{font:inherit;font-size:.85rem;padding:.25rem .65rem;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;cursor:pointer}
+.pm-chip[aria-pressed=true],.pm-toggle[aria-pressed=true]{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.pm-chip:focus-visible,.pm-toggle:focus-visible,.pm-card:focus-visible,.pm-menu:focus-visible,.pm-close:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.pm-legend{display:flex;flex-wrap:wrap;gap:.25rem .9rem;font-size:.8rem;color:var(--muted);margin:0 0 .6rem;padding:0;list-style:none}
+.pm-legend .pm-ico{margin-right:.25rem}
+.pm-board{overflow-x:auto;padding:.25rem .25rem .5rem;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.pm-canvas{position:relative;display:inline-block;min-width:100%}
+.pm-grid{display:flex;gap:var(--pm-gap);align-items:flex-start;position:relative;z-index:1}
+.pm-col{width:var(--pm-col);flex:0 0 var(--pm-col);display:flex;flex-direction:column;gap:.5rem}
+.pm-head{display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:.85rem;padding:.1rem .2rem}
+.pm-menu{font:inherit;border:1px solid transparent;background:transparent;color:var(--muted);border-radius:6px;cursor:pointer;padding:.05rem .4rem;line-height:1.2}
+.pm-menu:hover{border-color:var(--border);color:var(--text)}
+.pm-card{position:relative;display:block;text-align:left;padding:.4rem .5rem .4rem .55rem;border:1px solid var(--border);border-left-width:5px;border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer;min-height:4.4rem;transition:opacity .15s,box-shadow .15s}
+.pm-top{display:flex;align-items:center;gap:.35rem;font-size:.78rem}
+.pm-code{font-weight:700;font-size:.85rem;letter-spacing:.01em}
+.pm-cr{margin-left:auto;color:var(--muted)}
+.pm-badge{display:inline-block;min-width:1.3rem;text-align:center;font-size:.7rem;font-weight:700;border-radius:4px;border:1px solid currentColor;padding:0 .2rem}
+.pm-badge.critical{color:var(--critical)}.pm-badge.high{color:var(--high)}.pm-badge.medium{color:var(--medium)}.pm-badge.terminal{color:var(--terminal)}
+.pm-name{font-size:.8rem;line-height:1.25;margin:.2rem 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pm-st{display:flex;align-items:center;gap:.3rem;font-size:.74rem;color:var(--muted)}
+.pm-ico{display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border-radius:50%;border:1.5px solid currentColor;font-size:.7rem;font-weight:700;line-height:1}
+.pm-sbtn{cursor:pointer}
+.pm-card[data-state=passed]{border-left-color:var(--ok);background:var(--ok-bg)}.pm-card[data-state=passed] .pm-st{color:var(--ok)}
+.pm-card[data-state=convalidated]{border-left-color:var(--ok);background:var(--ok-bg);border-style:solid dashed solid solid}.pm-card[data-state=convalidated] .pm-st{color:var(--ok)}
+.pm-card[data-state=exam]{border-left-color:var(--ok);background:var(--ok-bg);border-style:solid double solid solid;border-right-width:4px}.pm-card[data-state=exam] .pm-st{color:var(--ok)}
+.pm-card[data-state=available]{border-left-color:var(--accent)}.pm-card[data-state=available] .pm-st{color:var(--accent)}
+.pm-card[data-state=blocked]{border-left-color:var(--muted);background:repeating-linear-gradient(135deg,transparent 0 6px,var(--border) 6px 7px),var(--panel);color:var(--muted)}
+.pm-card[data-state=in-plan]{border-left-color:var(--warn);background:var(--warn-bg)}.pm-card[data-state=in-plan] .pm-st{color:var(--warn)}
+.pm-card[data-state=failed]{border-left-color:var(--bad);background:var(--bad-bg)}.pm-card[data-state=failed] .pm-st{color:var(--bad)}
+.pm-card.pm-dim,.pm-card.pm-off{opacity:.3}
+.pm-card.pm-anc{box-shadow:0 0 0 2px var(--accent)}
+.pm-card.pm-desc{outline:2px dashed var(--accent);outline-offset:1px}
+.pm-card.pm-sel{box-shadow:0 0 0 3px var(--pm-sel)}
+.pm-card.pm-crit{box-shadow:0 0 0 2px var(--pm-crit)}
+.pm-strip{display:flex;gap:var(--pm-gap);margin-top:.6rem;font-size:.72rem;color:var(--muted)}
+.pm-strip>div{width:var(--pm-col);flex:0 0 var(--pm-col)}
+.pm-meter{height:.5rem;border-radius:4px;background:var(--border);overflow:hidden;margin-bottom:.15rem}
+.pm-meter>span{display:block;height:100%;background:var(--ok)}
+.pm-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}
+.pm-links path{fill:none;stroke-width:2;stroke:var(--accent)}
+.pm-links path.desc{stroke-dasharray:6 4;opacity:.85}
+.pm-links path.crit{stroke:var(--pm-crit);stroke-width:3}
+.pm-side{flex:0 0 17rem;position:sticky;top:.5rem;border:1px solid var(--border);border-radius:10px;background:var(--panel);padding:.7rem .8rem;font-size:.85rem}
+.pm-side h3{margin:0 0 .3rem;font-size:1rem}
+.pm-side ul{margin:.2rem 0 .5rem;padding-left:1.1rem}
+.pm-side .pm-hint{color:var(--muted)}
+.pm-side .done{color:var(--ok)}
+.pm-close{float:right;font:inherit;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:6px;cursor:pointer;padding:0 .45rem}
+@media (max-width:719px){
+.pm{flex-direction:column}
+.pm-board{scroll-snap-type:x mandatory;width:100%}
+.pm-col{scroll-snap-align:start;--pm-col:78vw}
+.pm-grid,.pm-strip{--pm-col:78vw}
+.pm-links{display:none}
+.pm-side{position:fixed;left:0;right:0;bottom:0;top:auto;flex:none;border-radius:12px 12px 0 0;max-height:45vh;overflow:auto;z-index:20;box-shadow:0 -4px 16px rgba(0,0,0,.25)}
+.pm-side.pm-empty{display:none}
+}
+@media (prefers-reduced-motion:reduce){.pm-card{transition:none}}
+`;
+
+  function injectStyle() {
+    if (typeof document === 'undefined' || !document.head || !document.head.appendChild) return;
+    if (document.querySelector && document.querySelector('style[data-module="map"]')) return;
+    const st = document.createElement('style');
+    st.setAttribute('data-module', 'map');
+    st.textContent = CSS;
+    document.head.appendChild(st);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // View
+  // ---------------------------------------------------------------------------------------------
+
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  let observer = null;     // ResizeObserver of the current render
+  let redrawCurrent = null; // window-resize hook of the current render
+  let resizeBound = false;
+
+  function render(rootEl, ctx) {
+    const { h } = UI;
+    injectStyle();
+    const program = ctx.program();
+    const vs = ctx.viewState('map', { programId: null, selected: null, filter: 'all', showCritical: false, focusCode: null, hasFocus: false });
+    if (vs.programId !== program.id) Object.assign(vs, { programId: program.id, selected: null, focusCode: null, hasFocus: false });
+
+    const C = ctx.C, coreCtx = ctx.core;
+    const status = ctx.status();
+    const doc = ctx.doc();
+    const passed = ctx.passed();
+    const model = buildModel({
+      C, coreCtx, program, status, entries: ctx.completed(), plan: doc.plan, interested: doc.interested, passingGrade: doc.passingGrade,
+    });
+    const pinfo = { C, coreCtx, passed };
+    if (vs.selected && !model.cards.has(vs.selected)) vs.selected = null;
+
+    const els = new Map();   // code -> card element
+    let hover = null;
+    let focusInside = false;
+    const emit = (code, intent, e) => {
+      const card = model.cards.get(code);
+      if (!card || card.slot) return;
+      const p = { code, shiftKey: !!(e && e.shiftKey), altKey: !!(e && e.altKey), source: 'map', intent };
+      if (e && e.key) p.key = e.key;
+      ctx.emit('course:activate', p);
+    };
+
+    const visibleGrid = () => model.columns.map((col) => col.cards.filter((c) => filterMatch(c, vs.filter)).map((c) => c.code));
+    const activeCode = () => hover || (focusInside ? vs.focusCode : null) || vs.selected;
+
+    // ---- card ----
+    function cardEl(card) {
+      const slot = card.slot;
+      const stateBtn = h('span', { class: 'pm-ico pm-sbtn', 'data-action': 'toggle-state', 'aria-hidden': 'true', title: slot ? '' : 'Toggle passed' }, STATE_ICON[card.state]);
+      const stateText = slot ? (card.state === 'passed' ? 'Complete' : 'Open') + ' ' + card.filled + '/' + card.credits : STATE_LABEL[card.state];
+      const el = h('div', {
+        class: 'pm-card', role: 'gridcell', tabindex: '-1', 'data-code': card.code, 'data-state': card.state,
+        'aria-label': cardLabel(card), 'aria-selected': 'false',
+        onclick: (e) => {
+          if (e.target && e.target.closest && e.target.closest('[data-action="toggle-state"]') && !slot) { select(card.code); emit(card.code, 'toggle', e); return; }
+          vs.focusCode = card.code;
+          select(card.code);
+          emit(card.code, e.shiftKey ? 'details' : 'select', e);
+        },
+        ondblclick: (e) => emit(card.code, 'toggle', e),
+        onmouseenter: () => { hover = card.code; refresh(); },
+        onmouseleave: () => { if (hover === card.code) { hover = null; refresh(); } },
+        onfocus: () => { focusInside = true; vs.hasFocus = true; vs.focusCode = card.code; refresh(); },
+        onblur: () => {
+          // Re-rendering removes the focused node; keep the flag then so focus can be restored.
+          const g = gridEl;
+          if (typeof setTimeout === 'function') setTimeout(() => { if (g.isConnected !== false && !(g.contains && g.contains(document.activeElement))) { focusInside = false; vs.hasFocus = false; refresh(); } }, 0);
+        },
+        onkeydown: (e) => onKey(card, e),
+      },
+        h('div', { class: 'pm-top' },
+          h('span', { class: 'pm-code' }, card.displayCode),
+          card.tier ? h('span', { class: 'pm-badge ' + card.tier, title: TIER_NAME[card.tier] + ' importance', 'aria-hidden': 'true' }, TIER_LETTER[card.tier]) : null,
+          h('span', { class: 'pm-cr' }, card.credits + ' cr')),
+        h('div', { class: 'pm-name', title: card.name }, card.name),
+        h('div', { class: 'pm-st' }, stateBtn, h('span', { class: 'pm-stt' }, stateText)));
+      els.set(card.code, el);
+      return el;
+    }
+
+    function onKey(card, e) {
+      const k = e.key;
+      if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown' || k === 'Home' || k === 'End') {
+        e.preventDefault && e.preventDefault();
+        const next = navigate(visibleGrid(), card.code, k);
+        if (next && next !== card.code) focusCard(next);
+      } else if (k === ' ' || k === 'Spacebar' || k === 'Enter') {
+        e.preventDefault && e.preventDefault();
+        select(card.code);
+        emit(card.code, 'toggle', { key: k === 'Spacebar' ? ' ' : k, shiftKey: e.shiftKey, altKey: e.altKey });
+      } else if (k === 'Escape' || k === 'Esc') {
+        select(null);
+      }
+    }
+
+    function focusCard(code) {
+      vs.focusCode = code;
+      const el = els.get(code);
+      if (!el) return;
+      refresh();
+      if (el.focus) el.focus({ preventScroll: false });
+    }
+
+    function select(code) {
+      vs.selected = code;
+      refresh();
+      renderPanel();
+    }
+
+    // ---- structure ----
+    const columnEls = model.columns.map((col) => {
+      const numeric = typeof col.semester === 'number';
+      const head = h('div', { class: 'pm-head', role: 'rowheader' },
+        h('span', {}, col.label),
+        numeric ? h('button', {
+          type: 'button', class: 'pm-menu', 'data-action': 'semester-menu', 'aria-label': col.label + ' actions', 'aria-haspopup': 'menu', title: 'Semester actions',
+          onclick: (e) => ctx.emit('semester:menu', { semester: col.semester, codes: col.cards.filter((c) => !c.slot).map((c) => c.code), anchor: e.currentTarget || e.target }),
+        }, '⋯') : null);
+      return h('div', { class: 'pm-col', role: 'row', 'data-semester': String(col.semester), 'aria-label': col.label }, head, col.cards.map(cardEl));
+    });
+    const gridEl = h('div', { class: 'pm-grid', role: 'grid', 'data-map-grid': '', 'aria-label': 'Pensum map, ' + program.name }, columnEls);
+    const svg = typeof document.createElementNS === 'function' ? document.createElementNS(SVGNS, 'svg') : h('svg', {});
+    svg.setAttribute('class', 'pm-links'); svg.setAttribute('aria-hidden', 'true');
+    const canvas = h('div', { class: 'pm-canvas' }, svg, gridEl,
+      h('div', { class: 'pm-strip', 'aria-label': 'Credits by semester' }, model.strip.map((s) => h('div', { title: s.label + ': ' + s.passed + ' of ' + s.total + ' credits passed' },
+        h('div', { class: 'pm-meter' }, h('span', { style: 'width:' + (s.total ? Math.round((s.passed / s.total) * 100) : 0) + '%' })),
+        s.passed + ' / ' + s.total + ' cr'))));
+    const board = h('div', { class: 'pm-board', onclick: (e) => { if (e.target === board || e.target === canvas || e.target === gridEl) select(null); } }, canvas);
+
+    // ---- toolbar ----
+    const chips = FILTERS.map(([id, label]) => h('button', {
+      type: 'button', class: 'pm-chip', 'data-filter': id, 'aria-pressed': String(vs.filter === id),
+      onclick: () => { vs.filter = id; syncChips(); refresh(); },
+    }, label));
+    const syncChips = () => FILTERS.forEach(([id], i) => chips[i].setAttribute('aria-pressed', String(vs.filter === id)));
+    const critLabel = 'Show critical path' + (model.critical.length ? ' (' + model.critical.length + ' semester' + (model.critical.length === 1 ? '' : 's') + ')' : '');
+    const critBtn = h('button', {
+      type: 'button', class: 'pm-toggle', 'data-action': 'critical-path', 'aria-pressed': String(vs.showCritical),
+      title: 'Longest chain of prerequisites still to pass: the minimum number of semesters left',
+      onclick: () => { vs.showCritical = !vs.showCritical; critBtn.setAttribute('aria-pressed', String(vs.showCritical)); refresh(); },
+    }, critLabel);
+    const legend = h('ul', { class: 'pm-legend', 'aria-label': 'Legend' },
+      STATES.map((s) => h('li', {}, h('span', { class: 'pm-ico' }, STATE_ICON[s]), STATE_LABEL[s])),
+      Object.keys(TIER_LETTER).map((t) => h('li', {}, h('span', { class: 'pm-badge ' + t }, TIER_LETTER[t]), ' ' + TIER_NAME[t])));
+    const side = h('aside', { class: 'pm-side pm-empty', 'aria-live': 'polite', 'aria-label': 'Course details' });
+    const main = h('div', { class: 'pm-main' },
+      h('div', { class: 'pm-bar' }, h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Filter courses' }, chips), critBtn),
+      legend, board);
+    const wrap = h('div', { class: 'pm' }, main, side);
+
+    // ---- info panel ----
+    function renderPanel() {
+      const info = vs.selected ? panelInfo(model, vs.selected, pinfo) : null;
+      side.className = 'pm-side' + (info ? '' : ' pm-empty');
+      if (!info) { side.replaceChildren(h('p', { class: 'pm-hint' }, 'Select a course to see its prerequisites and what it unlocks. Hover or focus a course to draw its links.')); return; }
+      const parts = [
+        h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Close details', onclick: () => select(null) }, '×'),
+        h('h3', {}, info.displayCode + ' ' + info.name),
+        h('p', {}, STATE_LABEL[info.state] + ' · ' + info.credits + ' credits' + (info.tier ? ' · ' + TIER_NAME[info.tier] + ' importance' : '')),
+      ];
+      if (info.slot) parts.push(h('p', {}, 'Elective slot: ' + info.slotText));
+      else {
+        if (info.state === 'blocked' && info.missing) parts.push(h('p', { class: 'pm-miss' }, 'Blocked: ' + info.missing + '.'));
+        parts.push(h('b', {}, 'Prerequisites'));
+        parts.push(info.prereqs.length || info.all
+          ? h('ul', {}, info.prereqs.map((g) => h('li', {}, g.map((t, i) => [i ? ' or ' : '', h('span', { class: t.done ? 'done' : '' }, (t.done ? '✓ ' : '') + t.code + (t.name ? ' ' + t.name : ''))]))),
+            info.all ? h('li', {}, 'All required courses and elective slots') : null)
+          : h('p', { class: 'pm-hint' }, 'None'));
+        parts.push(h('b', {}, 'Unlocks' + (info.unlocksTotal ? ' (' + info.unlocks.length + ' direct, ' + info.unlocksTotal + ' in total)' : '')));
+        parts.push(info.unlocks.length ? h('ul', {}, info.unlocks.map((u) => h('li', {}, u.code + ' ' + u.name))) : h('p', { class: 'pm-hint' }, 'Nothing depends on it'));
+      }
+      side.replaceChildren(...parts);
+    }
+
+    // ---- highlight, filter, roving tabindex, links ----
+    function refresh() {
+      const code = activeCode();
+      const sets = code && model.cards.has(code) && !model.cards.get(code).slot ? linkSets(model, code) : null;
+      const crit = vs.showCritical && !sets ? new Set(model.critical.courses) : null;
+      const visible = visibleGrid();
+      const visSet = new Set([].concat(...visible));
+      let rove = vs.focusCode && visSet.has(vs.focusCode) ? vs.focusCode : (vs.selected && visSet.has(vs.selected) ? vs.selected : (visible.find((c) => c.length) || [])[0]);
+      for (const [c, el] of els) {
+        const off = !visSet.has(c);
+        const cls = ['pm-card'];
+        if (off) cls.push('pm-off');
+        if (sets) {
+          if (c === code) cls.push('pm-focus');
+          else if (sets.ancestors.has(c)) cls.push('pm-anc');
+          else if (sets.descendants.has(c)) cls.push('pm-desc');
+          else cls.push('pm-dim');
+        } else if (crit && crit.has(c)) cls.push('pm-crit');
+        if (c === vs.selected) cls.push('pm-sel');
+        el.className = cls.join(' ');
+        el.setAttribute('tabindex', c === rove && !off ? '0' : '-1');
+        el.setAttribute('aria-selected', String(c === vs.selected));
+      }
+      vs.rove = rove;
+      const edges = sets ? sets.edges : vs.showCritical ? criticalEdges(model) : [];
+      scheduleDraw(edges);
+    }
+
+    // Measure everything first, then write the paths (no interleaved reads/writes).
+    let pendingEdges = [];
+    let frame = 0;
+    function scheduleDraw(edges) {
+      pendingEdges = edges;
+      if (typeof requestAnimationFrame !== 'function') return;
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; draw(pendingEdges); });
+    }
+    function draw(edges) {
+      if (!canvas.getBoundingClientRect || canvas.isConnected === false) return;
+      const base = canvas.getBoundingClientRect();
+      const rects = new Map();
+      const need = new Set();
+      edges.forEach((e) => { need.add(e.from); need.add(e.to); });
+      for (const c of need) {
+        const el = els.get(c);
+        if (el && !String(el.className).includes('pm-off')) { const r = el.getBoundingClientRect(); rects.set(c, { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top, b: r.bottom - base.top }); }
+      }
+      const paths = [];
+      for (const e of edges) {
+        const a = rects.get(e.from), b = rects.get(e.to);
+        if (!a || !b) continue;
+        paths.push({ d: linkPath(a, b), kind: e.kind });
+      }
+      svg.replaceChildren(...paths.map((p) => {
+        const el = document.createElementNS(SVGNS, 'path');
+        el.setAttribute('d', p.d); el.setAttribute('class', p.kind);
+        return el;
+      }));
+    }
+    const redraw = () => scheduleDraw(pendingEdges);
+
+    // ---- mount ----
+    rootEl.appendChild(wrap);
+    refresh();
+    renderPanel();
+    if (observer) { observer.disconnect(); observer = null; }
+    if (typeof ResizeObserver === 'function') { observer = new ResizeObserver(redraw); observer.observe(canvas); }
+    redrawCurrent = redraw;
+    if (!resizeBound && typeof window !== 'undefined' && window.addEventListener) {
+      resizeBound = true;
+      window.addEventListener('resize', () => { if (redrawCurrent) redrawCurrent(); });
+    }
+    if (vs.hasFocus && vs.rove && els.get(vs.rove) && els.get(vs.rove).focus) {
+      const el = els.get(vs.rove);
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => el.focus({ preventScroll: true }));
+      else el.focus({ preventScroll: true });
+    }
+    return null;
+  }
+
+  /** Cubic path between two card rects: right edge -> left edge, or bottom -> top when not left-to-right. */
+  function linkPath(a, b) {
+    const f = (n) => Math.round(n * 10) / 10;
+    if (b.l > a.r + 4) {
+      const x1 = a.r, y1 = (a.t + a.b) / 2, x2 = b.l, y2 = (b.t + b.b) / 2;
+      const dx = Math.max(30, (x2 - x1) / 2);
+      return 'M' + f(x1) + ' ' + f(y1) + ' C' + f(x1 + dx) + ' ' + f(y1) + ' ' + f(x2 - dx) + ' ' + f(y2) + ' ' + f(x2) + ' ' + f(y2);
+    }
+    const down = b.t >= a.t;
+    const x1 = (a.l + a.r) / 2, y1 = down ? a.b : a.t, x2 = (b.l + b.r) / 2, y2 = down ? b.t : b.b;
+    const dy = Math.max(30, Math.abs(y2 - y1) / 2) * (down ? 1 : -1);
+    return 'M' + f(x1) + ' ' + f(y1) + ' C' + f(x1) + ' ' + f(y1 + dy) + ' ' + f(x2) + ' ' + f(y2 - dy) + ' ' + f(x2) + ' ' + f(y2);
+  }
+
+  Object.assign(UI.map = UI.map || {}, {
+    STATE_LABEL, STATE_ICON, STATES, FILTERS, isDone,
+    stateOf, buildModel, creditsStrip, linkSets, criticalEdges, navigate, filterMatch, panelInfo, linkPath, cardLabel, render,
+  });
+
+  if (typeof UI.registerView === 'function') UI.registerView({ id: 'map', label: 'Map', order: 20, render });
 })(globalThis);
