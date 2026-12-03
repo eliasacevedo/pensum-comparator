@@ -352,3 +352,39 @@ test('mobile CSS: the board is a width-bound scroller (column layout stretches, 
   assert.match(mobile, /\.pm\{flex-direction:column;align-items:stretch\}/);
   assert.match(mobile, /\.pm-main\{width:100%\}/);
 });
+
+test('render: a blur caused by switching away does not leave a focus flag that steals focus on the next render', async () => {
+  const m = mount();
+  const card = find(m.rootEl, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'available')[0];
+  card.listeners.focus[0]();
+  assert.equal(m.views.map.hasFocus, true);
+  const grid = find(m.rootEl, (n) => n.attrs['data-map-grid'] !== undefined)[0];
+  grid.isConnected = false;                                   // the view was replaced synchronously
+  const other = m.dom.createElement('button');
+  m.dom.activeElement = other;                                // focus moved to e.g. a tab button
+  card.listeners.blur[0]();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(m.views.map.hasFocus, false);
+  m.dom.focused = null;
+  UI.map.render(m.dom.createElement('div'), m.ctx);
+  assert.equal(m.dom.focused, null, 'the new render must not call focus()');
+});
+
+test('render: never steals focus from another element even if the flag is stale', () => {
+  const m = mount();
+  const card = find(m.rootEl, (n) => n.attrs.role === 'gridcell')[0];
+  card.listeners.focus[0]();
+  m.dom.activeElement = m.dom.createElement('input');
+  m.dom.focused = null;
+  UI.map.render(m.dom.createElement('div'), m.ctx);
+  assert.equal(m.dom.focused, null);
+});
+
+test('render: the style element is injected once across re-renders into the same document', () => {
+  const dom = fakeDom();
+  dom.querySelector = (sel) => (/data-module="map"/.test(sel) ? dom.head.children.find((s) => s.attrs['data-module'] === 'map') || null : null);
+  const m = mount('P-LEMI', [], {}, dom);
+  UI.map.render(dom.createElement('div'), m.ctx);
+  UI.map.render(dom.createElement('div'), m.ctx);
+  assert.equal(dom.head.children.filter((s) => s.attrs['data-module'] === 'map').length, 1);
+});

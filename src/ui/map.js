@@ -297,6 +297,13 @@
 @media (prefers-reduced-motion:reduce){.pm-card{transition:none}}
 `;
 
+  /** True when no real element holds focus (the focused node was just removed), so restoring focus cannot steal it. */
+  function focusIsFree() {
+    if (typeof document === 'undefined') return true;
+    const a = document.activeElement;
+    return !a || a === document.body || a === document.documentElement;
+  }
+
   function injectStyle() {
     if (typeof document === 'undefined' || !document.head || !document.head.appendChild) return;
     if (document.querySelector && document.querySelector('style[data-module="map"]')) return;
@@ -380,7 +387,11 @@
         onblur: () => {
           // Re-rendering removes the focused node; keep the flag then so focus can be restored.
           const g = gridEl;
-          if (typeof setTimeout === 'function') setTimeout(() => { if (g.isConnected !== false && !(g.contains && g.contains(document.activeElement))) { focusInside = false; vs.hasFocus = false; refresh(); } }, 0);
+          if (typeof setTimeout === 'function') setTimeout(() => {
+            if (g.isConnected !== false) {
+              if (!(g.contains && g.contains(document.activeElement))) { focusInside = false; vs.hasFocus = false; refresh(); }
+            } else if (!focusIsFree()) { focusInside = false; vs.hasFocus = false; } // grid replaced because focus moved elsewhere (e.g. a view switch)
+          }, 0);
         },
         onkeydown: (e) => onKey(card, e),
       },
@@ -560,7 +571,7 @@
       resizeBound = true;
       window.addEventListener('resize', () => { if (redrawCurrent) redrawCurrent(); });
     }
-    if (vs.hasFocus && vs.rove && els.get(vs.rove) && els.get(vs.rove).focus) {
+    if (vs.hasFocus && vs.rove && els.get(vs.rove) && els.get(vs.rove).focus && focusIsFree()) {
       const el = els.get(vs.rove);
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => el.focus({ preventScroll: true }));
       else el.focus({ preventScroll: true });
