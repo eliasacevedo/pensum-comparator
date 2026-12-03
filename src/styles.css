@@ -27,7 +27,8 @@ header.top details.menu > summary::-webkit-details-marker { display: none; }
 header.top details.menu > summary:hover { border-color: var(--accent); }
 .menu-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; display: flex; flex-direction: column; gap: .25rem; min-width: 12rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: .4rem; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .menu-items button { text-align: left; }
-main { max-width: 1100px; margin: 0 auto; padding: 1rem; }
+main { width: 100%; margin: 0; padding: clamp(.75rem, 1.6vw, 2rem); }
+header.top { padding-inline: clamp(.75rem, 1.6vw, 2rem); }
 nav.tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; flex-wrap: wrap; }
 nav.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: .6rem 1rem; color: var(--muted); cursor: pointer; font: inherit; }
 nav.tabs button[aria-selected="true"] { color: var(--text); border-color: var(--accent); font-weight: 600; }
@@ -80,6 +81,22 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .block.conflict { background: var(--bad); color: #fff; outline: 2px solid var(--bad); }
 .sec { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .3rem 0; border-bottom: 1px solid var(--border); }
 .sec.chosen { background: var(--ok-bg); }
+/* Plan: on wide screens, available list and the blocked/slots column sit side by side. */
+.plan-cols > * { min-width: 0; }
+@media (min-width: 1400px) { .plan-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; } }
+/* Tier tables in Plan share column widths so they line up across tiers. */
+table.tier-table { width: 100%; }
+@media (min-width: 1000px) {
+  table.tier-table { table-layout: fixed; }
+  table.tier-table td:nth-child(1) { width: 2.75rem; }
+  table.tier-table td:nth-child(2) { width: 6.5rem; }
+  table.tier-table td:nth-child(3) { overflow-wrap: anywhere; }
+  table.tier-table td:nth-child(4) { width: 6rem; }
+  table.tier-table td:nth-child(5) { width: 6.5rem; }
+  table.tier-table td:nth-child(6) { width: 5.5rem; }
+  table.tier-table td:nth-child(7) { width: 4rem; }
+  table.tier-table td:nth-child(8) { width: 4.5rem; }
+}
 @media (max-width: 640px) { th, td { padding: .3rem .25rem; font-size: .9rem; } .hide-sm { display: none; } }
 
 /* Accessibility: visible focus, skip link, reduced motion (docs/a11y.md) */

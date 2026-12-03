@@ -72,10 +72,10 @@
       for (const r of st.available) (byTier[r.tier] = byTier[r.tier] || []).push(r);
       const sections = ['critical', 'high', 'medium', 'terminal'].filter((t) => byTier[t]).map((t) => h('div', {},
         h('div', { class: 'tier-title' }, TIER_LABEL[t] + ' (' + byTier[t].length + ')'),
-        h('table', {}, h('tbody', {}, byTier[t].map((r) => h('tr', { class: 'clickable' + (vs.highlight === r.code ? ' hl' : ''), onclick: (e) => { if (e.target.closest('button')) return; vs.highlight = vs.highlight === r.code ? null : r.code; render(); } },
+        h('table', { class: 'tier-table' }, h('tbody', {}, byTier[t].map((r) => h('tr', { class: 'clickable' + (vs.highlight === r.code ? ' hl' : ''), onclick: (e) => { if (e.target.closest('button')) return; vs.highlight = vs.highlight === r.code ? null : r.code; render(); } },
           h('td', {}, h('button', { class: 'star' + (d.interested.includes(r.code) ? ' on' : ''), title: 'Mark as interested', 'aria-label': 'Toggle interested for ' + r.code, onclick: () => toggleInterest(r.code) }, d.interested.includes(r.code) ? '★' : '☆')),
           h('td', {}, h('b', {}, r.course.displayCode)),
-          h('td', {}, r.course.name),
+          h('td', { title: r.course.name }, r.course.name),
           h('td', {}, h('span', { class: 'badge ' + r.tier }, TIER_LABEL[r.tier])),
           h('td', { class: 'num hide-sm', title: 'Distinct transitive descendants' }, 'unlocks ' + r.score),
           h('td', { class: 'num hide-sm', title: 'Direct children' }, r.children + ' direct'),
@@ -158,7 +158,9 @@
 
     function progressTab() {
       const st = status();
-      return h('div', {}, msgBox(state.message), summaryCard(st), availableCard(st), blockedCard(st), slotsCard(st), pensumCard(st), warningsCard());
+      return h('div', {}, msgBox(state.message), summaryCard(st),
+        h('div', { class: 'plan-cols' }, availableCard(st), h('div', { class: 'plan-side' }, blockedCard(st), slotsCard(st))),
+        pensumCard(st), warningsCard());
     }
 
 
