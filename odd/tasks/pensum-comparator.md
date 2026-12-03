@@ -38,7 +38,7 @@ Mode: off (no project/session configuration). Source: default. Runner: `node --t
 Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI ~500, build/docs ~100) → exceeds 400; chain strategy to be asked before PR (no PR planned yet; local commits only).
 
 ## Tasks
-- [ ] T1 Normalize extracted data → `data/uasd/programs.json` (script `scripts/normalize-uasd.mjs`). Route: delegated (writer, part of 2+ file unit).
+- [x] T1 Normalize extracted data → `data/uasd/programs.json` (script `scripts/normalize-uasd.mjs`). Route: delegated (writer, part of 2+ file unit).
 - [ ] T2 Core logic + tests: prereq parser, equivalence closure, availability, importance tiers, elective-slot credits, convalidation, section conflicts. Route: delegated writer.
 - [ ] T3 Single-page UI (Progress / Sections / Convalidation tabs) + `scripts/build.mjs` → `index.html`. Route: delegated writer.
 - [ ] T4 README with data formats (progress, sections, grade record). Route: delegated writer.
@@ -51,6 +51,8 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 
 ## Progress / Evidence
 - 2026-12-03: data extracted (LEMI 47 req + 33 opt, LEMF 48 + 25, PSIC 53 req + thesis).
+
+- T1 done: programs.json (3 programs, 213 courses, 1 prereq warning); `node --test` 12/12 pass. Note: `node --test tests/` fails on Node 25 (dir treated as module); use `node --test` or `npm test`. Commit: see git log (feat(data)).
 
 ## Next step
 T1–T4 via one delegated writer.
