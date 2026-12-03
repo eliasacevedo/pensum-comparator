@@ -54,6 +54,9 @@
   if (Array.isArray(root.PENSUM_PROGRAM_PROBLEMS) && root.PENSUM_PROGRAM_PROBLEMS.length) {
     addBanner({ id: 'programs', kind: 'bad', text: 'Some imported programs could not be loaded and were ignored.', list: root.PENSUM_PROGRAM_PROBLEMS });
   }
+  if (UI.exams && UI.exams.problems.length) {
+    addBanner({ id: 'exams-load', kind: 'bad', text: 'Some saved exam definitions were invalid and ignored (a raw copy was kept in browser storage).', list: UI.exams.problems });
+  }
   if (loaded.problems.length) {
     addBanner({ id: 'storage', kind: 'bad', text: 'Some saved data was unreadable or invalid and was ignored or repaired (a raw copy was kept in browser storage).', list: loaded.problems, reset: true });
   }

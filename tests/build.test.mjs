@@ -470,3 +470,18 @@ test('ctx.summary honours an explicit creditCap of 0 override instead of falling
   assert.equal(seen[0], 0);
   assert.equal(seen[1], 18);
 });
+
+test('exams: a failed save of a definition change shows a banner instead of failing silently; invalid stored definitions are announced', () => {
+  const b = lemiBoot(examsStorage(examDef()));
+  b.ctx.navigate('exams');
+  const real = b.sandbox.localStorage.setItem;
+  b.sandbox.localStorage.setItem = () => { throw new Error('denied'); };
+  b.click(b.button(b.app, 'Delete'));
+  b.sandbox.localStorage.setItem = real;
+  assert.ok(b.state.banners.some((x) => x.id === 'exams-save'));
+  assert.match(textOf(b.app), /Could not save exam definitions/);
+  // invalid stored definitions are reported at boot (and kept raw)
+  const bad = lemiBoot(examsStorage(examDef(), examDef({ id: 'bad', grants: [] })));
+  assert.ok(bad.state.banners.some((x) => x.id === 'exams-load'));
+  assert.ok(Object.keys(bad.storage).some((k) => k.startsWith('pc/v2/exams.invalid-')));
+});
