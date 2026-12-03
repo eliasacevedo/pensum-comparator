@@ -87,5 +87,8 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - G0 review: 566073c and e9189af approved+acknowledged (review-e31709a7439e5bb2, review-2412ab4ad0f2165a); 4102c17 unreviewed (lens_context_budget_exceeded; behavior-preserving refactor; would need history rewrite to split).
 - Decisions (G1): an OR group of XXX0000 plus only unparsable tokens is the `all` rule (fail closed, warned); assignCredits is a maximum bipartite matching (Kuhn) with the old preference as tie-break; `doc()` reads saved progress before creating an empty doc; unmarking an exam-credited course explains how to remove it; T7u undo hook left as a TODO in importers.js.
 
+- G1 review (RDD, per-commit worktrees, all consent granted, all APPROVED + acknowledged): 565215f review-e02db09cfdd84cdb, bd5e467 review-01df86160e0255f7, 0addba8 review-9776d159c8662256, 06258a0 review-4c4bbbc8df3ebfdd, 46e482b review-7a89aeac07fc3d4a, c241e1a..7752fc6 review-b6b4d8ca23e038f7. bb575ce (generated index.html) and d92e61b (docs) not separately reviewed. Reviewed boundary → d92e61b. Advisory findings: odd/reviews/2026-12-03-g1-advisory-findings.md.
+- [ ] F2 Fix G0+G1 advisory findings (store/programs/records/exams/status/app). Route: parallel writer alongside G2 (file-disjoint).
+
 ## Next step
-G2 (parallel writers): T5u map, T6u dashboard (use ctx.summary()), T7u marker (owns undo for imports; see TODO(T7u) in src/ui/importers.js).
+G2 (T5u map, T6u dashboard, T7u marker) + F2 in parallel.
