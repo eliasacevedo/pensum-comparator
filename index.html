@@ -125,8 +125,10 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
    * "," = AND, "/" = OR (binds tighter than ","). Parentheses are stripped.
    * Tokens that are not /^[A-Z]{3}\d{4}$/ are dropped and reported as warnings.
    * A token XXX0000 sets `all` (all required courses + all elective slots done) only when it
-   * stands alone in its AND part. Inside an OR group ("IDI0000 / ABC1234") it has no defined
-   * meaning: it is ignored with a warning and the remaining alternatives are kept.
+   * stands alone in its AND part. Inside an OR group ("XXX0000 / ABC1234") it has no defined
+   * meaning: it is ignored with a warning and the remaining alternatives are kept. If nothing
+   * parsable remains ("XXX0000 / bpLEMI-12"), the group would be empty and silently pass, so it
+   * fails closed: it is treated as the `all` rule, with a warning.
    * Returns { groups: string[][], all: boolean, warnings: string[] }.
    */
   function parsePrereq(raw) {
@@ -140,11 +142,12 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       // Strip spaces and dashes only: lowercase tokens must still fail the regex.
       const strip = (t) => t.replace(/[\s-]/g, '');
       const inOr = andPart.split('/').filter((t) => strip(t)).length > 1;
+      let allInOr = false;
       for (const tokenRaw of andPart.split('/')) {
         const token = strip(tokenRaw);
         if (!token) continue;
         if (ALL_RE.test(token)) {
-          if (inOr) warnings.push('Ignored "' + token + '" inside an OR group');
+          if (inOr) { warnings.push('Ignored "' + token + '" inside an OR group'); allInOr = true; }
           else all = true;
           continue;
         }
@@ -154,7 +157,10 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
         }
         if (!group.includes(token)) group.push(token);
       }
-      if (!group.length) continue;
+      if (!group.length) {
+        if (allInOr) { all = true; warnings.push('OR group has no usable alternative besides XXX0000: treated as "all required courses"'); }
+        continue;
+      }
       const key = group.slice().sort().join('|');
       if (seen.has(key)) continue;
       seen.add(key);
@@ -368,15 +374,17 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   /**
    * Equivalence is not transitive, so a hub source code (LET0130) can match several target
    * courses. Each source entry may credit only one of them and each target is credited by
-   * only one source. Deterministic and independent of input order: candidate pairs are sorted
-   * by exact code match, then target credits (desc), target code, source grade (desc), source
-   * code, and assigned greedily.
+   * only one source. The assignment is a maximum bipartite matching (as many courses credited
+   * as possible). Deterministic and independent of input order: candidate pairs are ranked by
+   * exact code match, then target credits (desc), target code, source grade (desc), source
+   * code, and that ranking decides among equally large matchings.
    * @param targets non-slot courses of the target program
    * @param sources [{code, grade?}] unique by code
    * @returns { byTarget: Map targetCode -> source, bySource: Map sourceCode -> target course }
    */
   function assignCredits(ctx, targets, sources) {
     const byCode = new Map(targets.map((t) => [normCode(t.code), t]));
+    const gv = (g) => (g == null ? -1 : g);
     const pairs = [];
     for (const s of sources) {
       const sc = normCode(s.code);
@@ -385,15 +393,34 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
         if (t) pairs.push({ s, sc, t, exact: x === sc });
       }
     }
-    const gv = (g) => (g == null ? -1 : g);
-    pairs.sort((a, b) => (Number(b.exact) - Number(a.exact)) || (b.t.credits - a.t.credits) || cmp(a.t.code, b.t.code) || (gv(b.s.grade) - gv(a.s.grade)) || cmp(a.sc, b.sc));
+    const prefer = (a, b) => (Number(b.exact) - Number(a.exact)) || (b.t.credits - a.t.credits) || cmp(a.t.code, b.t.code) || (gv(b.s.grade) - gv(a.s.grade)) || cmp(a.sc, b.sc);
+    pairs.sort(prefer);
+    // Maximum bipartite matching (Kuhn). Sources are tried in order of their best pair and each
+    // tries its targets in preference order, so the result is deterministic and, among maximum
+    // matchings, favours the preferred pairs. A free target is taken before one is re-routed.
+    const adj = new Map(); // source code -> pairs, best first
+    const order = []; // source codes, best pair first
+    for (const p of pairs) {
+      if (!adj.has(p.sc)) { adj.set(p.sc, []); order.push(p.sc); }
+      adj.get(p.sc).push(p);
+    }
+    const owner = new Map(); // target code -> pair
+    const augment = (sc, seen) => {
+      const list = adj.get(sc);
+      for (const p of list) {
+        if (!seen.has(p.t.code) && !owner.has(p.t.code)) { seen.add(p.t.code); owner.set(p.t.code, p); return true; }
+      }
+      for (const p of list) {
+        if (seen.has(p.t.code)) continue;
+        seen.add(p.t.code);
+        if (augment(owner.get(p.t.code).sc, seen)) { owner.set(p.t.code, p); return true; }
+      }
+      return false;
+    };
+    for (const sc of order) augment(sc, new Set());
     const byTarget = new Map();
     const bySource = new Map();
-    for (const p of pairs) {
-      if (byTarget.has(p.t.code) || bySource.has(p.sc)) continue;
-      byTarget.set(p.t.code, p.s);
-      bySource.set(p.sc, p.t);
-    }
+    for (const [tc, p] of owner) { byTarget.set(tc, p.s); bySource.set(p.sc, p.t); }
     return { byTarget, bySource };
   }
 
@@ -538,11 +565,12 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       const prev = failedBy.get(code);
       if (!prev || (prev.invalid && !invalid) || (!invalid && !prev.invalid && row.grade != null && (prev.grade == null || row.grade > prev.grade))) failedBy.set(code, row);
     }
+    const entryCredits = creditsFromEntries(entries); // credits recorded on the entry itself
     const srcInfo = (code) => {
       const sp = opts.sourceProgramId && ctx.byId.get(opts.sourceProgramId);
       const own = sp && sp.courses.find((c) => normCode(c.code) === normCode(code));
       const info = own || ctx.courseInfo(code);
-      return { name: info ? info.name : null, credits: info ? info.credits : null };
+      return { name: info ? info.name : null, credits: info ? info.credits : entryCredits[normCode(code)] != null ? entryCredits[normCode(code)] : null };
     };
 
     const targetCourses = target.courses.filter((c) => !isSlot(c));
@@ -581,7 +609,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       const info = srcInfo(e.code);
       nonTransferring.push({ code: e.code, grade: e.grade, name: info.name, credits: info.credits == null ? ASSUMED_OTHER_CREDITS : info.credits, assumed: info.credits == null });
     }
-    const status = programStatus(ctx, target.id, new Set(best.keys()));
+    const status = programStatus(ctx, target.id, new Set(best.keys()), { creditsByCode: entryCredits });
     const totalRequiredCredits = targetCourses.filter((c) => c.kind === 'required').reduce((a, c) => a + c.credits, 0);
     const convalidatedCredits = convalidated.filter((x) => x.target.kind === 'required').reduce((a, x) => a + x.target.credits, 0);
     return {
@@ -710,7 +738,50 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   const PROGRESS_SCHEMA = 'pensum-comparator/progress@1';
 
   function emptyProgress(programId, university) {
-    return { schema: PROGRESS_SCHEMA, university: university || 'UASD', programId: programId || null, passingGrade: DEFAULT_PASSING_GRADE, completed: [], plan: { term: null, sections: [] }, interested: [] };
+    return { schema: PROGRESS_SCHEMA, university: university || 'UASD', programId: programId || null, passingGrade: DEFAULT_PASSING_GRADE, completed: [], plan: { term: null, sections: [] }, interested: [], exams: [] };
+  }
+
+  // Entry fields beyond code/grade/term that must survive import, merge and persistence.
+  const ENTRY_VIA_VALUES = ['passed', 'convalidated', 'exam'];
+  const ENTRY_SOURCE_VALUES = ['manual', 'record', 'exam'];
+
+  /** Copies the optional entry fields (via, source, credits, recordCode, examId, rawGrade) that are valid. */
+  function copyEntryExtras(raw, entry) {
+    if (ENTRY_VIA_VALUES.includes(raw.via)) entry.via = raw.via;
+    if (ENTRY_SOURCE_VALUES.includes(raw.source)) entry.source = raw.source;
+    const cr = Number(raw.credits);
+    if (raw.credits != null && raw.credits !== '' && Number.isFinite(cr) && cr > 0) entry.credits = cr;
+    if (typeof raw.recordCode === 'string' && raw.recordCode) entry.recordCode = raw.recordCode;
+    if (typeof raw.examId === 'string' && raw.examId) entry.examId = raw.examId;
+    if (raw.rawGrade != null && raw.rawGrade !== '' && entry.rawGrade === undefined) entry.rawGrade = String(raw.rawGrade);
+    return entry;
+  }
+
+  /** Passed-exam records [{examId, passedAt?, score?}] from untrusted input; invalid items are dropped. */
+  function cleanExamRecords(raw) {
+    const seen = new Set();
+    const out = [];
+    for (const x of Array.isArray(raw) ? raw : []) {
+      if (!x || typeof x !== 'object' || x.examId == null || x.examId === '' || seen.has(String(x.examId))) continue;
+      seen.add(String(x.examId));
+      const e = { examId: String(x.examId) };
+      if (x.passedAt != null && x.passedAt !== '') e.passedAt = String(x.passedAt);
+      if (x.score != null && x.score !== '' && Number.isFinite(Number(x.score))) e.score = Number(x.score);
+      out.push(e);
+    }
+    return out;
+  }
+
+  /** {CODE: credits} from entries that carry their own credits (e.g. other-department records). */
+  function creditsFromEntries(entries) {
+    const out = {};
+    for (const e of entries || []) {
+      if (!e || typeof e !== 'object') continue;
+      const cr = Number(e.credits);
+      const code = normCode(e.code);
+      if (code && Number.isFinite(cr) && cr > 0) out[code] = cr;
+    }
+    return out;
   }
 
   /** Ranks entries for merging/dedup: passing beats failing/invalid, then higher grade. */
@@ -742,6 +813,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       if (!prev || betterEntry(e, prev, b.passingGrade)) byCode.set(e.code, JSON.parse(JSON.stringify(e)));
     }
     b.completed = [...byCode.values()];
+    b.exams = cleanExamRecords([...(b.exams || []), ...(inc.exams || [])]); // base wins on the same examId
     b.interested = [...new Set([...(b.interested || []), ...(inc.interested || [])])];
     const sections = new Map((b.plan.sections || []).map((s) => [normCode(s.courseCode), s]));
     for (const s of (inc.plan && inc.plan.sections) || []) sections.set(normCode(s.courseCode), { ...s });
@@ -842,6 +914,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
         warnings.push('Invalid grade "' + raw.grade + '" for ' + code + ' (entry kept, not counted as passed)');
       } else entry.grade = g;
       if (raw.term) entry.term = String(raw.term);
+      copyEntryExtras(raw, entry);
       const prev = byCode.get(code);
       if (!prev || betterEntry(entry, prev, progress.passingGrade)) byCode.set(code, entry);
     }
@@ -853,6 +926,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
         .filter((s) => s && s.courseCode && s.section != null)
         .map((s) => ({ courseCode: normCode(s.courseCode), section: String(s.section) })),
     };
+    progress.exams = cleanExamRecords(doc.exams);
     progress.interested = [...new Set((Array.isArray(doc.interested) ? doc.interested : []).map(normCode).filter(Boolean))];
     const unknownCodes = ctx ? progress.completed.map((e) => e.code).filter((c) => !ctx.isKnownCode(c)) : [];
     return { ok: true, progress, warnings, unknownCodes, error: null };
@@ -884,9 +958,427 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     ASSUMED_OTHER_CREDITS, TIER_CUTS, DAYS, SECTIONS_SCHEMA, PROGRESS_SCHEMA,
     buildContext, parseGrade, passingEntries, passedCodes, computeImportance, descendantsOf,
     programStatus, formatMissing, convalidate, normalizeSections, detectConflicts, planCredits,
-    emptyProgress, parseProgress, parsePaste,
+    emptyProgress, parseProgress, parsePaste, cleanExamRecords, creditsFromEntries,
     DEFAULT_PASSING_GRADE, parsePassingGrade, assignCredits, mergeProgress, setPassed, setGrade, toggleInterest, sanitizeStore,
   });
+})(globalThis);
+
+/*
+ * Pensum Comparator core / exams: convalidation exams (pure logic, no DOM, no I/O).
+ *
+ * Owner: T9u. Loads after base.js (uses PensumCore.normCode, buildContext, passingEntries,
+ * passedCodes, programStatus).
+ *
+ * A student can record which convalidation exams they passed. Exam definitions are DATA and
+ * USER-DEFINED: no official UASD source was found for P-LEMI / P-LEMF / P-PSIC, so the built-in
+ * list is empty and every definition carries a source/confidence field.
+ *
+ * Exam definition (schema 'pensum-comparator/exam@1'):
+ *   { schema, id, university, programIds: ['P-LEMI'] | ['*'], name,
+ *     grants: [{ code, credits? }],                 // courses always exempted
+ *     levelRule?: { type: 'score-bands', bands: [{ min, max?, grants: [code] }] },
+ *     requirements?, maxAttempts?,
+ *     source: { kind: 'official'|'student-reported'|'user', url?, note?, verifiedAt? } }
+ * Passed exams live in the progress doc: doc.exams = [{ examId, passedAt?, score? }].
+ *
+ * Exports (PensumCore):
+ *   EXAM_SCHEMA, EXAMS_FILE_SCHEMA, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP
+ *   validateExam(def, ctx?) -> { ok, exam, errors, warnings }
+ *   validateExams(list, ctx?) -> { exams, errors, warnings }       (reports duplicate ids)
+ *   examAppliesTo(exam, programId) -> boolean
+ *   grantedCodes(exam, passedRecord?) -> [{ code, credits?, via }]  (honours score bands)
+ *   setExamDefs(list) / getExamDefs()                              (active definitions registry)
+ *   examEntries(program, doc, examDefs?, ctx?) -> [{ code, via:'exam', source:'exam', examId }]
+ *   effectiveCompleted(program, doc, examDefs?, ctx?) -> doc.completed + exam entries (hook for base)
+ *   statusWithExams(ctx, programId, doc, examDefs?) -> { status, base, entries, newlyAvailable }
+ *   examLimits(program, doc, examDefs?, entries?, ctx?) -> [{ level, kind, message }]
+ *   setExamPassed(doc, examId, { passedAt?, score? }) / clearExamPassed(doc, examId)
+ *   serializeExams(list) / parseExamsFile(text, ctx?) / mergeExams(existing, incoming)
+ *   parseBandsText(text) -> { bands, errors } / formatBandsText(levelRule) -> string   (form helpers)
+ */
+(function (root) {
+  'use strict';
+  const C = root.PensumCore = root.PensumCore || {};
+  const { normCode, CODE_RE } = C;
+
+  const EXAM_SCHEMA = 'pensum-comparator/exam@1';
+  const EXAMS_FILE_SCHEMA = 'pensum-comparator/exams@1';
+  const EXAM_SOURCE_KINDS = ['official', 'student-reported', 'user'];
+  /** External-convalidation cap (UASD DVET): max share of the pensum credits. */
+  const EXTERNAL_CAP = 0.49;
+  const DVET_URL = 'https://uasd.edu.do/revalida/proceso-de-revalida/';
+
+  /**
+   * Built-in exam definitions: intentionally EMPTY. Research (2026-12-03) found no official UASD
+   * source describing convalidation exams for P-LEMI / P-LEMF / P-PSIC, and we never ship invented
+   * exams. Students add their own (or import a shared file); each carries a source field.
+   */
+  const BUILTIN_EXAMS = [];
+
+  const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const str = (v) => (v == null ? '' : String(v).trim());
+  const num = (v) => (v === '' || v == null ? null : Number.isFinite(Number(v)) ? Number(v) : NaN);
+
+  function normGrant(g, errors, where) {
+    const raw = isObj(g) ? g.code : g;
+    const code = normCode(raw);
+    if (!CODE_RE.test(code)) { errors.push(where + ': invalid course code "' + str(raw) + '"'); return null; }
+    const out = { code };
+    if (isObj(g) && g.credits != null && g.credits !== '') {
+      const cr = num(g.credits);
+      if (!(cr > 0)) errors.push(where + ': credits of ' + code + ' must be a positive number'); else out.credits = cr;
+    }
+    return out;
+  }
+
+  /** Course of `program` that `code` maps to (same code or an equivalent), else null. */
+  function programCourse(ctx, program, code) {
+    const eq = ctx.eqOf(code);
+    return program.courses.find((c) => c.kind !== 'elective-slot' && eq.has(normCode(c.code))) || null;
+  }
+
+  /** Validate and normalize one definition. Unknown codes in a program are warnings, bad shape is an error. */
+  function validateExam(def, ctx) {
+    const errors = [], warnings = [];
+    if (!isObj(def)) return { ok: false, exam: null, errors: ['Exam definition must be an object.'], warnings };
+    const id = str(def.id);
+    if (!id) errors.push('Exam id is required.');
+    const name = str(def.name);
+    const label = 'Exam "' + (id || name || '?') + '"';
+    if (!name) errors.push(label + ': name is required.');
+    let programIds = Array.isArray(def.programIds) ? def.programIds.map(str).filter(Boolean) : [];
+    if (!programIds.length) errors.push(label + ': programIds must list at least one program id or "*".');
+    if (programIds.includes('*')) programIds = ['*'];
+    const grants = [];
+    const seen = new Set();
+    for (const g of Array.isArray(def.grants) ? def.grants : []) {
+      const n = normGrant(g, errors, label);
+      if (!n) continue;
+      if (seen.has(n.code)) { warnings.push(label + ': duplicate grant ' + n.code + ' ignored.'); continue; }
+      seen.add(n.code); grants.push(n);
+    }
+    let levelRule = null;
+    if (def.levelRule != null) {
+      const lr = def.levelRule;
+      if (!isObj(lr) || lr.type !== 'score-bands' || !Array.isArray(lr.bands) || !lr.bands.length) {
+        errors.push(label + ': levelRule must be { type: "score-bands", bands: [...] } with at least one band.');
+      } else {
+        const bands = [];
+        lr.bands.forEach((b, i) => {
+          const where = label + ' band ' + (i + 1);
+          const min = isObj(b) ? num(b.min) : null, max = isObj(b) ? num(b.max) : null;
+          if (min === null || Number.isNaN(min)) { errors.push(where + ': min must be a number.'); return; }
+          if (Number.isNaN(max)) { errors.push(where + ': max must be a number.'); return; }
+          if (max !== null && max < min) { errors.push(where + ': max is lower than min.'); return; }
+          const gs = [];
+          for (const code of Array.isArray(b.grants) ? b.grants : []) {
+            const n = normGrant(code, errors, where);
+            if (n && !gs.includes(n.code)) gs.push(n.code);
+          }
+          bands.push(max === null ? { min, grants: gs } : { min, max, grants: gs });
+        });
+        if (bands.length) levelRule = { type: 'score-bands', bands: bands.sort((a, b) => a.min - b.min) };
+      }
+    }
+    if (!grants.length && !levelRule) errors.push(label + ': the exam must grant at least one course (grants) or define levelRule bands.');
+    const maxAttempts = def.maxAttempts == null || def.maxAttempts === '' ? null : num(def.maxAttempts);
+    if (maxAttempts !== null && !(Number.isInteger(maxAttempts) && maxAttempts > 0)) errors.push(label + ': maxAttempts must be a positive integer.');
+    const sIn = isObj(def.source) ? def.source : {};
+    let kind = str(sIn.kind) || 'user';
+    if (!EXAM_SOURCE_KINDS.includes(kind)) { warnings.push(label + ': unknown source kind "' + kind + '", using "user".'); kind = 'user'; }
+    const source = { kind };
+    for (const k of ['url', 'note', 'verifiedAt']) if (str(sIn[k])) source[k] = str(sIn[k]);
+    if (kind === 'official' && !source.url) warnings.push(label + ': an "official" exam should cite a source url.');
+
+    if (errors.length) return { ok: false, exam: null, errors, warnings };
+    const exam = { schema: EXAM_SCHEMA, id, university: str(def.university) || 'UASD', programIds, name, grants };
+    if (levelRule) exam.levelRule = levelRule;
+    if (str(def.requirements)) exam.requirements = str(def.requirements);
+    if (maxAttempts !== null) exam.maxAttempts = maxAttempts;
+    exam.source = source;
+
+    if (ctx && ctx.programs) {
+      const progs = programIds.includes('*') ? ctx.programs : programIds.map((p) => ctx.byId.get(p)).filter(Boolean);
+      for (const pid of programIds) if (pid !== '*' && !ctx.byId.has(pid)) warnings.push(label + ': unknown program "' + pid + '".');
+      const allCodes = [...grants.map((g) => g.code), ...(levelRule ? levelRule.bands.flatMap((b) => b.grants) : [])];
+      for (const code of new Set(allCodes)) {
+        if (!ctx.isKnownCode(code)) { warnings.push(label + ': ' + code + ' is not a known course in any loaded program.'); continue; }
+        if (programIds.includes('*')) continue;
+        for (const p of progs) if (!programCourse(ctx, p, code)) warnings.push(label + ': ' + code + ' is not part of ' + p.id + ' (it will be ignored there).');
+      }
+    }
+    return { ok: true, exam, errors, warnings };
+  }
+
+  /** Validate a list: invalid ones are dropped with errors; duplicate ids keep the first. */
+  function validateExams(list, ctx) {
+    const exams = [], errors = [], warnings = [];
+    const ids = new Set();
+    for (const def of Array.isArray(list) ? list : []) {
+      const r = validateExam(def, ctx);
+      warnings.push(...r.warnings);
+      if (!r.ok) { errors.push(...r.errors); continue; }
+      if (ids.has(r.exam.id)) { errors.push('Duplicate exam id "' + r.exam.id + '": the later definition was ignored.'); continue; }
+      ids.add(r.exam.id); exams.push(r.exam);
+    }
+    return { exams, errors, warnings };
+  }
+
+  const examAppliesTo = (exam, programId) => !!exam && (exam.programIds.includes('*') || exam.programIds.includes(programId));
+
+  /** Codes an exam grants for a passed record. Score bands apply only when a score is recorded. */
+  function grantedCodes(exam, rec) {
+    const out = [];
+    const seen = new Set();
+    const add = (code, credits, via) => { if (!seen.has(code)) { seen.add(code); out.push(credits != null ? { code, credits, via } : { code, via }); } };
+    for (const g of exam.grants || []) add(g.code, g.credits, 'grant');
+    if (exam.levelRule) {
+      const score = rec && rec.score != null && rec.score !== '' ? Number(rec.score) : NaN;
+      if (Number.isFinite(score)) {
+        // The highest band whose range contains the score decides.
+        const hit = exam.levelRule.bands.filter((b) => score >= b.min && (b.max == null || score <= b.max)).pop();
+        if (hit) for (const code of hit.grants) add(code, undefined, 'band');
+      }
+    }
+    return out;
+  }
+
+  // ---- active definitions registry (set by the UI, read by the base hook) ----
+
+  let activeDefs = BUILTIN_EXAMS.slice();
+  function setExamDefs(list) { activeDefs = validateExams([...BUILTIN_EXAMS, ...(list || [])]).exams; return activeDefs; }
+  const getExamDefs = () => activeDefs;
+
+  // ---- entries ----
+
+  const passedRecords = (doc) => (doc && Array.isArray(doc.exams) ? doc.exams : []).filter((r) => r && str(r.examId));
+
+  /**
+   * Synthetic progress entries for the courses granted by passed exams. A real passed entry (or an
+   * equivalent) wins; the first exam granting a course wins; codes outside the program are skipped.
+   * `entry.code` is the program's own course code.
+   */
+  function examEntries(program, doc, examDefs, ctx) {
+    const defs = examDefs || activeDefs;
+    const cx = ctx || C.buildContext([program]);
+    const real = new Set(C.passingEntries((doc && doc.completed) || [], doc && doc.passingGrade).keys());
+    const byId = new Map(defs.map((e) => [e.id, e]));
+    const out = [];
+    const taken = new Set();
+    for (const rec of passedRecords(doc)) {
+      const exam = byId.get(str(rec.examId));
+      if (!exam || !examAppliesTo(exam, program.id)) continue;
+      for (const g of grantedCodes(exam, rec)) {
+        const course = programCourse(cx, program, g.code);
+        if (!course) continue;
+        const code = normCode(course.code);
+        if (cx.anyIn(code, real) || cx.anyIn(code, taken)) continue;
+        taken.add(code);
+        out.push({ code, via: 'exam', source: 'exam', examId: exam.id });
+      }
+    }
+    return out;
+  }
+
+  /** doc.completed plus the exam-granted entries. Exam entries carry no grade (not in the average). */
+  function effectiveCompleted(program, doc, examDefs, ctx) {
+    return [...((doc && doc.completed) || []), ...examEntries(program, doc, examDefs, ctx)];
+  }
+
+  /** Program status with exam entries merged in, and what the exams newly unlock. */
+  function statusWithExams(ctx, programId, doc, examDefs) {
+    const program = ctx.byId.get(programId);
+    const cr = { creditsByCode: C.creditsFromEntries(doc.completed) };
+    const base = C.programStatus(ctx, programId, C.passedCodes(doc.completed, doc.passingGrade), cr);
+    const entries = examEntries(program, doc, examDefs, ctx);
+    const status = C.programStatus(ctx, programId, C.passedCodes([...doc.completed, ...entries], doc.passingGrade), cr);
+    const before = new Set(base.available.map((r) => r.code));
+    return { status, base, entries, newlyAvailable: status.available.filter((r) => !before.has(r.code)) };
+  }
+
+  // ---- limits ----
+
+  const programCreditTotal = (program) => program.courses.reduce((a, c) => a + (c.kind === 'elective' ? 0 : Number(c.credits) || 0), 0);
+
+  /**
+   * Warnings about exam grants. `entries` = the exam entries (default: computed). Entries of the doc
+   * flagged via/source 'convalidation' count as "other convalidations" toward the cap.
+   * Levels: 'warn' | 'info'.
+   */
+  function examLimits(program, doc, examDefs, entries, ctx) {
+    const defs = examDefs || activeDefs;
+    const cx = ctx || C.buildContext([program]);
+    const out = [];
+    const byId = new Map(defs.map((e) => [e.id, e]));
+    const all = entries || examEntries(program, doc, defs, cx);
+    const credits = (code) => { const c = programCourse(cx, program, code); return c ? Number(c.credits) || 0 : 0; };
+
+    const claimed = new Map(); // program course code -> [exam names]
+    for (const rec of passedRecords(doc)) {
+      const exam = byId.get(str(rec.examId));
+      if (!exam) { out.push({ level: 'warn', kind: 'unknown-exam', message: 'Passed exam "' + rec.examId + '" has no definition (import or re-create it).' }); continue; }
+      if (!examAppliesTo(exam, program.id)) { out.push({ level: 'warn', kind: 'not-applicable', message: '"' + exam.name + '" is not defined for ' + program.id + '; its courses are ignored here.' }); continue; }
+      if (exam.levelRule && (rec.score == null || rec.score === '')) out.push({ level: 'info', kind: 'score-missing', message: '"' + exam.name + '" decides courses by score; record the score to apply its bands.' });
+      for (const g of grantedCodes(exam, rec)) {
+        const course = programCourse(cx, program, g.code);
+        if (!course) continue;
+        const k = normCode(course.code);
+        claimed.set(k, [...(claimed.get(k) || []), exam.name]);
+      }
+    }
+    for (const [code, names] of claimed) {
+      if (names.length > 1) out.push({ level: 'warn', kind: 'granted-twice', message: code + ' is granted by more than one exam (' + names.join(', ') + '); it counts once.' });
+    }
+    const realPassed = new Set(C.passingEntries(doc.completed || [], doc.passingGrade).keys());
+    for (const code of claimed.keys()) {
+      if (cx.anyIn(code, realPassed)) out.push({ level: 'info', kind: 'already-passed', message: code + ' is already passed with a real record; the exam grant adds nothing.' });
+    }
+
+    const isConv = (e) => e && (e.via === 'convalidation' || e.source === 'convalidation');
+    const examCredits = all.filter((e) => e.via === 'exam' || e.source === 'exam').reduce((a, e) => a + credits(e.code), 0);
+    const otherCredits = [...(doc.completed || []), ...all].filter(isConv).reduce((a, e) => a + credits(e.code), 0);
+    const total = programCreditTotal(program);
+    const cap = Math.floor(total * EXTERNAL_CAP);
+    const used = examCredits + otherCredits;
+    const pct = Math.round(EXTERNAL_CAP * 100);
+    if (total && used > cap) {
+      out.push({ level: 'warn', kind: 'cap', message: used + ' credits by exam/convalidation exceed ' + pct + '% of the pensum (' + cap + ' of ' + total + '). External convalidation rule (UASD DVET, ' + DVET_URL + ') - may not apply to internal exams.' });
+    } else if (total && used > 0) {
+      out.push({ level: 'info', kind: 'cap-usage', message: used + ' of ' + cap + ' credits (' + pct + '% of ' + total + ') used by exam/convalidation. External convalidation rule (UASD DVET) - may not apply to internal exams.' });
+    }
+    return out;
+  }
+
+  // ---- progress doc editing ----
+
+  function setExamPassed(doc, examId, info) {
+    const id = str(examId);
+    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => r.examId !== id);
+    const rec = { examId: id };
+    if (info && str(info.passedAt)) rec.passedAt = str(info.passedAt);
+    if (info && info.score != null && info.score !== '' && Number.isFinite(Number(info.score))) rec.score = Number(info.score);
+    doc.exams.push(rec);
+    return doc;
+  }
+  function clearExamPassed(doc, examId) {
+    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => r.examId !== str(examId));
+    return doc;
+  }
+
+  // ---- import / export ----
+
+  const serializeExams = (list) => ({ schema: EXAMS_FILE_SCHEMA, exams: validateExams(list).exams });
+
+  function parseExamsFile(text, ctx) {
+    let data;
+    try { data = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { return { ok: false, exams: [], errors: ['Not valid JSON: ' + e.message], warnings: [] }; }
+    if (!isObj(data) || data.schema !== EXAMS_FILE_SCHEMA) return { ok: false, exams: [], errors: ['Not an exam definitions file (expected schema "' + EXAMS_FILE_SCHEMA + '").'], warnings: [] };
+    if (!Array.isArray(data.exams)) return { ok: false, exams: [], errors: ['"exams" must be a list.'], warnings: [] };
+    const r = validateExams(data.exams, ctx);
+    return { ok: r.exams.length > 0 || !r.errors.length, ...r };
+  }
+
+  /** Incoming definitions replace existing ones with the same id. */
+  function mergeExams(existing, incoming) {
+    const map = new Map((existing || []).map((e) => [e.id, e]));
+    const replaced = [];
+    for (const e of incoming || []) { if (map.has(e.id)) replaced.push(e.id); map.set(e.id, e); }
+    return { exams: [...map.values()], replaced };
+  }
+
+  /** Form helper: one band per line, "min-max: CODE, CODE" or "min+: CODE" (open-ended). */
+  function parseBandsText(text) {
+    const bands = [], errors = [];
+    String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).forEach((line, i) => {
+      const m = /^(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?)|\+)?\s*:\s*(.*)$/.exec(line);
+      if (!m) { errors.push('Band line ' + (i + 1) + ' must look like "50-79: IDI0230, IDI0240" or "80+: IDI0230".'); return; }
+      const grants = m[3].split(/[\s,;]+/).filter(Boolean);
+      bands.push(m[2] != null ? { min: Number(m[1]), max: Number(m[2]), grants } : { min: Number(m[1]), grants });
+    });
+    return { bands, errors };
+  }
+  function formatBandsText(levelRule) {
+    return ((levelRule && levelRule.bands) || []).map((b) => b.min + (b.max != null ? '-' + b.max : '+') + ': ' + b.grants.join(', ')).join('\n');
+  }
+
+  Object.assign(C, {
+    parseBandsText, formatBandsText,
+    EXAM_SCHEMA, EXAMS_FILE_SCHEMA, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP,
+    validateExam, validateExams, examAppliesTo, grantedCodes, setExamDefs, getExamDefs,
+    examEntries, effectiveCompleted, statusWithExams, examLimits,
+    setExamPassed, clearExamPassed, serializeExams, parseExamsFile, mergeExams,
+  });
+})(globalThis);
+
+/*
+ * Pensum Comparator core / migrate: persisted-document migration. Pure, no DOM, no storage.
+ * Owner: T3u.
+ *
+ * PensumCore.migrate(doc, opts?) -> doc          v1 -> v2; idempotent on v2; anything else is
+ *                                                returned untouched (same object).
+ * PensumCore.migrateInfo(doc, opts?) -> { doc, kind, migrated, warning }
+ *     kind: 'progress' (v1 progress doc -> v2 progress doc)
+ *           'store'    (v1 store {current, docs} -> v2 bundle {schema:2, settings, progress:{id: doc}})
+ *           'v2'       (already v2, returned as-is)
+ *           'unsupported' (future/unknown schema or not an object: returned as-is, `warning` set)
+ *     opts.now  ISO string used for updatedAt when a v1 doc has none (default null: stays pure).
+ * Also: SCHEMA_V1, SCHEMA_V2, ENTRY_VIA, ENTRY_SOURCE, migrateEntry(e).
+ */
+(function (root) {
+  'use strict';
+  const SCHEMA_V1 = 'pensum-comparator/progress@1';
+  const SCHEMA_V2 = 2;
+  const ENTRY_VIA = ['passed', 'convalidated', 'exam'];
+  const ENTRY_SOURCE = ['manual', 'record', 'exam'];
+  const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+
+  /** Entry -> v2 entry. Missing/unknown `via` becomes 'passed'; unknown `source` is dropped. */
+  function migrateEntry(e) {
+    const src = isObj(e) ? e : { code: e };
+    const out = { ...src };
+    out.via = ENTRY_VIA.includes(src.via) ? src.via : 'passed';
+    if ('source' in out && !ENTRY_SOURCE.includes(out.source)) delete out.source;
+    return out;
+  }
+
+  function progressV1toV2(doc, opts) {
+    const out = { ...doc };
+    out.schema = SCHEMA_V2;
+    out.programId = typeof doc.programId === 'string' && doc.programId ? doc.programId : null;
+    out.completed = (Array.isArray(doc.completed) ? doc.completed : []).map(migrateEntry);
+    out.plan = doc.plan && typeof doc.plan === 'object' ? doc.plan : { term: null, sections: [] };
+    out.interested = Array.isArray(doc.interested) ? doc.interested.slice() : [];
+    out.exams = Array.isArray(doc.exams) ? doc.exams.slice() : [];
+    out.updatedAt = typeof doc.updatedAt === 'string' ? doc.updatedAt : ((opts && opts.now) || null);
+    return out;
+  }
+
+  function migrateInfo(doc, opts) {
+    const unsupported = (warning) => ({ doc, kind: 'unsupported', migrated: false, warning });
+    if (!isObj(doc)) return unsupported('Not a document object; left untouched.');
+    const s = doc.schema;
+    if (s === SCHEMA_V2) return { doc, kind: 'v2', migrated: false, warning: null };
+    if (typeof s === 'number') return unsupported('Document schema ' + s + ' is newer than this app understands; left untouched.');
+    if (s === SCHEMA_V1 || (s === undefined && Array.isArray(doc.completed))) {
+      return { doc: progressV1toV2(doc, opts), kind: 'progress', migrated: true, warning: null };
+    }
+    if ((s === undefined || s === null) && isObj(doc.docs)) {
+      // v1 store: { current, docs: { programId: progressDoc } }
+      const progress = {};
+      for (const [id, d] of Object.entries(doc.docs)) {
+        if (isObj(d)) progress[id] = progressV1toV2({ ...d, programId: id }, opts);
+      }
+      const current = typeof doc.current === 'string' ? doc.current : null;
+      const cur = current && progress[current];
+      const settings = { schema: SCHEMA_V2, passingGrade: cur && cur.passingGrade != null ? cur.passingGrade : 70, creditCap: 18, theme: 'auto', currentProgram: current };
+      return { doc: { schema: SCHEMA_V2, settings, progress }, kind: 'store', migrated: true, warning: null };
+    }
+    return unsupported('Unrecognized document schema ' + JSON.stringify(s) + '; left untouched.');
+  }
+
+  function migrate(doc, opts) { return migrateInfo(doc, opts).doc; }
+
+  Object.assign(root.PensumCore = root.PensumCore || {}, { SCHEMA_V1, SCHEMA_V2, ENTRY_VIA, ENTRY_SOURCE, migrateEntry, migrate, migrateInfo });
 })(globalThis);
 
 /*
@@ -903,6 +1395,15 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
  *   upsertPrograms(existing, incoming) -> programs sorted by id (incoming replaces by id)
  *   summarize(program)                 -> one-line summary
  *   registerAdapter(adapter) / getAdapter(university) / adapterIds()
+ * In-app importer helpers (same rules as the CLI; see docs/programs.md):
+ *   detectInput(text)                  -> { ok, error, encoding, multiple, format, programs } (raw values)
+ *   parseProgramsInput(text, opts?)    -> { ok, errors, encoding, multiple, format, programs } (normalized + source)
+ *   withSource(program, kind)          -> program carrying source {kind, extractedAt, plan, sourceUrl, schema}
+ *   sourceOf(program) / describeSource(program)
+ *   previewSummary(program)            -> { courses, byKind, credits, semesters, thesis, warnings }
+ *   diffPrograms(old, new)             -> { added, removed, changed } course codes
+ *   uniqueId(id, takenIds)             -> '<id>~N' with the next free suffix
+ *   orphanedCodes(progressDoc, program)-> saved codes the program no longer lists
  *
  * University adapters live in src/core/adapters/<id>.js and call registerAdapter
  * (see docs/ARCHITECTURE.md). Contract:
@@ -1000,6 +1501,124 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       `], credits required=${sum('required')} slots=${sum('elective-slot')} thesis=${sum('thesis')} elective=${sum('elective')}, warnings=${warnings}`;
   }
 
+  // --- in-app importer helpers ---
+  const SOURCE_SCHEMA = 1;
+
+  /** True when every course already carries a parsed `prereq` object (a normalized program). */
+  function isNormalizedProgram(p) {
+    return !!p && Array.isArray(p.courses) && p.courses.length > 0 &&
+      p.courses.every((c) => c && c.prereq && typeof c.prereq === 'object' && Array.isArray(c.prereq.groups));
+  }
+
+  /**
+   * Autodetect the shape of pasted/loaded text: plain or double-encoded JSON, one program or an
+   * array, raw extract or normalized program. Never throws.
+   */
+  function detectInput(text) {
+    const t = String(text == null ? '' : text).replace(/^﻿/, '').trim();
+    if (!t) return { ok: false, error: 'Nothing to import.', programs: [] };
+    let v;
+    let encoding = 'plain';
+    try {
+      v = JSON.parse(t);
+      for (let i = 0; typeof v === 'string' && i < 5; i++) { v = JSON.parse(v); encoding = 'double'; }
+    } catch (e) {
+      return { ok: false, error: 'Not valid JSON (' + e.message + ').', programs: [] };
+    }
+    const multiple = Array.isArray(v);
+    const programs = toProgramList(v);
+    if (!programs.length || !programs.every((p) => p && typeof p === 'object' && !Array.isArray(p))) {
+      return { ok: false, error: 'Expected a program object or an array of programs.', programs: [] };
+    }
+    const format = programs.every(isNormalizedProgram) ? 'normalized' : 'raw';
+    return { ok: true, encoding, multiple, format, programs };
+  }
+
+  /**
+   * Detect + validate + normalize. A normalized program is re-normalized from its own fields
+   * (prereqRaw), so both formats go through the same rules as the CLI. Returns every error.
+   */
+  function parseProgramsInput(text, opts) {
+    const o = opts || {};
+    const d = detectInput(text);
+    if (!d.ok) return { ok: false, errors: [d.error], programs: [], encoding: null, multiple: false, format: null };
+    const errors = [];
+    const programs = [];
+    for (const p of d.programs) {
+      const ids = adapterIds();
+      const uni = o.university || p.university || (ids.length === 1 ? ids[0] : null);
+      const adapter = getAdapter(uni);
+      if (!adapter) { errors.push(`${p.id || '(no id)'}: no adapter for university "${uni}" (available: ${ids.join(', ')})`); continue; }
+      const errs = validateRawProgram(p, adapter);
+      if (errs.length) { errors.push(...errs); continue; }
+      const np = normalizeProgram(p, adapter);
+      if (programs.some((x) => x.id === np.id)) { errors.push(`duplicate program id "${np.id}" in the input`); continue; }
+      programs.push(withSource(np, 'imported'));
+    }
+    return { ok: !errors.length, errors, programs: errors.length ? [] : programs, encoding: d.encoding, multiple: d.multiple, format: d.format };
+  }
+
+  /** Attach source metadata (a new object; the program is not mutated). */
+  function withSource(p, kind) {
+    return { ...p, source: { kind, extractedAt: p.extractedAt ?? null, plan: p.plan ?? null, sourceUrl: p.sourceUrl ?? null, schema: SOURCE_SCHEMA } };
+  }
+  /** Source of any program; programs without one (built-ins from PENSUM_DATA) are 'builtin'. */
+  function sourceOf(p) {
+    return (p && p.source) || { kind: 'builtin', extractedAt: (p && p.extractedAt) ?? null, plan: (p && p.plan) ?? null, sourceUrl: (p && p.sourceUrl) ?? null, schema: SOURCE_SCHEMA };
+  }
+  /** "UASD · plan 000012 · extracted 2026-12-03 · imported" */
+  function describeSource(p) {
+    const s = sourceOf(p);
+    return [p.university, s.plan != null && s.plan !== '' ? 'plan ' + s.plan : null,
+      s.extractedAt ? 'extracted ' + String(s.extractedAt).slice(0, 10) : null,
+      s.kind === 'imported' ? 'imported' : 'built-in'].filter(Boolean).join(' · ');
+  }
+
+  function previewSummary(p) {
+    const byKind = {};
+    const credits = { required: 0, 'elective-slot': 0, thesis: 0, elective: 0, total: 0 };
+    const sems = new Set();
+    let thesis = false;
+    const warnings = [];
+    for (const c of p.courses) {
+      byKind[c.kind] = (byKind[c.kind] || 0) + 1;
+      credits[c.kind] += c.credits;
+      credits.total += c.credits;
+      if (c.semester === 'thesis') thesis = true; else sems.add(c.semester);
+      for (const w of c.warnings || []) warnings.push(`${c.code}: ${w}`);
+    }
+    return { courses: p.courses.length, byKind, credits, semesters: sems.size, thesis, warnings };
+  }
+
+  const courseSig = (c) => JSON.stringify([c.name, c.credits, c.semester, c.kind, c.ht ?? 0, c.hp ?? 0, c.prereqRaw || '', [...(c.equivalents || [])].sort()]);
+  /** Course-code diff between an existing and an incoming program. */
+  function diffPrograms(oldP, newP) {
+    const a = new Map(oldP.courses.map((c) => [c.code, c]));
+    const b = new Map(newP.courses.map((c) => [c.code, c]));
+    const added = [], removed = [], changed = [];
+    for (const [code, c] of b) { if (!a.has(code)) added.push(code); else if (courseSig(a.get(code)) !== courseSig(c)) changed.push(code); }
+    for (const code of a.keys()) if (!b.has(code)) removed.push(code);
+    return { added, removed, changed };
+  }
+
+  /** Next free "<base>~N" (N >= 2) for `id`; a trailing ~N on `id` is replaced. */
+  function uniqueId(id, taken) {
+    const set = taken instanceof Set ? taken : new Set(taken || []);
+    const base = String(id).replace(/~\d+$/, '');
+    let n = 2;
+    while (set.has(base + '~' + n)) n++;
+    return base + '~' + n;
+  }
+
+  /** Codes saved in a progress doc (completed + interested) that `program` no longer lists. */
+  function orphanedCodes(doc, program) {
+    if (!doc) return [];
+    const known = new Set();
+    for (const c of program.courses) { known.add(c.code); for (const e of c.equivalents || []) known.add(e); }
+    const saved = [...(doc.completed || []).map((e) => e && e.code), ...(doc.interested || []).map((e) => (e && e.code) || e)];
+    return [...new Set(saved.filter((c) => typeof c === 'string' && c && !known.has(c)))].sort();
+  }
+
   // --- adapter registry ---
   const adapters = new Map();
   function registerAdapter(adapter) {
@@ -1009,39 +1628,793 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   const getAdapter = (university) => adapters.get(String(university || '').toUpperCase()) || null;
   const adapterIds = () => [...adapters.values()].map((a) => a.id);
 
-  Object.assign(Core, { decode, toProgramList, validateRawProgram, normalizeProgram, upsertPrograms, summarize, registerAdapter, getAdapter, adapterIds });
+  Object.assign(Core, { decode, toProgramList, validateRawProgram, normalizeProgram, upsertPrograms, summarize, registerAdapter, getAdapter, adapterIds,
+    detectInput, parseProgramsInput, withSource, sourceOf, describeSource, previewSummary, diffPrograms, uniqueId, orphanedCodes });
 })(globalThis);
 
 /*
- * Pensum Comparator core / records (STUB).
+ * Pensum Comparator core / records: grade-record parsing, matching and merging.
  *
- * Owner: T2u (grade-record importer). Future contents, pure functions on PensumCore:
- *   recordParsers = [{ id, detect(text) -> boolean, parse(text) -> { rows, errors } }]
- *   registerRecordParser(parser), a generic line-based parser (tab/CSV/multi-space),
- *   matching of parsed rows to program courses (code, equivalent, fuzzy name).
- * Tests live in tests/records.test.mjs. Load order: after base.js.
+ * Owner: T2u (grade-record importer). Pure functions on PensumCore, no DOM. Docs: docs/records.md.
+ * Load order: after base.js.
+ *
+ * Exports (on PensumCore):
+ *   recordParsers                        array of { id, label, detect(text) -> 0..1, parse(text, opts) -> { rows, columns, skipped } }
+ *   registerRecordParser(parser)         add / replace (by id) a parser
+ *   detectRecordParser(text)             -> { parser, confidence } (highest detect() wins)
+ *   parseRecord(text, { parserId?, columns? }) -> { parser, confidence, rows, columns, skipped }
+ *   normalizeRecordName(s), nameSimilarity(a, b)
+ *   analyzeRecord(rows, ctx, programId, { passingGrade?, fuzzyThreshold? })
+ *        -> { buckets: { matched, fuzzy, unmatched, failed }, counts, retakes, passingGrade }
+ *   defaultRecordSelection(analysis)     -> { fuzzy: {id: candidateIndex}, includeUnmatched, needsMapping: {id: true} }
+ *   buildRecordEntries(analysis, selection) -> { entries, counts }
+ *   applyRecordEntries(doc, entries, policy) -> { doc, stats }   policy: 'keepExisting' | 'overwrite'
+ *   summarizeRecordImport(counts, stats) -> string
  */
 (function (root) {
   'use strict';
-  const Core = root.PensumCore; // eslint-disable-line no-unused-vars
-  // Object.assign(Core, { ... });
+  const Core = root.PensumCore = root.PensumCore || {};
+  const { normCode, parsePassingGrade, mergeProgress, DEFAULT_PASSING_GRADE } = Core;
+
+  const FUZZY_THRESHOLD = 0.78;
+  const CANDIDATE_FLOOR = 0.6;
+  const AUTO_ACCEPT = 0.9;
+
+  // ---------------------------------------------------------------------
+  // Text helpers
+  // ---------------------------------------------------------------------
+
+  const CODE_RE = /(?<![A-Za-z0-9])([A-Z]{3})(?:-\s?|\s)?(\d{4})(?!\d)/g;
+  const TERM_NUM_RE = /(?<!\d)((?:19|20)\d{2})\s*[-\/.]\s*([1-3])(?!\d)/;
+  const ORD = { primer: 1, primero: 1, '1er': 1, first: 1, '1st': 1, segundo: 2, '2do': 2, second: 2, '2nd': 2, tercer: 3, tercero: 3, '3er': 3, third: 3, '3rd': 3 };
+  const TERM_WORD_RE = /\b(primer[o]?|segundo|tercer[o]?|1er|2do|3er|first|second|third|1st|2nd|3rd)\s+(?:semestre|cuatrimestre|trimestre|periodo|per[ií]odo|semester|term)\s*(?:de\s+|of\s+)?((?:19|20)\d{2})\b/i;
+  const TERM_WORD2_RE = /\b((?:19|20)\d{2})\s*[,\-]?\s*(?:semestre|periodo|per[ií]odo|semester|term|sem)\.?\s*([1-3])\b/i;
+  const TERM_SUMMER_RE = /\b(?:verano|summer)\s+((?:19|20)\d{2})\b/i;
+  const NUM_TOKEN_RE = /^\d{1,3}(?:[.,]\d{1,2})?$/;
+  const LETTER_RE = /^[A-F][+-]?$/;
+
+  /** Find the first course code in `s` that is not the digits of a "2024-1" term. -> { code, index, length } | null */
+  function findCode(s) {
+    CODE_RE.lastIndex = 0;
+    let m;
+    while ((m = CODE_RE.exec(s))) {
+      const digits = m[2];
+      const after = s.slice(m.index + m[0].length);
+      if (/^(19|20)\d{2}$/.test(digits) && /^[-\/]\d/.test(after)) continue; // looks like a term
+      return { code: m[1] + digits, index: m.index, length: m[0].length };
+    }
+    return null;
+  }
+
+  /** Find a term in `s` -> { term: 'YYYY-N', index, length } | null. */
+  function findTerm(s) {
+    let m = TERM_NUM_RE.exec(s);
+    if (m) return { term: m[1] + '-' + m[2], index: m.index, length: m[0].length };
+    m = TERM_WORD_RE.exec(s);
+    if (m) return { term: m[2] + '-' + ORD[m[1].toLowerCase()], index: m.index, length: m[0].length };
+    m = TERM_WORD2_RE.exec(s);
+    if (m) return { term: m[1] + '-' + m[2], index: m.index, length: m[0].length };
+    m = TERM_SUMMER_RE.exec(s);
+    if (m) return { term: m[1] + '-3', index: m.index, length: m[0].length };
+    return null;
+  }
+
+  const cut = (s, span) => (span ? s.slice(0, span.index) + ' ' + s.slice(span.index + span.length) : s);
+
+  /** Split a line into cells (tab, semicolon, CSV with 2+ commas, or 2+ spaces). null when not delimited. */
+  function splitCells(line) {
+    let cells = null;
+    if (line.includes('\t')) cells = line.split('\t');
+    else if (line.includes(';')) cells = line.split(';');
+    else if ((line.match(/,/g) || []).length >= 2) {
+      cells = []; let cur = ''; let q = false;
+      for (const ch of line) {
+        if (ch === '"') q = !q;
+        else if (ch === ',' && !q) { cells.push(cur); cur = ''; } else cur += ch;
+      }
+      cells.push(cur);
+    } else cells = line.split(/\s{2,}/);
+    cells = cells.map((c) => c.trim().replace(/^"(.*)"$/, '$1').trim());
+    return cells.filter(Boolean).length >= 3 ? cells : null;
+  }
+
+  const num = (t) => Number(String(t).replace(',', '.'));
+  const cleanName = (s) => s.replace(/\s+/g, ' ').replace(/^[\s\-:|,;"']+|[\s\-:|,;"']+$/g, '').trim();
+
+  const HEADER_ROLES = [
+    ['code', /^(c[oó]d(igo)?|code|clave)\.?$/i],
+    ['name', /^(asignatura|materia|nombre|curso|course|name|descripci[oó]n|subject)$/i],
+    ['credits', /^(cr[eé]d(itos?)?|cr|uc|credits?)\.?$/i],
+    ['term', /^(per[ií]odo|periodo|term|semestre|ciclo|a[nñ]o)$/i],
+    ['grade', /^(nota|calif(icaci[oó]n)?|grade|final|puntuaci[oó]n|literal)\.?$/i],
+  ];
+  const headerRole = (cell) => { const c = cell.trim(); for (const [r, re] of HEADER_ROLES) if (re.test(c)) return r; return null; };
+
+  /** A line is a header when it has no course code and names at least two known column roles. */
+  function headerInfo(line) {
+    if (findCode(line)) return null;
+    const cells = splitCells(line) || line.trim().split(/\s+/);
+    const roles = cells.map(headerRole);
+    return new Set(roles.filter(Boolean)).size >= 2 ? { cells, roles } : null;
+  }
+
+  // ---------------------------------------------------------------------
+  // Generic line parser
+  // ---------------------------------------------------------------------
+
+  /** Parse the tail of a token list (name ... [credits] [grade] [letter]). Returns the row fields. */
+  function parseTokens(tokens, delimited) {
+    tokens = tokens.slice();
+    let letter = null;
+    if (tokens.length > 1 && LETTER_RE.test(tokens[tokens.length - 1]) && (delimited || NUM_TOKEN_RE.test(tokens[tokens.length - 2]))) letter = tokens.pop();
+    const tail = [];
+    while (tokens.length && tail.length < 3 && NUM_TOKEN_RE.test(tokens[tokens.length - 1]) && num(tokens[tokens.length - 1]) <= 100) tail.unshift(tokens.pop());
+    const nums = tail.map(num);
+    let grade = null; let credits = null; let rawGrade = null; let ambiguous = false;
+    const isCr = (n) => Number.isInteger(n) && n >= 1 && n <= 10;
+    if (letter && nums.length === 1 && isCr(nums[0])) credits = nums[0]; // "4 B": the number is the credits
+    else if (nums.length) {
+      let gi = nums.length - 1;
+      // Heuristic: a trailing integer <= 10 right after a bigger number is a credits column, not the grade.
+      if (nums.length >= 2 && isCr(nums[gi]) && nums[gi - 1] > 10) { credits = nums[gi]; gi -= 1; ambiguous = true; }
+      grade = nums[gi];
+      rawGrade = tail[gi];
+      if (credits == null && gi >= 1 && isCr(nums[gi - 1])) credits = nums[gi - 1];
+    }
+    if (letter && grade == null) rawGrade = letter;
+    return { name: cleanName(tokens.join(' ')), credits, grade, letter: letter && grade == null ? letter : null, rawGrade, ambiguous };
+  }
+
+  function finishRow(row) {
+    const hasGrade = row.grade != null || row.letter;
+    row.needsMapping = !!row.letter;
+    if (row.code && hasGrade) row.ok = true;
+    else if (!row.code && hasGrade && /[A-Za-zÁÉÍÓÚáéíóúÑñ]{4}/.test(row.name || '')) row.ok = true; // name-only: fuzzy candidate
+    else { row.ok = false; row.reason = !row.code ? 'No course code found' : 'No grade found'; }
+    return row;
+  }
+
+  function parseLineHeuristic(line, n) {
+    const row = { line: n, raw: line, code: null, name: '', credits: null, term: null, grade: null, letter: null, rawGrade: null, needsMapping: false, ok: false };
+    const cells = splitCells(line);
+    const strip = (s) => {
+      const c = findCode(s); if (c && !row.code) row.code = c.code;
+      let r = c ? cut(s, c) : s;
+      const t = findTerm(r); if (t && !row.term) row.term = t.term;
+      return t ? cut(r, t) : r;
+    };
+    let tokens;
+    if (cells) tokens = cells.map(strip).map((c) => c.trim()).filter(Boolean);
+    else tokens = strip(line).trim().split(/\s+/).filter(Boolean);
+    Object.assign(row, parseTokens(tokens, !!cells));
+    if (!row.code && !cells) { /* keep name as parsed */ }
+    return finishRow(row);
+  }
+
+  /** Apply explicit column roles (array indexed by cell) to a delimited line. */
+  function parseLineColumns(line, n, cells, roles) {
+    const row = { line: n, raw: line, code: null, name: '', credits: null, term: null, grade: null, letter: null, rawGrade: null, needsMapping: false, ok: false };
+    cells.forEach((cell, i) => {
+      const role = roles[i];
+      if (role === 'code') { const c = findCode(cell); if (c) row.code = c.code; }
+      else if (role === 'name') row.name = cleanName(cell);
+      else if (role === 'term') { const t = findTerm(cell); row.term = t ? t.term : (cell.trim() || null); }
+      else if (role === 'credits') { if (NUM_TOKEN_RE.test(cell)) row.credits = num(cell); }
+      else if (role === 'grade') {
+        if (NUM_TOKEN_RE.test(cell) && num(cell) <= 100) { row.grade = num(cell); row.rawGrade = cell; }
+        else if (LETTER_RE.test(cell)) { row.letter = cell; row.rawGrade = cell; }
+      }
+    });
+    return finishRow(row);
+  }
+
+  /** Infer a consistent column layout from delimited code lines. -> [{ index, role, header, sample }] | null */
+  function inferColumns(lines, header) {
+    const delim = lines.filter((l) => findCode(l.text) && l.cells).map((l) => l.cells);
+    if (delim.length < 1) return null;
+    const counts = new Map();
+    for (const c of delim) counts.set(c.length, (counts.get(c.length) || 0) + 1);
+    const [n, freq] = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
+    const codeLines = lines.filter((l) => findCode(l.text)).length;
+    if (n < 3 || freq / codeLines < 0.6) return null;
+    const data = delim.filter((c) => c.length === n);
+    const frac = (j, f) => data.filter((c) => f(c[j])).length / data.length;
+    const roles = new Array(n).fill('ignore');
+    const hdr = header && header.cells.length === n ? header.roles : null;
+    const numeric = [];
+    for (let j = 0; j < n; j++) {
+      if (hdr && hdr[j]) { roles[j] = hdr[j]; continue; }
+      if (frac(j, (c) => !!findCode(c)) >= 0.6) roles[j] = 'code';
+      else if (frac(j, (c) => !!findTerm(c)) >= 0.6) roles[j] = 'term';
+      else if (frac(j, (c) => NUM_TOKEN_RE.test(c) && num(c) <= 100) >= 0.6) numeric.push(j);
+      else if (frac(j, (c) => LETTER_RE.test(c)) >= 0.6) roles[j] = 'grade';
+    }
+    if (numeric.length) {
+      const gradeAssigned = roles.includes('grade');
+      numeric.forEach((j, k) => {
+        const last = k === numeric.length - 1;
+        const small = data.every((c) => !NUM_TOKEN_RE.test(c[j]) || num(c[j]) <= 10);
+        if (last && !gradeAssigned) roles[j] = 'grade';
+        else if (small && !roles.includes('credits')) roles[j] = 'credits';
+      });
+    }
+    if (!roles.includes('name')) {
+      let best = -1; let bestLen = 0;
+      for (let j = 0; j < n; j++) {
+        if (roles[j] !== 'ignore') continue;
+        const avg = data.reduce((s, c) => s + (c[j] || '').length, 0) / data.length;
+        if (avg > bestLen) { best = j; bestLen = avg; }
+      }
+      if (best >= 0) roles[best] = 'name';
+    }
+    return roles.map((role, index) => ({ index, role, header: header && header.cells[index] ? header.cells[index] : '', sample: data.slice(0, 3).map((c) => c[index] || '') }));
+  }
+
+  /** parse(text, { columns?: [roles or {role}] }) -> { rows, columns, skipped } */
+  function parseGeneric(text, opts) {
+    const rawLines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+    const lines = []; const skipped = []; let header = null;
+    rawLines.forEach((raw, i) => {
+      const t = raw.trim();
+      if (!t) return;
+      const h = headerInfo(t);
+      if (h) { if (!header) header = h; skipped.push({ line: i + 1, raw: t, reason: 'header' }); return; }
+      lines.push({ n: i + 1, text: t, cells: splitCells(t) });
+    });
+    const columns = inferColumns(lines, header);
+    const override = opts && Array.isArray(opts.columns) ? opts.columns.map((c) => (c && typeof c === 'object' ? c.role : c)) : null;
+    const roles = override || null;
+    const rows = lines.map((l) => (roles && l.cells && l.cells.length === roles.length ? parseLineColumns(l.text, l.n, l.cells, roles) : parseLineHeuristic(l.text, l.n)));
+    return { rows, columns: columns && override && override.length === columns.length ? columns.map((c, i) => ({ ...c, role: override[i] })) : columns, skipped };
+  }
+
+  function detectGeneric(text) {
+    const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) return 0;
+    const good = lines.filter((l) => !headerInfo(l) && parseLineHeuristic(l, 0).ok && findCode(l)).length;
+    return good ? Math.min(0.9, 0.3 + 0.6 * (good / lines.length)) : 0.05;
+  }
+
+  // ---------------------------------------------------------------------
+  // Parser registry
+  // ---------------------------------------------------------------------
+
+  const recordParsers = [];
+  function registerRecordParser(p) {
+    if (!p || typeof p.id !== 'string' || !p.id) throw new Error('registerRecordParser: "id" must be a non-empty string');
+    if (typeof p.detect !== 'function' || typeof p.parse !== 'function') throw new Error('registerRecordParser "' + p.id + '": detect and parse must be functions');
+    const i = recordParsers.findIndex((x) => x.id === p.id);
+    const def = { label: p.id, ...p };
+    if (i >= 0) recordParsers[i] = def; else recordParsers.push(def);
+    return def;
+  }
+  registerRecordParser({ id: 'generic-lines', label: 'Generic lines (tab / CSV / aligned text)', detect: detectGeneric, parse: parseGeneric });
+
+  function detectRecordParser(text) {
+    let best = null;
+    for (const parser of recordParsers) {
+      let c = 0;
+      try { c = Number(parser.detect(text)) || 0; } catch (e) { c = 0; }
+      if (!best || c > best.confidence) best = { parser, confidence: c };
+    }
+    return best;
+  }
+
+  function parseRecord(text, opts) {
+    const o = opts || {};
+    let parser = o.parserId ? recordParsers.find((p) => p.id === o.parserId) : null;
+    let confidence = 1;
+    if (!parser) { const d = detectRecordParser(text); parser = d.parser; confidence = d.confidence; }
+    const r = parser.parse(String(text == null ? '' : text), o) || {};
+    return { parser, confidence, rows: r.rows || [], columns: r.columns || null, skipped: r.skipped || [] };
+  }
+
+  // ---------------------------------------------------------------------
+  // Name matching
+  // ---------------------------------------------------------------------
+
+  const ABBR = {
+    int: 'introduccion', intro: 'introduccion', leng: 'lengua', len: 'lengua', mat: 'matematica', mate: 'matematica', matem: 'matematica',
+    fis: 'fisica', quim: 'quimica', prog: 'programacion', anal: 'analisis', estad: 'estadistica', lab: 'laboratorio', bas: 'basica', esp: 'espanola',
+    ing: 'ingles', comp: 'computadoras', sist: 'sistemas', dis: 'diseno', adm: 'administracion', econ: 'economia', cont: 'contabilidad', hist: 'historia',
+  };
+  const STOP = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'e', 'a', 'en', 'para', 'al', 'the', 'of', 'and']);
+  const ROMAN = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' };
+
+  function nameTokens(s) {
+    const t = String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+    return t.filter((w) => !STOP.has(w)).map((w) => ROMAN[w] || ABBR[w] || w);
+  }
+  const normalizeRecordName = (s) => nameTokens(s).join(' ');
+
+  function levRatio(a, b) {
+    if (a === b) return 1;
+    if (!a.length || !b.length) return 0;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return 1 - prev[b.length] / Math.max(a.length, b.length);
+  }
+
+  /** 0..1 similarity of two course names. Courses that differ only in their numeral (Calculo I vs II) are capped at 0.6. */
+  function nameSimilarity(a, b) {
+    const ta = nameTokens(a), tb = nameTokens(b);
+    if (!ta.length || !tb.length) return 0;
+    const numsOf = (t) => t.filter((w) => /^\d+$/.test(w)).sort().join(',');
+    const words = (t) => t.filter((w) => !/^\d+$/.test(w));
+    const wa = words(ta), wb = words(tb);
+    const inter = wa.filter((w) => wb.includes(w)).length;
+    const dice = wa.length + wb.length ? (2 * inter) / (wa.length + wb.length) : 0;
+    let score = Math.max(levRatio(ta.join(' '), tb.join(' ')), dice);
+    if (numsOf(ta) !== numsOf(tb)) score = Math.min(score, CANDIDATE_FLOOR);
+    return score;
+  }
+
+  // ---------------------------------------------------------------------
+  // Matching
+  // ---------------------------------------------------------------------
+
+  const termKey = (r) => String(r.term || '');
+
+  /** Pick the attempt to keep among rows for the same course. */
+  function pickAttempt(rows, pg) {
+    const passing = rows.filter((r) => r.grade != null && r.grade >= pg);
+    const pool = passing.length ? passing : rows.filter((r) => r.grade != null);
+    let kept;
+    if (passing.length) kept = passing.slice().sort((a, b) => (termKey(b) < termKey(a) ? -1 : termKey(b) > termKey(a) ? 1 : 0) || b.grade - a.grade || b.line - a.line)[0];
+    else if (pool.length) kept = pool.slice().sort((a, b) => b.grade - a.grade || b.line - a.line)[0];
+    else kept = rows.slice().sort((a, b) => b.line - a.line)[0]; // letter grades only: latest line
+    return { kept, dropped: rows.filter((r) => r !== kept) };
+  }
+
+  function analyzeRecord(rows, ctx, programId, opts) {
+    const o = opts || {};
+    const pgv = parsePassingGrade(o.passingGrade);
+    const pg = pgv === null ? DEFAULT_PASSING_GRADE : pgv;
+    const threshold = o.fuzzyThreshold != null ? o.fuzzyThreshold : FUZZY_THRESHOLD;
+    const prog = ctx.byId.get(programId);
+    const courses = prog ? prog.courses.filter((c) => c.kind !== 'elective-slot') : [];
+    const buckets = { matched: [], fuzzy: [], unmatched: [], failed: [] };
+    const retakes = [];
+    let seq = 0;
+    const push = (bucket, row, extra) => { const it = { id: 'i' + (seq++), bucket, row, needsMapping: !!row.needsMapping, ...extra }; buckets[bucket].push(it); return it; };
+
+    const groups = new Map();
+    for (const row of rows) {
+      if (!row.ok) { push('failed', row, { reason: row.reason || 'Unparseable line' }); continue; }
+      const key = row.code ? 'c:' + normCode(row.code) : 'n:' + normalizeRecordName(row.name);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    for (const [key, list] of groups) {
+      const { kept, dropped } = pickAttempt(list, pg);
+      if (dropped.length) retakes.push({ key: key.slice(2), kept, dropped });
+      const extra = dropped.length ? { dropped } : {};
+      if (kept.grade != null && kept.grade < pg) { push('failed', kept, { reason: 'Below passing grade (' + kept.grade + ' < ' + pg + ')', failedAttempt: true, ...extra }); continue; }
+      if (kept.code) {
+        const hit = courses.find((c) => normCode(c.code) === normCode(kept.code)) || courses.find((c) => ctx.equivalent(c.code, kept.code));
+        if (hit) { push('matched', kept, { course: hit, via: normCode(hit.code) === normCode(kept.code) ? 'code' : 'equivalent', ...extra }); continue; }
+      }
+      const candidates = kept.name ? courses.map((c) => ({ code: c.code, name: c.name, confidence: nameSimilarity(kept.name, c.name) })).filter((c) => c.confidence >= CANDIDATE_FLOOR).sort((a, b) => b.confidence - a.confidence || (a.code < b.code ? -1 : 1)).slice(0, 3) : [];
+      if (candidates.length && candidates[0].confidence >= threshold) push('fuzzy', kept, { candidates, ...extra });
+      else if (kept.code) push('unmatched', kept, extra);
+      else push('failed', kept, { reason: 'No course code and no similar course name', ...extra });
+    }
+    for (const k of Object.keys(buckets)) buckets[k].sort((a, b) => a.row.line - b.row.line);
+    const counts = Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, v.length]));
+    return { buckets, counts, retakes, passingGrade: pg };
+  }
+
+  // ---------------------------------------------------------------------
+  // Selection -> progress entries -> merge
+  // ---------------------------------------------------------------------
+
+  const AUTO = AUTO_ACCEPT;
+  function defaultRecordSelection(analysis) {
+    const fuzzy = {};
+    for (const it of analysis.buckets.fuzzy) if (it.candidates[0].confidence >= AUTO) fuzzy[it.id] = 0;
+    return { fuzzy, includeUnmatched: false, needsMapping: {} };
+  }
+
+  function entryOf(row, code) {
+    const e = { code: normCode(code), via: 'passed', source: 'record' };
+    if (row.grade != null) e.grade = row.grade;
+    else if (row.letter) e.rawGrade = row.letter;
+    if (row.term) e.term = row.term;
+    return e;
+  }
+
+  /**
+   * Turn the analysis + user selection into progress entries { code, grade?, term?, via: 'passed', source: 'record' }.
+   * Letter-graded rows (needsMapping) are only included when selection.needsMapping[id]; they carry rawGrade, no grade.
+   * Unmatched entries also carry `credits` when the record had them.
+   */
+  function buildRecordEntries(analysis, selection) {
+    const sel = selection || defaultRecordSelection(analysis);
+    const counts = { matched: 0, fuzzy: 0, unmatched: 0, needsMappingSkipped: 0 };
+    const byCode = new Map();
+    const add = (e) => {
+      const prev = byCode.get(e.code);
+      if (!prev || (e.grade != null && (prev.grade == null || e.grade > prev.grade))) byCode.set(e.code, e);
+    };
+    const allowed = (it) => { if (!it.needsMapping) return true; if (sel.needsMapping && sel.needsMapping[it.id]) return true; counts.needsMappingSkipped++; return false; };
+    for (const it of analysis.buckets.matched) if (allowed(it)) { add(entryOf(it.row, it.row.code)); counts.matched++; }
+    for (const it of analysis.buckets.fuzzy) {
+      const idx = sel.fuzzy ? sel.fuzzy[it.id] : undefined;
+      if (idx == null || idx < 0 || !it.candidates[idx] || !allowed(it)) continue;
+      const e = entryOf(it.row, it.candidates[idx].code);
+      if (it.row.code) e.recordCode = normCode(it.row.code);
+      add(e); counts.fuzzy++;
+    }
+    if (sel.includeUnmatched) {
+      for (const it of analysis.buckets.unmatched) if (allowed(it)) {
+        const e = entryOf(it.row, it.row.code);
+        if (it.row.credits != null) e.credits = it.row.credits;
+        add(e); counts.unmatched++;
+      }
+    }
+    return { entries: [...byCode.values()], counts };
+  }
+
+  /**
+   * Merge record entries into a progress doc (pure; doc is not mutated).
+   *  keepExisting: an existing entry for the same code wins; only a grade-less existing entry is
+   *                filled with the record's grade/term.
+   *  overwrite:    the record's entry replaces any existing entry for the same code.
+   * Both finish through PensumCore.mergeProgress. Returns { doc, stats: { added, updated, kept } }.
+   */
+  function applyRecordEntries(doc, entries, policy) {
+    const pol = policy === 'overwrite' ? 'overwrite' : 'keepExisting';
+    const base = JSON.parse(JSON.stringify(doc));
+    const existing = new Map(base.completed.map((e) => [e.code, e]));
+    const stats = { added: 0, updated: 0, kept: 0 };
+    const incoming = [];
+    for (const e of entries) {
+      const prev = existing.get(e.code);
+      if (!prev) { incoming.push(e); stats.added++; continue; }
+      if (pol === 'overwrite') {
+        base.completed = base.completed.filter((x) => x.code !== e.code);
+        incoming.push(e); stats.updated++;
+      } else if (prev.grade == null && e.grade != null && !prev.invalid) {
+        prev.grade = e.grade; if (e.term && !prev.term) prev.term = e.term; delete prev.rawGrade; stats.updated++;
+      } else stats.kept++;
+    }
+    return { doc: mergeProgress(base, { completed: incoming }), stats };
+  }
+
+  function summarizeRecordImport(counts, stats) {
+    const n = (counts.matched || 0) + (counts.fuzzy || 0) + (counts.unmatched || 0);
+    const parts = ['Imported ' + n + ' course' + (n === 1 ? '' : 's')];
+    if (counts.fuzzy) parts.push(counts.fuzzy + ' fuzzy accepted');
+    if (counts.unmatched) parts.push(counts.unmatched + ' unmatched');
+    if (stats && stats.kept) parts.push(stats.kept + ' kept as already saved');
+    return parts.join(', ');
+  }
+
+  Object.assign(Core, {
+    recordParsers, registerRecordParser, detectRecordParser, parseRecord,
+    normalizeRecordName, nameSimilarity, analyzeRecord,
+    defaultRecordSelection, buildRecordEntries, applyRecordEntries, summarizeRecordImport,
+    RECORD_FUZZY_THRESHOLD: FUZZY_THRESHOLD,
+  });
 })(globalThis);
 
 /*
- * Pensum Comparator core / status (STUB).
+ * Pensum Comparator core / status.
  *
- * Owner: T4u (status metrics). Future contents, pure functions on PensumCore:
- *   - critical path: longest prerequisite chain over unpassed courses (= minimum semesters left)
- *   - semesters left = max(critical path length, ceil(remaining credits / credit cap))
- *   - next-term recommendation: available courses sorted by tier -> descendants -> credits,
- *     greedy up to the credit cap (default 18)
- *   - credit-weighted average grade (0-100); convalidated courses count for credits, not average
- * Tests live in tests/status.test.mjs. Load order: after base.js (see docs/ARCHITECTURE.md).
+ * Owner: T4u (status metrics). Pure functions on PensumCore, no DOM. Docs: docs/status.md.
+ * Exports (merged into PensumCore):
+ *   criticalPath(program, passed|status, opts)      longest chain of unpassed courses
+ *   semestersLeft(program, passed|status, opts)     { byChain, byCredits, estimate }
+ *   recommendNextTerm(program, passed|status, opts) greedy next-term plan under a credit cap
+ *   averageGrade(program, doc, opts)                credit-weighted average (0-100) or null
+ *   progressSummary(program, status, doc, settings) everything the dashboard needs
+ *   registerGradeScale({id, toPoints}), getGradeScale(id), listGradeScales(), isIndexPending(),
+ *   indexPending (always true as an export: the 4-point index is not implemented yet)
+ * `passed|status` is either a programStatus() result or a Set/Array of passed codes.
+ * `opts.ctx` is the PensumCore context; when missing (or lacking the program) a single-program
+ * context is built. Load order: after base.js.
  */
 (function (root) {
   'use strict';
-  const Core = root.PensumCore; // eslint-disable-line no-unused-vars
-  // Object.assign(Core, { ... });
+  const Core = root.PensumCore;
+  const { normCode, parsePrereq, buildContext, computeImportance, programStatus, parseGrade, ASSUMED_OTHER_CREDITS } = Core;
+
+  const DEFAULT_CREDIT_CAP = 18;
+  const NO_SEMESTER = 99;
+  const TIER_RANK = { critical: 0, high: 1, medium: 2, terminal: 3 };
+  const EXCLUDED_VIA = ['convalidated', 'exam'];
+
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const isSlot = (c) => c.kind === 'elective-slot';
+  const semOf = (c) => (typeof c.semester === 'number' ? c.semester : NO_SEMESTER);
+  const capOf = (opts) => {
+    const n = Number(opts && opts.creditCap);
+    return Number.isFinite(n) && n > 0 ? n : DEFAULT_CREDIT_CAP;
+  };
+  const prereqOf = (c) => c.prereq || parsePrereq(c.prereqRaw);
+  const isThesis = (c) => c.kind === 'thesis' || !!prereqOf(c).all;
+  const validGrade = (v) => {
+    const g = parseGrade(v);
+    return g !== null && Number.isFinite(g) && g >= 0 && g <= 100 ? g : null;
+  };
+
+  function ctxFor(program, opts) {
+    const c = opts && opts.ctx;
+    return c && c.byId && c.byId.get(program.id) === program ? c : buildContext([program]);
+  }
+
+  /** Accept a programStatus result or a Set/Array of passed codes; always return a status. */
+  function resolveStatus(program, input, opts) {
+    if (input && !Array.isArray(input) && !(input instanceof Set) && Array.isArray(input.rows)) return input;
+    return programStatus(ctxFor(program, opts), program.id, input || [], opts);
+  }
+
+  const passedProgramCodes = (status) => new Set(status.rows.filter((r) => r.status === 'passed').map((r) => r.code));
+
+  // ---------------------------------------------------------------------
+  // Critical path
+  // ---------------------------------------------------------------------
+
+  /**
+   * Longest chain of not-yet-passed courses following prerequisite edges.
+   * Nodes: required courses (kind other than elective/slot) that are not passed; the thesis
+   * (`all` rule) is not part of the graph and is appended as the final step if not passed.
+   * Edges: same as computeImportance (prerequisite token -> course, via equivalence, same
+   * program), restricted to nodes. A prerequisite group already satisfied by a passed course
+   * adds no edge. For an unsatisfied OR group every unpassed alternative is an edge, so the
+   * result is an upper bound when alternatives have different depths.
+   * Returns { length, courses: [codes, prerequisite first] }.
+   * Tie-break among equally long chains: higher importance score, then semester, then code.
+   */
+  function criticalPath(program, passedOrStatus, opts) {
+    const status = resolveStatus(program, passedOrStatus, opts);
+    const ctx = ctxFor(program, opts);
+    const passed = passedProgramCodes(status);
+    const real = program.courses.filter((c) => !isSlot(c));
+    const thesis = real.filter((c) => c.kind !== 'elective' && isThesis(c) && !passed.has(c.code));
+    const nodes = real.filter((c) => c.kind !== 'elective' && !isThesis(c) && !passed.has(c.code));
+    const byCode = new Map(nodes.map((c) => [c.code, c]));
+    const children = new Map(nodes.map((c) => [c.code, new Set()]));
+    for (const c of nodes) {
+      for (const group of prereqOf(c).groups) {
+        if (group.some((tok) => ctx.anyIn(tok, passed))) continue;
+        for (const tok of group) {
+          for (const p of ctx.eqOf(tok)) if (byCode.has(p) && p !== c.code) children.get(p).add(c.code);
+        }
+      }
+    }
+    const scores = computeImportance(ctx, program.id).scores;
+    const score = (code) => (scores.get(code) || { score: 0 }).score;
+    const better = (a, b) => (score(b) - score(a)) || (semOf(byCode.get(a)) - semOf(byCode.get(b))) || cmp(a, b);
+
+    // up(code) = longest chain length starting at code (cycles in bad data: back-edges ignored)
+    const up = new Map();
+    const visiting = new Set();
+    const nextOf = new Map();
+    const walk = (code) => {
+      if (up.has(code)) return up.get(code);
+      visiting.add(code);
+      let best = 0;
+      let next = null;
+      for (const ch of [...children.get(code)].sort(better)) {
+        if (visiting.has(ch)) continue;
+        const l = walk(ch);
+        if (l > best) { best = l; next = ch; }
+      }
+      visiting.delete(code);
+      up.set(code, best + 1);
+      nextOf.set(code, next);
+      return best + 1;
+    };
+    for (const c of nodes) walk(c.code);
+    const starts = nodes.map((c) => c.code).sort((a, b) => (up.get(b) - up.get(a)) || better(a, b));
+    const courses = [];
+    for (let cur = starts[0] || null; cur; cur = nextOf.get(cur)) courses.push(cur);
+    for (const t of thesis.sort((a, b) => cmp(a.code, b.code))) courses.push(t.code);
+    return { length: courses.length, courses };
+  }
+
+  // ---------------------------------------------------------------------
+  // Semesters left
+  // ---------------------------------------------------------------------
+
+  /** byChain = critical path length; byCredits = ceil(remaining credits / cap); estimate = max. */
+  function semestersLeft(program, passedOrStatus, opts) {
+    const status = resolveStatus(program, passedOrStatus, opts);
+    const cap = capOf(opts);
+    const byChain = criticalPath(program, status, opts).length;
+    const remaining = Math.max(0, status.credits.total - status.credits.passed);
+    const byCredits = Math.ceil(remaining / cap);
+    return { byChain, byCredits, estimate: Math.max(byChain, byCredits) };
+  }
+
+  // ---------------------------------------------------------------------
+  // Next-term recommendation
+  // ---------------------------------------------------------------------
+
+  const tierLabel = { critical: 'critical', high: 'high-impact', medium: 'medium-impact', terminal: 'terminal' };
+
+  /**
+   * Greedy selection over AVAILABLE required courses (electives only via slot placeholders).
+   * Order: tier (critical > high > medium > terminal), descendant score desc, interested first,
+   * credits desc, semester asc, code. Courses that would exceed the cap are skipped and smaller
+   * ones are still tried. Unfilled elective slots are appended as placeholder items
+   * ({placeholder: true, slotType}) sized min(unfilled credits, remaining cap).
+   * Returns { items: [{code, credits, reason, ...}], credits, cap }.
+   */
+  function recommendNextTerm(program, passedOrStatus, opts) {
+    const status = resolveStatus(program, passedOrStatus, opts);
+    const cap = capOf(opts);
+    const interested = new Set(((opts && opts.interested) || []).map(normCode));
+    const rows = status.available.filter((r) => r.course.kind !== 'elective' && !isSlot(r.course));
+    const rank = (r) => (r.tier in TIER_RANK ? TIER_RANK[r.tier] : 9);
+    rows.sort((a, b) => (rank(a) - rank(b)) || (b.score - a.score) || (Number(interested.has(b.code)) - Number(interested.has(a.code)))
+      || (b.course.credits - a.course.credits) || (semOf(a.course) - semOf(b.course)) || cmp(a.code, b.code));
+    const items = [];
+    let used = 0;
+    for (const r of rows) {
+      const cr = r.course.credits;
+      if (used + cr > cap) continue;
+      used += cr;
+      const star = interested.has(r.code) ? ', marked as interested' : '';
+      const unlocks = r.score ? 'unlocks ' + r.score + ' course' + (r.score === 1 ? '' : 's') : 'unlocks nothing further';
+      items.push({ code: r.code, name: r.course.name, credits: cr, tier: r.tier, score: r.score, interested: interested.has(r.code), reason: tierLabel[r.tier] + ': ' + unlocks + star });
+    }
+    for (const s of status.slots) {
+      const open = s.total - s.filled;
+      const room = cap - used;
+      if (open <= 0 || room <= 0) continue;
+      const cr = Math.min(open, room);
+      used += cr;
+      items.push({ code: s.code, name: s.name, credits: cr, placeholder: true, slotType: s.slotType, reason: 'fill elective slot (' + s.slotType + '), ' + open + ' credit' + (open === 1 ? '' : 's') + ' open' });
+    }
+    return { items, credits: used, cap };
+  }
+
+  // ---------------------------------------------------------------------
+  // Average grade
+  // ---------------------------------------------------------------------
+
+  const gradeScales = new Map();
+  /** Hook for a future grade-point conversion: { id, toPoints(grade 0..100) -> number }. */
+  function registerGradeScale(scale) {
+    if (!scale || !scale.id || typeof scale.toPoints !== 'function') throw new Error('Grade scale needs { id, toPoints(grade) }');
+    gradeScales.set(String(scale.id), scale);
+    return scale;
+  }
+  const getGradeScale = (id) => gradeScales.get(String(id)) || null;
+  const listGradeScales = () => [...gradeScales.values()];
+  const isIndexPending = () => gradeScales.size === 0;
+
+  /**
+   * Credit-weighted average over graded entries, `via` not in convalidated/exam (no `via` = passed).
+   * Per course code only the final attempt counts: the best passing one (higher grade, then later
+   * term); if the course was never passed, the latest attempt (later term, then higher grade).
+   * Entries without a valid 0-100 grade (or flagged invalid) are skipped. Credits come from the
+   * program (code or equivalent), then opts.creditsByCode, then opts.ctx.courseInfo, then
+   * ASSUMED_OTHER_CREDITS (reported in `assumedCredits`).
+   * Returns null without graded entries, else
+   * { weighted, simple, count, credits, assumedCredits, excluded: {via, invalid, ungraded}, indexPending }.
+   */
+  function averageGrade(program, doc, opts) {
+    const pgv = validGrade(doc && doc.passingGrade);
+    const pg = pgv === null ? Core.DEFAULT_PASSING_GRADE : pgv;
+    const entries = (doc && Array.isArray(doc.completed) ? doc.completed : []).filter((e) => e && typeof e === 'object');
+    const excluded = { via: [], invalid: [], ungraded: [] };
+    const byCode = new Map();
+    for (const e of entries) {
+      const code = normCode(e.code);
+      if (!code) continue;
+      if (EXCLUDED_VIA.includes(e.via)) { excluded.via.push(code); continue; }
+      if (e.invalid) { excluded.invalid.push(code); continue; }
+      const g = validGrade(e.grade);
+      if (g === null) { (parseGrade(e.grade) === null ? excluded.ungraded : excluded.invalid).push(code); continue; }
+      if (!byCode.has(code)) byCode.set(code, []);
+      byCode.get(code).push({ grade: g, term: String(e.term || '') });
+    }
+    const finalOf = (list) => {
+      const pass = list.filter((x) => x.grade >= pg).sort((a, b) => (b.grade - a.grade) || cmp(b.term, a.term));
+      if (pass.length) return pass[0];
+      return list.slice().sort((a, b) => cmp(b.term, a.term) || (b.grade - a.grade))[0];
+    };
+    const own = new Map();
+    for (const c of program.courses) {
+      if (isSlot(c)) continue;
+      for (const k of [c.code, ...(c.equivalents || [])]) {
+        const key = normCode(k);
+        if (!own.has(key) || key === c.code) own.set(key, c);
+      }
+    }
+    const by = (opts && opts.creditsByCode) || {};
+    const info = opts && opts.ctx ? opts.ctx.courseInfo : null;
+    let sumW = 0, sumG = 0, credits = 0, count = 0;
+    const assumed = [];
+    for (const code of [...byCode.keys()].sort()) {
+      const fin = finalOf(byCode.get(code));
+      const prog = own.get(code);
+      const ci = !prog && by[code] == null && info ? info(code) : null;
+      const cr = prog ? prog.credits : by[code] != null ? Number(by[code]) : ci ? ci.credits : null;
+      const known = Number.isFinite(cr) && cr > 0;
+      const w = known ? cr : ASSUMED_OTHER_CREDITS;
+      if (!known) assumed.push(code);
+      sumW += fin.grade * w; sumG += fin.grade; credits += w; count += 1;
+    }
+    if (!count) return null;
+    return {
+      weighted: sumW / credits, simple: sumG / count, count, credits, assumedCredits: assumed,
+      excluded: { via: excluded.via.sort(), invalid: excluded.invalid.sort(), ungraded: excluded.ungraded.sort() },
+      indexPending: isIndexPending(),
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Dashboard summary
+  // ---------------------------------------------------------------------
+
+  /**
+   * settings: { ctx?, creditCap?, parseWarnings?: string[], creditsByCode? }.
+   * Returns { credits: {passed, inPlan, remaining, total, pct}, semesters: {completed, total, list},
+   * average, criticalPath, semestersLeft, nextTerm, slots: {filled, total, pending}, warnings }.
+   * `inPlan` = credits of planned sections whose course is not yet passed (each course once).
+   * warnings = { parse, assumedCredits, invalidGrades, orphaned, count }.
+   */
+  function progressSummary(program, passedOrStatus, doc, settings) {
+    const st = settings || {};
+    const status = resolveStatus(program, passedOrStatus, st);
+    const ctx = ctxFor(program, st);
+    const opts = { ...st, ctx };
+    const total = status.credits.total;
+    const passed = status.credits.passed;
+    const real = program.courses.filter((c) => !isSlot(c));
+    const passedCodes = passedProgramCodes(status);
+    const planned = new Set();
+    let inPlan = 0;
+    for (const s of (doc && doc.plan && doc.plan.sections) || []) {
+      const code = normCode(s.courseCode);
+      const c = real.find((x) => ctx.equivalent(x.code, code));
+      if (!c || passedCodes.has(c.code) || planned.has(c.code)) continue;
+      planned.add(c.code);
+      inPlan += c.credits;
+    }
+    const sems = [...new Set(real.filter((c) => c.kind === 'required').map(semOf))].sort((a, b) => a - b);
+    const list = sems.map((k) => {
+      const req = real.filter((c) => c.kind === 'required' && semOf(c) === k);
+      const p = req.filter((c) => passedCodes.has(c.code)).length;
+      return { semester: k, passed: p, total: req.length, done: p === req.length };
+    });
+    const entries = (doc && Array.isArray(doc.completed) ? doc.completed : []).filter((e) => e && typeof e === 'object');
+    const invalidGrades = [...new Set(entries.filter((e) => e.invalid || (e.grade != null && e.grade !== '' && validGrade(e.grade) === null)).map((e) => normCode(e.code)))].sort();
+    const orphaned = [...new Set(entries.map((e) => normCode(e.code)).filter((c) => c && !ctx.isKnownCode(c)))].sort();
+    const parse = Array.isArray(st.parseWarnings) ? st.parseWarnings.slice() : [];
+    const warnings = {
+      parse, assumedCredits: [...status.assumedCredits], invalidGrades, orphaned,
+      count: parse.length + status.assumedCredits.length + invalidGrades.length + orphaned.length,
+    };
+    return {
+      credits: { passed, inPlan, remaining: Math.max(0, total - passed), total, pct: total ? Math.round((passed / total) * 1000) / 10 : 0 },
+      semesters: { completed: list.filter((x) => x.done).length, total: list.length, list },
+      average: averageGrade(program, doc, opts),
+      criticalPath: criticalPath(program, status, opts),
+      semestersLeft: semestersLeft(program, status, opts),
+      nextTerm: recommendNextTerm(program, status, { ...opts, interested: (doc && doc.interested) || [] }),
+      slots: {
+        filled: status.slots.reduce((a, s) => a + s.filled, 0),
+        total: status.slots.reduce((a, s) => a + s.total, 0),
+        pending: status.slots.filter((s) => s.filled < s.total).map((s) => ({ code: s.code, slotType: s.slotType, open: s.total - s.filled })),
+      },
+      warnings,
+    };
+  }
+
+  Object.assign(Core, {
+    criticalPath, semestersLeft, recommendNextTerm, averageGrade, progressSummary,
+    registerGradeScale, getGradeScale, listGradeScales, isIndexPending,
+    indexPending: true,
+  });
 })(globalThis);
 
 /*
@@ -1189,51 +2562,335 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
 })(globalThis);
 
 /*
- * Pensum Comparator UI / store: persistence (localStorage). No DOM.
- * Owner: T3u (v2 store + migration + corrupt-storage safety). Today: the v1 keys.
+ * Pensum Comparator UI / store: persistence (localStorage, schema v2). No DOM.
+ * Owner: T3u. Full notes: docs/store.md.
  *
- * PensumUI.store = {
- *   KEY, SECTIONS_KEY,
- *   load(core, firstProgramId) -> { store: {current, docs}, problems: string[] }  never throws; validates
- *   save(store) -> boolean                    false when storage is full/unavailable
- *   backupCorrupt(rawText)                    keeps a raw copy under KEY + '/corrupt-backup'
- *   loadSections() -> raw sections doc | null
- *   saveSections(raw) -> boolean              null removes the key
- *   clear()                                   removes progress and sections
- * }
- * A corrupted store is replaced by an empty one (never bricks the app); the shell shows a
- * banner with a reset option.
+ * Keys: pc/v2/settings, pc/v2/progress/<programId>, pc/v2/programs (owned by the programs
+ * module: only copied by exportAll/importAll), plus the untouched sections key.
+ *
+ * Shell-compatible API (unchanged signatures):
+ *   load(core, firstProgramId) -> { store: {current, docs}, problems }   never throws; migrates v1 once
+ *   save(store) -> boolean          false when storage is full/unavailable (never throws)
+ *   backupCorrupt(rawText)  loadSections()  saveSections(raw)  clear()
+ * v2 API:
+ *   loadSettings() / saveSettings(patch) -> boolean
+ *   loadProgress(programId) -> doc | null   saveProgress(doc) -> boolean   listProgressIds() -> string[]
+ *   exportAll() -> object                   importAll(obj) -> { ok, imported, problems }
+ *   setNotifier(fn)   fn(banner {id, kind, text}) is called on quota errors / corrupt data
+ *   lastProblems      problems found by the latest load()
  */
 (function (root) {
   'use strict';
   const UI = root.PensumUI = root.PensumUI || {};
-  const KEY = 'pensum-comparator/progress@1';
+  const OLD_KEY = 'pensum-comparator/progress@1';
   const SECTIONS_KEY = 'pensum-comparator/sections@1';
+  const SETTINGS_KEY = 'pc/v2/settings';
+  const PROGRESS_PREFIX = 'pc/v2/progress/';
+  const PROGRAMS_KEY = 'pc/v2/programs';
+  const BACKUP_KIND = 'pensum-comparator/backup';
+  const SUFFIX_RE = /\.(corrupt|future)-\d+$/;
+  const DEFAULT_SETTINGS = { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null };
+  const THEMES = ['auto', 'light', 'dark'];
+  const FULL_BANNER = { id: 'storage-full', kind: 'bad', text: 'Storage full — export your progress' };
+
+  let notifier = null;
+  const lastWritten = new Map(); // key -> serialized (sans updatedAt) to skip no-op writes
+  const protectedKeys = new Set(); // keys holding a newer-schema doc: backed up before any overwrite
+  const state = { lastProblems: [] };
+  const C = () => root.PensumCore;
+  const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const nowIso = () => new Date().toISOString();
+  const ls = () => root.localStorage;
+
+  function notify(banner) { if (notifier) { try { notifier(banner); } catch (_) { /* ignore */ } } }
+  function isQuota(e) { return !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014 || /quota/i.test(String(e.message))); }
+  function rawGet(key) { try { return ls().getItem(key); } catch (_) { return null; } }
+  function rawRemove(key) { try { ls().removeItem(key); } catch (_) { /* ignore */ } }
+  /** Never throws. Returns true on success; quota errors notify the "Storage full" banner. */
+  function rawSet(key, text) {
+    try { ls().setItem(key, text); return true; } catch (e) { if (isQuota(e)) notify(FULL_BANNER); return false; }
+  }
+  function keepCopy(key, text, tag) { return rawSet(key + '.' + tag + '-' + Date.now(), text); }
+  function allKeys() {
+    const out = [];
+    try { const s = ls(); for (let i = 0; i < s.length; i++) out.push(s.key(i)); } catch (_) { /* ignore */ }
+    return out;
+  }
+  function parse(text) { try { return { ok: true, value: JSON.parse(text) }; } catch (_) { return { ok: false }; } }
+
+  // ---- sanitizing -----------------------------------------------------------------------
+
+  function cleanSettings(raw) {
+    const s = { ...DEFAULT_SETTINGS };
+    if (!isObj(raw)) return s;
+    const pg = C().parsePassingGrade(raw.passingGrade);
+    if (pg !== null) s.passingGrade = pg;
+    const cap = Number(raw.creditCap);
+    if (Number.isInteger(cap) && cap >= 1 && cap <= 60) s.creditCap = cap;
+    if (THEMES.includes(raw.theme)) s.theme = raw.theme;
+    if (typeof raw.currentProgram === 'string' && raw.currentProgram) s.currentProgram = raw.currentProgram;
+    if (typeof raw.migratedAt === 'string') s.migratedAt = raw.migratedAt;
+    return s;
+  }
+
+  const cleanExams = (raw) => C().cleanExamRecords(raw);
+
+  /**
+   * parseProgress keeps the entry fields (via, source, credits, recordCode, examId, rawGrade, term,
+   * invalid) and doc.exams; this fills the v2 defaults (`via`) and the persisted updatedAt.
+   */
+  function decorate(progress, rawDoc) {
+    progress.completed = progress.completed.map(C().migrateEntry);
+    progress.exams = cleanExams(progress.exams !== undefined ? progress.exams : rawDoc.exams);
+    if (typeof rawDoc.updatedAt === 'string') progress.updatedAt = rawDoc.updatedAt;
+    return progress;
+  }
+
+  /** raw (v1 or v2) progress doc -> { progress, warnings } | null when unreadable/unsupported. */
+  function sanitizeDoc(raw, programId) {
+    const info = C().migrateInfo(raw);
+    if (info.kind !== 'progress' && info.kind !== 'v2') return null;
+    const r = C().parseProgress(info.doc, null);
+    if (!r.ok) return null;
+    if (programId) r.progress.programId = programId;
+    return { progress: decorate(r.progress, info.doc), warnings: r.warnings.filter((w) => !/^Unexpected schema/.test(w)) };
+  }
+
+  function toV2(doc, programId) {
+    const out = { ...doc };
+    out.schema = 2;
+    out.programId = programId || doc.programId || null;
+    out.completed = (doc.completed || []).map(C().migrateEntry);
+    out.plan = doc.plan || { term: null, sections: [] };
+    out.interested = doc.interested || [];
+    out.exams = cleanExams(doc.exams);
+    return out;
+  }
+
+  // ---- progress docs --------------------------------------------------------------------
+
+  function listProgressIds() {
+    return allKeys().filter((k) => k && k.startsWith(PROGRESS_PREFIX) && !SUFFIX_RE.test(k)).map((k) => k.slice(PROGRESS_PREFIX.length));
+  }
+
+  /** Read one persisted doc. Returns { progress, problems, raw } (progress null when absent/unusable). */
+  function readProgress(programId) {
+    const key = PROGRESS_PREFIX + programId;
+    const text = rawGet(key);
+    if (text == null) return { progress: null, problems: [] };
+    const p = parse(text);
+    if (p.ok) {
+      const info = C().migrateInfo(p.value);
+      if (info.kind === 'unsupported' && isObj(p.value) && typeof p.value.schema === 'number') {
+        protectedKeys.add(key);
+        return { progress: null, problems: ['Saved progress for ' + programId + ' was written by a newer version and was left untouched.'] };
+      }
+      const s = sanitizeDoc(p.value, programId);
+      if (s) {
+        const problems = s.warnings.map((w) => programId + ': ' + w);
+        if (problems.length) keepCopy(key, text, 'corrupt');
+        return { progress: s.progress, problems, repaired: problems.length > 0 };
+      }
+    }
+    keepCopy(key, text, 'corrupt');
+    rawRemove(key);
+    return { progress: null, problems: ['Saved progress for ' + programId + ' was unreadable; a raw copy was kept and defaults were used.'] };
+  }
+
+  function loadProgress(programId) {
+    const p = readProgress(programId).progress;
+    return p ? toV2(p, programId) : null;
+  }
+
+  /** Serialize + write one doc. Skips unchanged docs; stamps updatedAt when content changed. */
+  function writeProgress(doc, programId) {
+    const id = programId || doc.programId;
+    if (!id) return false;
+    const key = PROGRESS_PREFIX + id;
+    const v2 = toV2(doc, id);
+    const { updatedAt: _u, ...rest } = v2;
+    const fingerprint = JSON.stringify(rest);
+    if (lastWritten.get(key) === fingerprint && rawGet(key) != null) return true;
+    v2.updatedAt = nowIso();
+    if (protectedKeys.has(key)) {
+      const old = rawGet(key);
+      if (old != null && !keepCopy(key, old, 'future')) return false;
+      protectedKeys.delete(key);
+    }
+    const ok = rawSet(key, JSON.stringify(v2));
+    if (ok) { lastWritten.set(key, fingerprint); if (!doc.updatedAt || doc.updatedAt !== v2.updatedAt) doc.updatedAt = v2.updatedAt; }
+    return ok;
+  }
+  function saveProgress(doc) { return isObj(doc) ? writeProgress(doc) : false; }
+
+  // ---- settings -------------------------------------------------------------------------
+
+  function readSettings() {
+    const text = rawGet(SETTINGS_KEY);
+    if (text == null) return { settings: cleanSettings(null), problems: [], present: false };
+    const p = parse(text);
+    if (p.ok && isObj(p.value)) {
+      if (typeof p.value.schema === 'number' && p.value.schema > 2) { protectedKeys.add(SETTINGS_KEY); return { settings: cleanSettings(p.value), problems: ['Saved settings were written by a newer version and were left untouched.'], present: true }; }
+      return { settings: cleanSettings(p.value), problems: [], present: true };
+    }
+    keepCopy(SETTINGS_KEY, text, 'corrupt');
+    rawRemove(SETTINGS_KEY);
+    return { settings: cleanSettings(null), problems: ['Saved settings were unreadable; a raw copy was kept and defaults were used.'], present: false };
+  }
+  function loadSettings() { return readSettings().settings; }
+  function saveSettings(patch) {
+    const next = cleanSettings({ ...readSettings().settings, ...(isObj(patch) ? patch : {}) });
+    if (protectedKeys.has(SETTINGS_KEY)) {
+      const old = rawGet(SETTINGS_KEY);
+      if (old != null && !keepCopy(SETTINGS_KEY, old, 'future')) return false;
+      protectedKeys.delete(SETTINGS_KEY);
+    }
+    return rawSet(SETTINGS_KEY, JSON.stringify(next));
+  }
+
+  // ---- shell-facing load/save (+ one-time v1 migration) ---------------------------------
+
+  /** Migrate the v1 store key into v2 keys; the old key is kept as <key>.v1-backup. Returns problems. */
+  function migrateV1() {
+    const text = rawGet(OLD_KEY);
+    if (text == null) return [];
+    if (listProgressIds().length || rawGet(SETTINGS_KEY) != null) return []; // v2 already authoritative
+    const p = parse(text);
+    const info = p.ok ? C().migrateInfo(p.value, { now: nowIso() }) : null;
+    if (!info || info.kind !== 'store') {
+      keepCopy(OLD_KEY, text, 'corrupt');
+      rawRemove(OLD_KEY);
+      return ['Saved data from an earlier version was unreadable; a raw copy was kept and defaults were used.'];
+    }
+    const problems = [];
+    let ok = true;
+    for (const id of Object.keys(p.value.docs || {})) {
+      if (!(id in info.doc.progress)) problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).');
+    }
+    for (const [id, d] of Object.entries(info.doc.progress)) {
+      const s = sanitizeDoc(d, id);
+      if (!s) { problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).'); continue; }
+      for (const w of s.warnings) problems.push(id + ': ' + w);
+      ok = writeProgress(s.progress, id) && ok;
+    }
+    ok = rawSet(SETTINGS_KEY, JSON.stringify({ ...cleanSettings(info.doc.settings), migratedAt: nowIso() })) && ok;
+    if (ok) {
+      // keep the old key, renamed, for one release
+      if (rawSet(OLD_KEY + '.v1-backup', text)) rawRemove(OLD_KEY);
+    } else problems.push('Could not finish migrating saved data (storage full?). Your earlier data is still stored.');
+    return problems;
+  }
 
   function load(core, firstProgramId) {
-    const C = root.PensumCore;
-    const empty = () => ({ current: firstProgramId, docs: {} });
-    let rawText = null;
-    try { rawText = localStorage.getItem(KEY); } catch (_) { return { store: empty(), problems: ['Browser storage is unavailable: progress will not be saved.'] }; }
-    if (rawText == null) return { store: empty(), problems: [] };
-    let parsed;
-    try { parsed = JSON.parse(rawText); } catch (_) { parsed = undefined; }
-    const r = C.sanitizeStore(parsed, core, firstProgramId);
-    if (r.problems.length) backupCorrupt(rawText);
-    return r;
-  }
-  function save(store) { try { localStorage.setItem(KEY, JSON.stringify(store)); return true; } catch (_) { return false; } }
-  function backupCorrupt(rawText) { try { localStorage.setItem(KEY + '/corrupt-backup', rawText); } catch (_) { /* ignore */ } }
-  function loadSections() { try { return JSON.parse(localStorage.getItem(SECTIONS_KEY) || 'null'); } catch (_) { return null; } }
-  function saveSections(raw) {
-    try {
-      if (raw == null) localStorage.removeItem(SECTIONS_KEY); else localStorage.setItem(SECTIONS_KEY, JSON.stringify(raw));
-      return true;
-    } catch (_) { return false; }
-  }
-  function clear() { for (const k of [KEY, SECTIONS_KEY]) { try { localStorage.removeItem(k); } catch (_) { /* ignore */ } } }
+    const problems = [];
+    const first = firstProgramId || (core.programs[0] && core.programs[0].id);
+    const store = { current: first, docs: {} };
+    try { ls().getItem(SETTINGS_KEY); } catch (_) { return finish({ store, problems: ['Browser storage is unavailable: progress will not be saved.'] }); }
 
-  UI.store = { KEY, SECTIONS_KEY, load, save, backupCorrupt, loadSections, saveSections, clear };
+    problems.push(...migrateV1());
+    const rs = readSettings();
+    problems.push(...rs.problems);
+    for (const id of listProgressIds()) {
+      if (!core.byId.has(id)) continue; // e.g. an imported program not loaded yet: stays in storage, no banner
+      const r = readProgress(id);
+      problems.push(...r.problems);
+      if (!r.progress) continue;
+      // reuse the shared validator so a corrupted doc can never break rendering
+      const sane = C().sanitizeStore({ current: id, docs: { [id]: r.progress } }, core, first);
+      if (sane.store.docs[id]) {
+        const doc = sane.store.docs[id];
+        doc.exams = r.progress.exams;
+        if (r.progress.updatedAt) doc.updatedAt = r.progress.updatedAt;
+        doc.completed = doc.completed.map((e) => ({ ...(r.progress.completed.find((x) => x.code === e.code) || {}), ...e }));
+        store.docs[id] = doc;
+        if (r.repaired) writeProgress(doc, id);
+      }
+      problems.push(...sane.problems.filter((p) => !problems.includes(p)));
+    }
+    if (rs.settings.currentProgram && core.byId.has(rs.settings.currentProgram)) store.current = rs.settings.currentProgram;
+    return finish({ store, problems });
+  }
+  function finish(r) { state.lastProblems = r.problems; return r; }
+
+  function save(store) {
+    if (!store || typeof store !== 'object') return false;
+    let ok = true;
+    for (const [id, doc] of Object.entries(store.docs || {})) {
+      if (doc.exams === undefined) { const prev = loadProgressExams(id); if (prev) doc.exams = prev; }
+      ok = writeProgress(doc, id) && ok;
+    }
+    if (typeof store.current === 'string') {
+      const s = readSettings().settings;
+      if (s.currentProgram !== store.current) ok = saveSettings({ currentProgram: store.current }) && ok;
+    }
+    return ok;
+  }
+  // docs the shell holds without `exams` must not wipe exams persisted by another module
+  function loadProgressExams(id) {
+    const text = rawGet(PROGRESS_PREFIX + id);
+    const p = text == null ? null : parse(text);
+    return p && p.ok && isObj(p.value) ? cleanExams(p.value.exams) : null;
+  }
+
+  function backupCorrupt(rawText) { rawSet(OLD_KEY + '.corrupt-' + Date.now(), rawText); }
+  function loadSections() { try { return JSON.parse(rawGet(SECTIONS_KEY) || 'null'); } catch (_) { return null; } }
+  function saveSections(raw) {
+    if (raw == null) { rawRemove(SECTIONS_KEY); return true; }
+    return rawSet(SECTIONS_KEY, JSON.stringify(raw));
+  }
+  /** Removes settings, progress and sections (and v1 leftovers). Backups/corrupt copies are kept. */
+  function clear() {
+    for (const id of listProgressIds()) rawRemove(PROGRESS_PREFIX + id);
+    for (const k of [SETTINGS_KEY, OLD_KEY, SECTIONS_KEY]) rawRemove(k);
+    lastWritten.clear();
+  }
+
+  // ---- full backup ----------------------------------------------------------------------
+
+  function exportAll() {
+    const progress = {};
+    for (const id of listProgressIds()) { const d = loadProgress(id); if (d) progress[id] = toV2(d, id); }
+    const progText = rawGet(PROGRAMS_KEY);
+    const pp = progText == null ? null : parse(progText);
+    return {
+      schema: 2, kind: BACKUP_KIND, exportedAt: nowIso(),
+      settings: loadSettings(), progress,
+      programs: pp && pp.ok ? pp.value : null,
+      sections: loadSections(),
+    };
+  }
+
+  function importAll(obj) {
+    const problems = [];
+    const imported = { progress: 0, settings: false, programs: false, sections: false };
+    let src = obj;
+    if (typeof obj === 'string') { const p = parse(obj); src = p.ok ? p.value : null; }
+    if (!isObj(src)) return { ok: false, imported, problems: ['Backup is not a JSON object.'] };
+    const info = C().migrateInfo(src);
+    if (info.kind === 'unsupported') return { ok: false, imported, problems: [info.warning] };
+    if (info.kind === 'store') src = info.doc; // a v1 store key dump
+    else if (info.kind === 'progress') return { ok: false, imported, problems: ['This is a single progress file, not a full backup.'] };
+    if (!isObj(src.progress)) return { ok: false, imported, problems: ['Backup has no progress section.'] };
+    let ok = true;
+    for (const [id, d] of Object.entries(src.progress)) {
+      const s = sanitizeDoc(d, id);
+      if (!s) { problems.push('Progress for ' + id + ' was unreadable and was skipped.'); continue; }
+      for (const w of s.warnings) problems.push(id + ': ' + w);
+      if (writeProgress(s.progress, id)) imported.progress++; else ok = false;
+    }
+    if (isObj(src.settings)) { if (saveSettings(src.settings)) imported.settings = true; else ok = false; }
+    if (src.programs != null) { if (rawSet(PROGRAMS_KEY, JSON.stringify(src.programs))) imported.programs = true; else ok = false; }
+    if (src.sections != null) { if (saveSections(src.sections)) imported.sections = true; else ok = false; }
+    return { ok, imported, problems };
+  }
+
+  UI.store = {
+    KEY: OLD_KEY, SECTIONS_KEY, SETTINGS_KEY, PROGRESS_PREFIX, PROGRAMS_KEY,
+    load, save, backupCorrupt, loadSections, saveSections, clear,
+    loadSettings, saveSettings, loadProgress, saveProgress, listProgressIds, exportAll, importAll,
+    setNotifier(fn) { notifier = typeof fn === 'function' ? fn : null; },
+    get lastProblems() { return state.lastProblems; },
+  };
 })(globalThis);
 
 /*
@@ -1252,17 +2909,404 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
 })(globalThis);
 
 /*
- * Pensum Comparator UI / importers (STUB).
+ * Pensum Comparator UI / exams: the "Exams" view (order 45) plus the Data actions
+ * "Import exam definitions" / "Export exam definitions". Owner: T9u.
  *
- * Owner: T2u.
- * Future contents: Grade-record importer (paste -> parse -> preview -> confirm; Matched/Fuzzy/Unmatched/Failed groups,
- * merge policy, undo). Registers a Data action "Import grade record" with PensumUI.registerDataAction,
- * using the parsers from src/core/records.js.
- * Tests: tests/importers.test.mjs (own tests file). Load order: after dom/registry/store, before app.js.
+ * Exam definitions are USER-DEFINED data kept in localStorage under 'pc/v2/exams'
+ * ({ schema: 'pensum-comparator/exams@1', exams: [...] }). The built-in list is empty: no official
+ * UASD source exists for the supported programs (see src/core/exams.js and docs/exams.md).
+ * Passed exams are stored in the progress doc (doc.exams) through ctx.update.
+ *
+ * PensumUI.exams = { KEY, load(), save(list), list(), set(list) }
+ * Loading registers the definitions with PensumCore.setExamDefs so core helpers see them.
  */
 (function (root) {
   'use strict';
-  const UI = root.PensumUI = root.PensumUI || {}; // eslint-disable-line no-unused-vars
+  const UI = root.PensumUI = root.PensumUI || {};
+  const C = root.PensumCore;
+  const { h, msgBox, download, readFile } = UI;
+  const KEY = 'pc/v2/exams';
+
+  let cache = null;
+  function load() {
+    let parsed = null;
+    try { parsed = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) { parsed = null; }
+    const list = parsed && Array.isArray(parsed.exams) ? C.validateExams(parsed.exams).exams : [];
+    cache = list; C.setExamDefs(list);
+    return list;
+  }
+  function save(list) {
+    cache = C.validateExams(list).exams; C.setExamDefs(cache);
+    try { localStorage.setItem(KEY, JSON.stringify(C.serializeExams(cache))); return true; } catch (_) { return false; }
+  }
+  const list = () => (cache || load());
+  UI.exams = { KEY, load, save, list, set: save };
+
+  const SOURCE_LABEL = { official: 'Official', 'student-reported': 'Student-reported', user: 'Mine' };
+  const SOURCE_CLASS = { official: 'ok', 'student-reported': 'high', user: 'medium' };
+  const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'exam';
+
+  function examsView(ui) {
+    const ctx = ui.core;
+    const program = ui.program();
+    const doc = ui.doc();
+    const defs = list();
+    const st = ui.viewState('exams', { editing: null, draft: null, msg: null });
+    const refresh = () => ui.update(() => {}, { persist: false });
+    const applicable = defs.filter((e) => C.examAppliesTo(e, program.id));
+    const others = defs.filter((e) => !C.examAppliesTo(e, program.id));
+    const passedRec = (id) => (doc.exams || []).find((r) => r.examId === id);
+    const courseLabel = (code) => {
+      const c = ctx.courseInfo(code);
+      return C.displayCode(code) + (c ? ' ' + c.name : '');
+    };
+
+    // ---- summary of what passed exams do ----
+    const sim = C.statusWithExams(ctx, program.id, doc, defs);
+    const limits = C.examLimits(program, doc, defs, sim.entries, ctx);
+
+    // ---- cards ----
+    function sourceBadge(e) {
+      return h('span', { class: 'badge ' + SOURCE_CLASS[e.source.kind], title: e.source.note || '' }, SOURCE_LABEL[e.source.kind]);
+    }
+    function grantsText(e) {
+      const fixed = e.grants.map((g) => C.displayCode(g.code));
+      const bands = e.levelRule ? e.levelRule.bands.map((b) => 'score ' + b.min + (b.max != null ? '-' + b.max : '+') + ': ' + (b.grants.map(C.displayCode).join(', ') || 'nothing')) : [];
+      return [fixed.length ? 'Exempts ' + fixed.join(', ') : null, ...bands].filter(Boolean);
+    }
+    function passForm(e, rec) {
+      const date = h('input', { type: 'date', value: (rec && rec.passedAt) || '', 'aria-label': 'Date passed' });
+      const score = h('input', { type: 'number', class: 'grade', min: 0, step: 'any', value: rec && rec.score != null ? rec.score : '', placeholder: 'score', 'aria-label': 'Score' });
+      const save = () => ui.update(() => { C.setExamPassed(ui.doc(), e.id, { passedAt: date.value, score: score.value }); });
+      return h('div', { class: 'row', style: 'margin-top:.5rem' },
+        h('label', {}, 'Date ', date), h('label', {}, 'Score ', score),
+        h('button', { class: 'btn primary', onclick: save }, rec ? 'Update' : 'Mark as passed'),
+        rec ? h('button', { class: 'btn', onclick: () => ui.update(() => { C.clearExamPassed(ui.doc(), e.id); }) }, 'Unmark') : null);
+    }
+    function outcome(e, rec) {
+      const mine = sim.entries.filter((x) => x.examId === e.id);
+      if (rec) {
+        const all = C.grantedCodes(e, rec).map((g) => g.code);
+        const skipped = all.filter((c) => !mine.some((m) => ctx.equivalent(m.code, c)));
+        return h('div', {},
+          h('p', {}, h('b', {}, 'Granted: '), mine.length ? mine.map((m) => courseLabel(m.code)).join('; ') : 'nothing new'),
+          skipped.length ? h('p', { class: 'muted' }, 'Not applied (already passed, outside this program or granted by another exam): ' + skipped.map(C.displayCode).join(', ')) : null);
+      }
+      if (e.levelRule && !e.grants.length) return h('p', { class: 'muted' }, 'Courses depend on your score; mark the exam as passed with a score to see them.');
+      const probe = JSON.parse(JSON.stringify(doc));
+      C.setExamPassed(probe, e.id, {});
+      const r = C.statusWithExams(ctx, program.id, probe, defs);
+      const had = new Set(sim.status.available.map((x) => x.code));
+      const unlock = r.status.available.filter((x) => !had.has(x.code));
+      return h('p', { class: 'muted' }, 'If passed: ' + (unlock.length ? 'makes available ' + unlock.map((x) => x.code).join(', ') : 'no new course becomes available') + '.');
+    }
+    function card(e) {
+      const rec = passedRec(e.id);
+      return h('div', { class: 'card' },
+        h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, e.name), sourceBadge(e), rec ? h('span', { class: 'badge ok' }, 'Passed' + (rec.passedAt ? ' ' + rec.passedAt : '') + (rec.score != null ? ' (score ' + rec.score + ')' : '')) : null),
+        h('ul', {}, grantsText(e).map((t) => h('li', {}, t))),
+        e.requirements ? h('p', { class: 'muted' }, 'Requirements: ' + e.requirements) : null,
+        e.maxAttempts ? h('p', { class: 'muted' }, 'Max attempts: ' + e.maxAttempts) : null,
+        e.source.kind !== 'official' ? h('p', { class: 'muted' }, 'Not verified against an official source' + (e.source.note ? ': ' + e.source.note : '') + '.') : null,
+        e.source.url ? h('p', {}, h('a', { href: e.source.url, target: '_blank', rel: 'noopener noreferrer' }, e.source.url)) : null,
+        outcome(e, rec),
+        passForm(e, rec),
+        h('div', { class: 'row', style: 'margin-top:.5rem' },
+          h('button', { class: 'btn', onclick: () => { st.editing = e.id; st.draft = draftFrom(e); st.msg = null; ui.render(); } }, 'Edit'),
+          h('button', { class: 'btn danger', onclick: () => {
+            if (!confirm('Delete the exam definition "' + e.name + '"? Passed records that reference it stop granting courses.')) return;
+            save(defs.filter((x) => x.id !== e.id)); refresh();
+          } }, 'Delete')));
+    }
+
+    // ---- form ----
+    function draftFrom(e) {
+      return {
+        id: e ? e.id : null, name: e ? e.name : '',
+        programs: e ? [...e.programIds] : [program.id],
+        codes: e ? e.grants.map((g) => g.code) : [],
+        extraCodes: '', bands: e && e.levelRule ? C.formatBandsText(e.levelRule) : '',
+        requirements: e ? e.requirements || '' : '', maxAttempts: e && e.maxAttempts ? e.maxAttempts : '',
+        kind: e ? e.source.kind : 'user', url: e ? e.source.url || '' : '', note: e ? e.source.note || '' : '',
+        credits: e ? Object.fromEntries(e.grants.filter((g) => g.credits != null).map((g) => [g.code, g.credits])) : {},
+      };
+    }
+    function form() {
+      const d = st.draft;
+      const text = (key, label, attrs) => h('label', { style: 'display:block;margin:.4rem 0' }, label, h('br'), h('input', { type: 'text', style: 'width:100%', value: d[key], oninput: (ev) => { d[key] = ev.target.value; }, ...attrs }));
+      const progBoxes = [{ id: '*', name: 'All programs' }, ...ctx.programs].map((p) => h('label', { style: 'margin-right:.8rem' },
+        h('input', { type: 'checkbox', checked: d.programs.includes(p.id), onchange: (ev) => {
+          if (ev.target.checked) d.programs = p.id === '*' ? ['*'] : [...d.programs.filter((x) => x !== '*'), p.id];
+          else d.programs = d.programs.filter((x) => x !== p.id);
+        } }), ' ' + p.name));
+      const items = program.courses.filter((c) => c.kind !== 'elective-slot').map((c) => {
+        const row = h('label', { style: 'display:block', 'data-s': (c.code + ' ' + c.name).toLowerCase() },
+          h('input', { type: 'checkbox', checked: d.codes.includes(c.code), onchange: (ev) => { d.codes = ev.target.checked ? [...d.codes, c.code] : d.codes.filter((x) => x !== c.code); } }),
+          ' ' + C.displayCode(c.code) + ' ' + c.name + ' (' + c.credits + ' cr)');
+        return row;
+      });
+      const box = h('div', { style: 'max-height:14rem;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:.4rem' }, items);
+      const search = h('input', { type: 'text', placeholder: 'Search courses...', oninput: (ev) => { const q = ev.target.value.toLowerCase(); for (const r of items) r.style.display = r.dataset.s.includes(q) ? '' : 'none'; } });
+      const submit = () => {
+        const extra = d.extraCodes.split(/[\s,;]+/).filter(Boolean);
+        const bandsParsed = C.parseBandsText(d.bands);
+        const name = d.name.trim();
+        const id = d.id || uniqueId(slug(name));
+        const def = {
+          id, name, university: program.university || 'UASD', programIds: d.programs,
+          grants: [...new Set([...d.codes, ...extra])].map((code) => (d.credits[code] != null ? { code, credits: d.credits[code] } : { code })),
+          requirements: d.requirements, maxAttempts: d.maxAttempts === '' ? null : d.maxAttempts,
+          source: { kind: d.kind, url: d.url, note: d.note },
+        };
+        if (bandsParsed.bands.length) def.levelRule = { type: 'score-bands', bands: bandsParsed.bands };
+        const r = C.validateExam(def, ctx);
+        const errs = [...bandsParsed.errors, ...r.errors];
+        if (errs.length) { st.msg = { kind: 'bad', text: 'Cannot save this exam.', list: errs }; return ui.render(); }
+        save(defs.some((x) => x.id === id) ? defs.map((x) => (x.id === id ? r.exam : x)) : [...defs, r.exam]);
+        st.editing = null; st.draft = null;
+        st.msg = { kind: r.warnings.length ? '' : 'ok', text: 'Saved "' + name + '".', list: r.warnings };
+        refresh();
+      };
+      return h('div', { class: 'card' }, h('h3', {}, st.editing === 'new' ? 'Add exam' : 'Edit exam'),
+        text('name', 'Name'),
+        h('div', { style: 'margin:.4rem 0' }, 'Applies to: ', progBoxes),
+        h('div', {}, h('b', {}, 'Courses it exempts'), ' (from ' + program.name + ')'), search, box,
+        text('extraCodes', 'Other course codes (comma separated, optional)', { placeholder: 'e.g. IDI0510, IDI0520' }),
+        h('label', { style: 'display:block;margin:.4rem 0' }, 'Score bands (optional, for placement exams: one per line, "50-79: IDI0230" or "80+: IDI0230, IDI0240")', h('br'),
+          h('textarea', { rows: 3, style: 'width:100%', oninput: (ev) => { d.bands = ev.target.value; } }, d.bands)),
+        h('label', { style: 'display:block;margin:.4rem 0' }, 'Requirements', h('br'), h('textarea', { rows: 2, style: 'width:100%', oninput: (ev) => { d.requirements = ev.target.value; } }, d.requirements)),
+        text('maxAttempts', 'Max attempts (optional)', { type: 'number', min: 1 }),
+        h('div', { class: 'row' },
+          h('label', {}, 'Source ', h('select', { onchange: (ev) => { d.kind = ev.target.value; } }, C.EXAM_SOURCE_KINDS.map((k) => h('option', { value: k, selected: k === d.kind }, SOURCE_LABEL[k])))),
+          h('label', { style: 'flex:1' }, 'Source URL ', h('input', { type: 'text', style: 'width:100%', value: d.url, oninput: (ev) => { d.url = ev.target.value; } }))),
+        text('note', 'Source note (who told you, when, how reliable)'),
+        msgBox(st.msg),
+        h('div', { class: 'row', style: 'margin-top:.5rem' },
+          h('button', { class: 'btn primary', onclick: submit }, 'Save exam'),
+          h('button', { class: 'btn', onclick: () => { st.editing = null; st.draft = null; st.msg = null; ui.render(); } }, 'Cancel')));
+    }
+    function uniqueId(base) {
+      const ids = new Set(defs.map((x) => x.id));
+      let id = base, n = 2;
+      while (ids.has(id)) id = base + '-' + n++;
+      return id;
+    }
+
+    // ---- page ----
+    const hasOfficial = defs.some((e) => e.source.kind === 'official');
+    const newly = sim.newlyAvailable;
+    return h('div', {},
+      h('div', { class: 'card' }, h('h2', {}, 'Convalidation exams'),
+        h('p', { class: 'muted' }, 'Record the exams you passed to skip courses. Courses granted by an exam count for credits and prerequisites but NOT for the grade average.'),
+        !hasOfficial ? h('div', { class: 'msg' }, 'No official source describes convalidation exams for the supported programs, so none are built in. Add the ones your department told you about and label where the information came from; do not rely on unverified rules.') : null,
+        msgBox(st.editing ? null : st.msg),
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => { st.editing = 'new'; st.draft = draftFrom(null); st.msg = null; ui.render(); } }, 'Add exam'),
+          h('span', { class: 'muted' }, 'Share definitions with Data > Export exam definitions.'))),
+      st.editing ? form() : null,
+      sim.entries.length ? h('div', { class: 'card' }, h('h3', {}, 'Effect of your passed exams in ' + program.id),
+        h('p', {}, sim.entries.length + ' course(s) granted: ' + sim.entries.map((x) => C.displayCode(x.code)).join(', ') + '.'),
+        h('p', {}, newly.length ? 'Newly available: ' + newly.map((r) => r.code + ' ' + r.course.name).join('; ') + '.' : 'No new course becomes available.')) : null,
+      limits.length ? h('div', { class: 'card' }, h('h3', {}, 'Limits and warnings'), h('ul', {}, limits.map((w) => h('li', {}, h('span', { class: 'badge ' + (w.level === 'warn' ? 'bad' : 'medium'), style: 'margin-right:.4rem' }, w.level === 'warn' ? 'Warning' : 'Note'), w.message)))) : null,
+      applicable.length ? applicable.map(card) : h('div', { class: 'card muted' }, 'No exam is defined for ' + program.id + ' yet.'),
+      others.length ? h('details', { class: 'card' }, h('summary', {}, others.length + ' exam(s) defined for other programs'),
+        h('ul', {}, others.map((e) => h('li', {}, e.name + ' (' + e.programIds.join(', ') + ') ', sourceBadge(e), ' ',
+          h('button', { class: 'btn', onclick: () => { st.editing = e.id; st.draft = draftFrom(e); ui.render(); } }, 'Edit'))))) : null);
+  }
+
+  UI.registerView({ id: 'exams', label: 'Exams', order: 45, render: (mount, ui) => examsView(ui) });
+
+  function importDefinitions(ctx) {
+    const input = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+    input.addEventListener('change', async () => {
+      const f = input.files[0];
+      input.remove();
+      if (!f) return;
+      const r = C.parseExamsFile(await readFile(f), ctx.core);
+      if (!r.ok || !r.exams.length) { ctx.state.message = { kind: 'bad', text: r.errors[0] || 'No valid exam definitions found.', list: r.errors.slice(1) }; return ctx.render(); }
+      const m = C.mergeExams(list(), r.exams);
+      save(m.exams);
+      ctx.state.message = { kind: r.errors.length || r.warnings.length ? '' : 'ok', text: 'Imported ' + r.exams.length + ' exam definition(s)' + (m.replaced.length ? ' (replaced: ' + m.replaced.join(', ') + ')' : '') + '. Review their sources before relying on them.', list: [...r.errors, ...r.warnings] };
+      ctx.update(() => {});
+    });
+    document.body.appendChild(input);
+    input.click();
+  }
+  UI.registerDataAction({ id: 'exams-import', label: 'Import exam definitions', order: 45, run: importDefinitions });
+  UI.registerDataAction({ id: 'exams-export', label: 'Export exam definitions', order: 46, run: () => download('exam-definitions.json', C.serializeExams(list())) });
+
+  load();
+})(globalThis);
+
+/*
+ * Pensum Comparator UI / importers: grade-record importer.
+ *
+ * Owner: T2u. Registers the Data action "Import grade record": paste or load a record
+ * (.txt/.csv/.tsv/.html), pick a parser (auto-detected by default), review a live preview grouped
+ * into Matched / Fuzzy / Unmatched / Failed, then Confirm. Progress changes only on Confirm, through
+ * ctx.update. All parsing/matching/merging lives in src/core/records.js (docs/records.md).
+ * Exports: PensumUI.importers = { htmlToText, openRecordImport }.
+ */
+(function (root) {
+  'use strict';
+  const UI = root.PensumUI = root.PensumUI || {};
+  const { h, readFile } = UI;
+
+  /** Extract text from an HTML record: table rows become tab-separated lines. */
+  function htmlToText(html) {
+    const doc = new DOMParser().parseFromString(String(html), 'text/html');
+    doc.querySelectorAll('script,style').forEach((n) => n.remove());
+    const rows = [...doc.querySelectorAll('tr')];
+    if (rows.length) {
+      return rows.map((tr) => [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()).join('\t')).filter((l) => l.replace(/\t/g, '').trim()).join('\n');
+    }
+    return (doc.body ? doc.body.innerText || doc.body.textContent : '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  }
+
+  const ROLES = ['code', 'name', 'credits', 'term', 'grade', 'ignore'];
+  const BUCKETS = [
+    ['matched', 'Matched', 'Found in this program by code or equivalent.'],
+    ['fuzzy', 'Fuzzy', 'Matched by similar course name. Accept the ones that are right.'],
+    ['unmatched', 'Unmatched', 'Valid code, not in this program. Can count as other-department credit.'],
+    ['failed', 'Failed', 'Unparseable, below the passing grade, or no match. Never imported.'],
+  ];
+
+  function openRecordImport(ctx) {
+    const C = ctx.C;
+    const passing = (ctx.doc() && ctx.doc().passingGrade != null) ? ctx.doc().passingGrade : C.DEFAULT_PASSING_GRADE;
+    const st = { text: '', parserId: '', columns: null, parsed: null, analysis: null, sel: null, policy: 'keepExisting', unmatched: false };
+
+    const ta = h('textarea', { rows: 6, placeholder: 'Paste your grade record here (copied from the portal table or a PDF), or load a file.', style: 'width:100%;font-family:monospace' });
+    const fileIn = h('input', { type: 'file', accept: '.txt,.csv,.tsv,.html,.htm,text/plain,text/csv,text/html' });
+    const parserSel = h('select', { 'aria-label': 'Parser' });
+    const colsBox = h('div', { class: 'muted' });
+    const preview = h('div', { 'aria-live': 'polite' });
+    const err = h('div');
+    const confirmBtn = h('button', { class: 'btn primary', disabled: true }, 'Import');
+
+    const fillParserSel = () => {
+      parserSel.replaceChildren(h('option', { value: '' }, 'Auto-detect'), ...C.recordParsers.map((p) => h('option', { value: p.id }, p.label)));
+      parserSel.value = st.parserId;
+    };
+
+    function recompute(keepColumns) {
+      if (!keepColumns) st.columns = null;
+      st.parsed = C.parseRecord(st.text, { parserId: st.parserId || undefined, columns: st.columns || undefined });
+      st.analysis = C.analyzeRecord(st.parsed.rows, ctx.core, ctx.state.store.current, { passingGrade: passing });
+      st.sel = C.defaultRecordSelection(st.analysis);
+      st.sel.includeUnmatched = st.unmatched;
+      renderColumns();
+      renderPreview();
+    }
+
+    function renderColumns() {
+      const cols = st.parsed && st.parsed.columns;
+      if (!cols) { colsBox.replaceChildren(); return; }
+      colsBox.replaceChildren(
+        h('strong', {}, 'Column mapping'),
+        h('div', { style: 'display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.25rem' }, cols.map((c, i) => h('label', { style: 'display:block' },
+          h('div', {}, c.header || c.sample[0] || 'Column ' + (i + 1)),
+          h('select', { 'aria-label': 'Role of column ' + (i + 1), onchange: (e) => {
+            const roles = cols.map((x) => x.role); roles[i] = e.target.value;
+            st.columns = roles; recompute(true);
+          } }, ROLES.map((r) => h('option', { value: r, selected: r === c.role }, r)))))));
+    }
+
+    const badge = (conf) => h('span', { class: 'muted', style: 'margin-left:.4rem' }, Math.round(conf * 100) + '% match');
+    const rowLabel = (it) => [it.row.code || '(no code)', it.row.name, it.row.grade != null ? 'grade ' + it.row.grade : it.row.letter ? 'letter ' + it.row.letter + ' (needs mapping)' : '', it.row.term || ''].filter(Boolean).join(' · ');
+
+    function itemView(bucket, it) {
+      const parts = [];
+      if (bucket === 'fuzzy') {
+        const c0 = it.candidates;
+        const chosen = st.sel.fuzzy[it.id];
+        parts.push(h('input', { type: 'checkbox', 'aria-label': 'Accept fuzzy match', checked: chosen != null, onchange: (e) => { if (e.target.checked) st.sel.fuzzy[it.id] = Number(sel.value); else delete st.sel.fuzzy[it.id]; update(); } }));
+        var sel = h('select', { 'aria-label': 'Candidate course', onchange: (e) => { if (st.sel.fuzzy[it.id] != null) st.sel.fuzzy[it.id] = Number(e.target.value); } },
+          c0.map((c, i) => h('option', { value: i, selected: i === (chosen == null ? 0 : chosen) }, c.code + ' ' + c.name + ' (' + Math.round(c.confidence * 100) + '%)')));
+        parts.push(' ', rowLabel(it), ' → ', sel);
+      } else if (bucket === 'failed') {
+        parts.push(h('code', {}, it.row.raw), h('span', { class: 'muted' }, ' — ' + it.reason));
+      } else {
+        parts.push(rowLabel(it));
+        if (bucket === 'matched' && it.via === 'equivalent') parts.push(h('span', { class: 'muted' }, ' (equivalent of ' + it.course.code + ')'));
+      }
+      if (it.needsMapping && bucket !== 'failed') {
+        parts.push(' ', h('label', { class: 'muted' }, h('input', { type: 'checkbox', checked: !!st.sel.needsMapping[it.id], onchange: (e) => { st.sel.needsMapping[it.id] = e.target.checked; update(); } }), ' include without a numeric grade'));
+      }
+      if (it.dropped && it.dropped.length) parts.push(h('span', { class: 'muted' }, ' · retake: dropped ' + it.dropped.map((d) => (d.term || 'line ' + d.line) + ' ' + (d.grade != null ? d.grade : d.letter)).join(', ')));
+      return h('li', {}, parts);
+    }
+
+    function renderPreview() {
+      const a = st.analysis;
+      if (!st.text.trim()) { preview.replaceChildren(h('p', { class: 'muted' }, 'Nothing to preview yet.')); confirmBtn.disabled = true; return; }
+      const info = h('p', { class: 'muted' }, 'Parser: ' + st.parsed.parser.label + (st.parserId ? '' : ' (detected, ' + Math.round(st.parsed.confidence * 100) + '% confidence)') + ' · passing grade ' + a.passingGrade + (st.parsed.skipped.length ? ' · ' + st.parsed.skipped.length + ' header line(s) skipped' : ''));
+      const groups = BUCKETS.map(([k, label, hint]) => h('details', { open: k !== 'failed' && a.counts[k] > 0 },
+        h('summary', {}, h('strong', {}, label), ' (' + a.counts[k] + ') ', h('span', { class: 'muted' }, hint)),
+        a.counts[k] ? h('ul', {}, a.buckets[k].slice(0, 200).map((it) => itemView(k, it))) : null));
+      preview.replaceChildren(info, ...groups);
+      update();
+    }
+
+    function update() {
+      const r = C.buildRecordEntries(st.analysis, st.sel);
+      st.entries = r;
+      confirmBtn.disabled = !r.entries.length;
+      confirmBtn.textContent = r.entries.length ? 'Import ' + r.entries.length + ' course' + (r.entries.length === 1 ? '' : 's') : 'Import';
+    }
+
+    const close = () => { dlg.close(); dlg.remove(); };
+    // TODO(T7u): register this import with the marker's undo/redo history (one undo step per confirmed import).
+    function confirmImport() {
+      const { entries, counts } = st.entries;
+      if (!entries.length) return;
+      let stats = null;
+      ctx.update((s) => {
+        const id = s.store.current;
+        const res = C.applyRecordEntries(s.store.docs[id], entries, st.policy);
+        s.store.docs[id] = res.doc; stats = res.stats;
+        const list = [];
+        if (counts.needsMappingSkipped) list.push(counts.needsMappingSkipped + ' letter-graded course(s) skipped (needs mapping).');
+        if (st.analysis.counts.failed) list.push(st.analysis.counts.failed + ' line(s) not imported (failed).');
+        if (st.analysis.retakes.length) list.push(st.analysis.retakes.length + ' retaken course(s): kept one attempt each.');
+        s.message = { kind: 'ok', text: C.summarizeRecordImport(counts, stats) + '.', list };
+      });
+      close();
+    }
+
+    const setText = (t) => { st.text = t; ta.value = t; recompute(false); };
+    ta.addEventListener('input', () => { st.text = ta.value; recompute(false); });
+    parserSel.addEventListener('change', () => { st.parserId = parserSel.value; recompute(false); });
+    fileIn.addEventListener('change', async () => {
+      const f = fileIn.files[0]; if (!f) return;
+      try {
+        const raw = await readFile(f);
+        setText(/\.html?$/i.test(f.name) || f.type === 'text/html' ? htmlToText(raw) : raw);
+        err.replaceChildren();
+      } catch (e) { err.replaceChildren(h('div', { class: 'msg bad' }, 'Could not read the file: ' + (e && e.message ? e.message : e))); }
+    });
+
+    const radio = (value, label) => h('label', { style: 'margin-right:1rem' }, h('input', { type: 'radio', name: 'rec-policy', value, checked: st.policy === value, onchange: () => { st.policy = value; } }), ' ' + label);
+    const dlg = h('dialog', { style: 'max-width:820px' },
+      h('h3', {}, 'Import grade record'),
+      h('p', { class: 'muted' }, 'Paste the record or load a file (.txt, .csv, .html). Nothing is saved until you confirm.'),
+      fileIn, ta,
+      h('div', { class: 'row', style: 'margin-top:.5rem' }, h('label', {}, 'Parser ', parserSel)),
+      colsBox, err, preview,
+      h('div', { style: 'margin-top:.5rem' },
+        h('label', {}, h('input', { type: 'checkbox', checked: st.unmatched, onchange: (e) => { st.unmatched = e.target.checked; st.sel.includeUnmatched = e.target.checked; update(); } }), ' Count unmatched courses as other-department credit')),
+      h('div', { style: 'margin-top:.5rem' }, h('span', { class: 'muted' }, 'If a course already has progress: '), radio('keepExisting', 'Keep existing grades'), radio('overwrite', 'Overwrite with the record')),
+      h('div', { class: 'row', style: 'margin-top:.75rem' }, confirmBtn, h('button', { class: 'btn', onclick: close }, 'Cancel')));
+    confirmBtn.addEventListener('click', confirmImport);
+    fillParserSel();
+    st.sel = { fuzzy: {}, needsMapping: {}, includeUnmatched: false };
+    recompute(false);
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    ta.focus();
+  }
+
+  UI.registerDataAction({ id: 'import-grade-record', label: 'Import grade record', order: 15, run: openRecordImport });
+  UI.importers = Object.assign(UI.importers || {}, { htmlToText, openRecordImport });
 })(globalThis);
 
 /*
@@ -1293,23 +3337,506 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
 })(globalThis);
 
 /*
- * Pensum Comparator UI / programs: program picker (and, later, pensum import/export).
- * Owner: T1u (pensum import/export in-app, manage programs).
+ * Pensum Comparator UI / programs: program picker + pensum import/export in the app.
+ * Owner: T1u (pensum import/export in-app, manage programs). Docs: docs/programs.md.
  *
- * PensumUI.programPicker(ctx) -> element shown in the header (the shell calls it if defined).
- * T1u extends this file: source info in the picker, "Import pensum" / "Manage programs" via
- * PensumUI.registerDataAction (no app.js edit needed).
+ * Exports on PensumUI:
+ *   programPicker(ctx)        header element: select + "UASD · plan X · extracted DATE · imported"
+ *   extractorSnippet          browser snippet (scripts/extractors/uasd-pensum.js + clipboard tail)
+ *   copyText(text, fallbackEl) -> Promise<boolean>   clipboard with select-all fallback
+ *   programs = {              persistence + pure operations (no DOM; the dialogs are below)
+ *     KEY, configure({builtins, storage}), builtins(), loadImported() -> {programs, problems},
+ *     saveImported(list) -> boolean, merged(imported?) -> programs (imported overrides built-in),
+ *     isBuiltinId(id), applyImport(imported, incoming, decisions, extraTaken?) -> {imported, applied},
+ *     removeImported(imported, id), fileName(program)
+ *   }
+ * Registers Data actions "Import pensum" and "Manage programs".
+ *
+ * Imported programs live in localStorage under KEY (own key; the progress store is separate).
+ * Loading this file also publishes built-ins + imported programs to window.PENSUM_DATA so the
+ * shell (which reads PENSUM_DATA at boot) starts with them; built-ins stay available through
+ * programs.builtins().
  */
 (function (root) {
   'use strict';
   const UI = root.PensumUI = root.PensumUI || {};
   const { h } = UI;
+  const KEY = 'pc/v2/programs';
+
+  // ---- extractor snippet (kept in sync with scripts/extractors/uasd-pensum.js; tests assert it) ----
+  const EXTRACTOR_LINES = [
+    "/*",
+    " * UASD pensum browser extractor.",
+    " *",
+    " * Run inside a REAL browser (DevTools console or Playwright `page.evaluate`) on any page",
+    " * of https://app.uasd.edu.do/ (same origin, so the popups pass Cloudflare with your",
+    " * session). The pensum table is JS-rendered, so each program is opened in a window and",
+    " * parsed once more than 10 <tr> exist.",
+    " *",
+    " * Usage (DevTools console):",
+    " *   1. Paste this whole file, then:",
+    " *   2. const raw = await extractUasdPensums(['P-LEMI', 'P-PSIC']);   // plan defaults to '000012'",
+    " *      copy(JSON.stringify(raw));          // or: copy(JSON.stringify(JSON.stringify(raw)))",
+    " *   3. Save the clipboard to a .json file and run: node scripts/normalize.mjs file.json",
+    " *",
+    " * To discover codes, open the planesgrado page and run:  listUasdPrograms()",
+    " *",
+    " * Output (array): { id, number, university, name, school, plan, sourceUrl, extractedAt,",
+    " *   courses: [{ code, displayCode, name, ht, hp, credits, semester, prereqRaw, equivalents, kind }] }",
+    " *   semester: 1..10 | 'thesis'.  kind: required | elective-slot | thesis | elective.",
+    " *   Codes with a 'Z' in the numeric part are elective slots (credit buckets).",
+    " */",
+    "(function (root) {",
+    "  'use strict';",
+    "",
+    "  const BASE = 'https://app.uasd.edu.do/PensumGrado/';",
+    "  const ORDINALS = ['primer', 'segundo', 'tercer', 'cuarto', 'quinto', 'sexto', 'séptimo', 'septimo', 'octavo', 'noveno', 'décimo', 'decimo'];",
+    "  const ORDINAL_NUM = { primer: 1, segundo: 2, tercer: 3, cuarto: 4, quinto: 5, sexto: 6, 'séptimo': 7, septimo: 7, octavo: 8, noveno: 9, 'décimo': 10, decimo: 10 };",
+    "  const CLAVE_RE = /^[A-Z]{3}-[A-Z0-9]{4}$/;",
+    "  const PROGRAM_NAME_RE = /^(Licenciatura|Ingenier|Doctor|T[eé]cnic|Arquitect|Profesorado)/i;",
+    "",
+    "  const clean = (s) => String(s == null ? '' : s).replace(/\\s+/g, ' ').trim();",
+    "  const text = (el) => clean(el && el.textContent);",
+    "  const num = (s) => { const n = Number(String(s).replace(',', '.')); return Number.isFinite(n) ? n : 0; };",
+    "  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));",
+    "",
+    "  /** 'Primer Semestre' -> 1, 'Tesis de Grado' -> 'thesis', else null. */",
+    "  function semesterFromHeader(label) {",
+    "    const l = label.toLowerCase();",
+    "    if (/tesis/.test(l)) return 'thesis';",
+    "    const m = /^(\\S+)\\s+semestre/.exec(l);",
+    "    return m && ORDINAL_NUM[m[1]] ? ORDINAL_NUM[m[1]] : null;",
+    "  }",
+    "",
+    "  function splitList(s) {",
+    "    return String(s || '').split(/[,\\s/]+/).map((x) => x.replace(/-/g, '').trim()).filter(Boolean);",
+    "  }",
+    "",
+    "  /**",
+    "   * Pure row parser. `cells` are the cell TEXTS of one table row (strings), so it can be",
+    "   * tested without a DOM. Returns a course, or null when the row is not a course row.",
+    "   */",
+    "  function parseCourseRow(cells, semester, tableKind) {",
+    "    if (!cells || cells.length < 7) return null;",
+    "    const clave = String(cells[0] == null ? '' : cells[0]).replace(/\\s+/g, ' ').trim();",
+    "    if (!CLAVE_RE.test(clave)) return null;",
+    "    const code = clave.replace('-', '');",
+    "    const isSlot = /Z/.test(code.slice(3));",
+    "    let kind = tableKind === 'elective' ? 'elective' : semester === 'thesis' ? 'thesis' : 'required';",
+    "    if (isSlot) kind = 'elective-slot';",
+    "    return {",
+    "      code, displayCode: clave, name: clean(cells[1]), ht: num(clean(cells[2])), hp: num(clean(cells[3])), credits: num(clean(cells[4])),",
+    "      semester: semester, // electives are re-assigned in parseTables",
+    "      prereqRaw: clean(cells[5]), equivalents: splitList(clean(cells[6])), kind,",
+    "    };",
+    "  }",
+    "",
+    "  /**",
+    "   * Pure table parser. `tables` = array of tables, each an array of rows, each an array of",
+    "   * cell texts. Table 0 is the pensum, table 1 \"Asignaturas Optativas\"; later tables are",
+    "   * ignored. A single-cell row is a semester header; rows with no cells are skipped.",
+    "   * Optional-table courses are placed in the semester of the program's elective slots.",
+    "   */",
+    "  function parseTables(tables) {",
+    "    const courses = [];",
+    "    let semester = null;",
+    "    tables.forEach((rows, ti) => {",
+    "      if (ti > 1) return;",
+    "      const tableKind = ti === 0 ? 'pensum' : 'elective';",
+    "      for (const cells of rows) {",
+    "        if (!cells || cells.length === 0) continue;",
+    "        if (cells.length === 1) {",
+    "          const s = semesterFromHeader(clean(cells[0]));",
+    "          if (s !== null) semester = s;",
+    "          continue;",
+    "        }",
+    "        const c = parseCourseRow(cells, semester, tableKind);",
+    "        if (c) courses.push(c);",
+    "      }",
+    "      if (ti === 0) semester = null;",
+    "    });",
+    "    const slot = courses.find((c) => c.kind === 'elective-slot' && typeof c.semester === 'number');",
+    "    const nums = courses.filter((c) => typeof c.semester === 'number').map((c) => c.semester);",
+    "    const electiveSemester = slot ? slot.semester : nums.length ? Math.max(...nums) : 1;",
+    "    for (const c of courses) if (c.kind === 'elective') c.semester = electiveSemester;",
+    "    return courses;",
+    "  }",
+    "",
+    "  /**",
+    "   * Pure metadata picker from leaf texts / headings. The program number is the first 4-6 digit",
+    "   * leaf that is not the plan value (the plan, e.g. '000012', has the same shape).",
+    "   */",
+    "  function pickMeta(leaves, headings, plan) {",
+    "    const name = headings.find((h) => PROGRAM_NAME_RE.test(h)) || leaves.find((l) => PROGRAM_NAME_RE.test(l)) || null;",
+    "    const school = leaves.find((l) => /^Escuela/i.test(l)) || null;",
+    "    const number = leaves.find((l) => /^\\d{4,6}$/.test(l) && l !== String(plan)) || null;",
+    "    return { name, school, number };",
+    "  }",
+    "",
+    "  /** Parse a pensum document (already rendered). DOM in, pure parsing out. */",
+    "  function parsePensumDocument(doc, meta) {",
+    "    const tables = [...doc.querySelectorAll('table')].map((table) =>",
+    "      [...table.querySelectorAll('tr')].map((tr) => [...tr.querySelectorAll('td,th')].map(text)));",
+    "    const courses = parseTables(tables);",
+    "    // Leaf texts (elements without element children) for name/school/number.",
+    "    const leaves = [...doc.querySelectorAll('body *')].filter((e) => !e.children.length).map(text).filter(Boolean);",
+    "    const headings = [...doc.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(text);",
+    "    const { name, school, number } = pickMeta(leaves, headings, meta.plan);",
+    "    return {",
+    "      id: meta.code, number, university: 'UASD', name, school, plan: meta.plan, sourceUrl: meta.url,",
+    "      extractedAt: new Date().toISOString().slice(0, 10), courses,",
+    "    };",
+    "  }",
+    "",
+    "  function pensumUrl(code, plan) {",
+    "    return BASE + '?periodoV=999999&programa=' + encodeURIComponent(code) + '&plan=' + encodeURIComponent(plan) + '&nivel=GR';",
+    "  }",
+    "",
+    "  async function extractOne(code, plan, timeoutMs) {",
+    "    const url = pensumUrl(code, plan);",
+    "    const w = root.open(url, '_blank', 'width=1000,height=800');",
+    "    if (!w) throw new Error('Popup blocked: allow popups for app.uasd.edu.do');",
+    "    try {",
+    "      const start = Date.now();",
+    "      while (Date.now() - start < timeoutMs) {",
+    "        await sleep(500);",
+    "        try { if (w.document && w.document.querySelectorAll('tr').length > 10) break; } catch (_) { /* cross-origin while loading */ }",
+    "      }",
+    "      let ready = false;",
+    "      try { ready = w.document.querySelectorAll('tr').length > 10; } catch (_) { /* still cross-origin, or the window was closed */ }",
+    "      if (!ready) throw new Error('Timed out waiting for table of ' + code);",
+    "      return parsePensumDocument(w.document, { code, plan, url });",
+    "    } finally {",
+    "      w.close();",
+    "    }",
+    "  }",
+    "",
+    "  /**",
+    "   * @param codes   program codes, e.g. ['P-LEMI', 'P-PSIC']",
+    "   * @param options { plan = '000012', timeoutMs = 30000 }",
+    "   * @returns raw-extract array (feed it to `node scripts/normalize.mjs`)",
+    "   */",
+    "  async function extractUasdPensums(codes, options) {",
+    "    const plan = (options && options.plan) || '000012';",
+    "    const timeoutMs = (options && options.timeoutMs) || 30000;",
+    "    const out = [];",
+    "    for (const code of codes) out.push(await extractOne(code, plan, timeoutMs));",
+    "    return out;",
+    "  }",
+    "",
+    "  /**",
+    "   * List programs from the planesgrado tree on the CURRENT page:",
+    "   * anchors whose href contains \"PensumGrado/?\" -> [{ code, plan, label }].",
+    "   */",
+    "  function listUasdPrograms(doc) {",
+    "    const d = doc || root.document;",
+    "    const seen = new Set();",
+    "    const out = [];",
+    "    for (const a of d.querySelectorAll('a[href*=\"PensumGrado/?\"]')) {",
+    "      const q = new URL(a.getAttribute('href'), root.location ? root.location.href : BASE).searchParams;",
+    "      const code = q.get('programa');",
+    "      const plan = q.get('plan');",
+    "      if (!code || seen.has(code + '|' + plan)) continue;",
+    "      seen.add(code + '|' + plan);",
+    "      out.push({ code, plan, label: text(a) });",
+    "    }",
+    "    return out;",
+    "  }",
+    "",
+    "  root.extractUasdPensums = extractUasdPensums;",
+    "  root.listUasdPrograms = listUasdPrograms;",
+    "  root.parseUasdPensumDocument = parsePensumDocument;",
+    "  if (typeof module !== 'undefined' && module.exports) module.exports = { extractUasdPensums, listUasdPrograms, parsePensumDocument, parseTables, parseCourseRow, pickMeta, semesterFromHeader };",
+    "})(typeof globalThis !== 'undefined' ? globalThis : window);",
+  ];
+  const SNIPPET_TAIL = [
+    '// --- Pensum Comparator: extract and copy the result to the clipboard ---',
+    'async function copyUasdPensums(codes) {',
+    '  if (!codes) {',
+    '    const found = listUasdPrograms().map((p) => p.code);',
+    "    const ans = prompt('Program codes to extract (comma-separated)', found.join(', '));",
+    '    if (ans == null) return null;',
+    "    codes = ans.split(',').map((s) => s.trim()).filter(Boolean);",
+    '  }',
+    "  if (!codes.length) { console.warn('No program codes given.'); return null; }",
+    '  const raw = await extractUasdPensums(codes);',
+    '  const json = JSON.stringify(raw);',
+    "  if (typeof copy === 'function') copy(json);",
+    '  else { try { await navigator.clipboard.writeText(json); } catch (e) { console.log(json); } }',
+    "  console.log('Pensum Comparator: copied ' + raw.length + ' program(s) to the clipboard. Paste them into the import dialog.');",
+    '  return raw;',
+    '}',
+    'copyUasdPensums();',
+  ];
+  UI.extractorSnippet = EXTRACTOR_LINES.join('\n') + '\n\n' + SNIPPET_TAIL.join('\n') + '\n';
+
+  // ---- storage of imported programs ----
+  let builtinList = Array.isArray(root.PENSUM_DATA) ? root.PENSUM_DATA.slice() : [];
+  let store = null; // test hook; default: localStorage
+  const ls = () => { if (store) return store; try { return root.localStorage || null; } catch (_) { return null; } };
+
+  function configure(opts) {
+    if (opts && opts.builtins) builtinList = opts.builtins.slice();
+    if (opts && 'storage' in opts) store = opts.storage;
+  }
+  const builtins = () => builtinList;
+  const isBuiltinId = (id) => builtinList.some((p) => p.id === id);
+
+  /** Imported programs, re-validated through the shared normalizer. Never throws. */
+  function loadImported() {
+    const C = root.PensumCore;
+    const problems = [];
+    let text = null;
+    try { const s = ls(); text = s ? s.getItem(KEY) : null; } catch (_) { return { programs: [], problems: ['Browser storage is unavailable: imported programs cannot be read.'] }; }
+    if (text == null) return { programs: [], problems };
+    const r = C.parseProgramsInput(text);
+    if (!r.ok) return { programs: [], problems: ['Saved imported programs were invalid and ignored: ' + r.errors.slice(0, 3).join('; ')] };
+    // Keep the saved source metadata (extractedAt etc.) rather than restamping.
+    let saved = [];
+    try { saved = C.toProgramList(C.decode(text)); } catch (_) { /* parsed above */ }
+    const programs = r.programs.map((p, i) => (saved[i] && saved[i].source ? { ...p, source: { ...p.source, ...saved[i].source, kind: 'imported' } } : p));
+    return { programs, problems };
+  }
+  function saveImported(list) {
+    try {
+      const s = ls();
+      if (!s) return false;
+      if (!list.length) s.removeItem(KEY); else s.setItem(KEY, JSON.stringify(list));
+      return true;
+    } catch (_) { return false; }
+  }
+
+  /** Built-ins with imported programs overriding by id, then the extra imported ones. */
+  function merged(imported) {
+    const imp = imported || loadImported().programs;
+    const byId = new Map(imp.map((p) => [p.id, p]));
+    const out = builtinList.map((p) => byId.get(p.id) || p);
+    for (const p of imp) if (!isBuiltinId(p.id)) out.push(p);
+    return out;
+  }
+
+  /**
+   * Apply an import. decisions: { [incomingId]: 'replace' | 'keep-both' | 'skip' } for ids that
+   * already exist (anything else is added). `extraTaken`: more ids to avoid for keep-both
+   * (e.g. ids that still have saved progress). Pure.
+   */
+  function applyImport(imported, incoming, decisions, extraTaken) {
+    const C = root.PensumCore;
+    let list = imported.slice();
+    const taken = new Set([...merged(list).map((p) => p.id), ...(extraTaken || [])]);
+    const applied = [];
+    for (const p of incoming) {
+      const exists = taken.has(p.id) && merged(list).some((x) => x.id === p.id);
+      const mode = exists ? (decisions && decisions[p.id]) || 'keep-both' : 'add';
+      if (mode === 'skip') continue;
+      if (mode === 'replace') {
+        list = list.filter((x) => x.id !== p.id).concat(C.withSource(p, 'imported'));
+        applied.push({ from: p.id, id: p.id, mode });
+      } else if (mode === 'keep-both') {
+        const id = C.uniqueId(p.id, taken);
+        taken.add(id);
+        list.push(C.withSource({ ...p, id }, 'imported'));
+        applied.push({ from: p.id, id, mode });
+      } else {
+        taken.add(p.id);
+        list.push(C.withSource(p, 'imported'));
+        applied.push({ from: p.id, id: p.id, mode });
+      }
+    }
+    return { imported: list, applied };
+  }
+  const removeImported = (imported, id) => imported.filter((p) => p.id !== id);
+  const fileName = (p) => p.id + (p.plan != null && p.plan !== '' ? '-plan' + p.plan : '') + '.json';
+
+  UI.programs = { KEY, configure, builtins, isBuiltinId, loadImported, saveImported, merged, applyImport, removeImported, fileName };
+
+  // Boot: let the shell start with the imported programs (it reads PENSUM_DATA once).
+  if (Array.isArray(root.PENSUM_DATA) && root.PensumCore && root.PensumCore.parseProgramsInput) {
+    const boot = loadImported();
+    if (boot.programs.length) root.PENSUM_DATA = merged(boot.programs);
+    root.PENSUM_PROGRAM_PROBLEMS = boot.problems;
+  }
+
+  // ---- everything below needs the DOM ----
+  if (typeof h !== 'function') return;
+
+  async function copyText(text, fallbackEl) {
+    try {
+      if (root.navigator && navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch (_) { /* fall through */ }
+    try {
+      const el = fallbackEl || h('textarea', { style: 'position:fixed;left:-9999px' }, text);
+      if (!el.isConnected) { el.value = text; document.body.appendChild(el); }
+      el.focus(); el.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      if (!fallbackEl) el.remove();
+      return !!ok;
+    } catch (_) { return false; }
+  }
+  UI.copyText = copyText;
 
   UI.programPicker = function programPicker(ctx) {
     const cur = ctx.state.store.current;
-    return h('select', { 'aria-label': 'Program', onchange: (e) => ctx.update((s) => { s.store.current = e.target.value; s.message = null; }) },
-      ctx.core.programs.map((p) => h('option', { value: p.id, selected: p.id === cur }, p.name + ' (' + p.id + ')')));
+    const C = ctx.C;
+    const p = ctx.core.byId.get(cur);
+    return h('span', { class: 'row', style: 'gap:.5rem' },
+      h('select', { 'aria-label': 'Program', onchange: (e) => ctx.update((s) => { s.store.current = e.target.value; s.message = null; }) },
+        ctx.core.programs.map((x) => h('option', { value: x.id, selected: x.id === cur }, x.name + ' (' + x.id + ')'))),
+      p ? h('span', { class: 'muted', 'data-program-source': '' }, C.describeSource(p)) : null);
   };
+
+  const box = 'border:1px solid var(--border);border-radius:8px;padding:.5rem .75rem;margin:.5rem 0';
+  function openDialog(...children) {
+    const dlg = h('dialog', {}, ...children);
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    return dlg;
+  }
+  const codeList = (codes) => (codes.length > 12 ? codes.slice(0, 12).join(', ') + ', ... (+' + (codes.length - 12) + ')' : codes.join(', '));
+  const KIND_LABEL = { required: 'required', 'elective-slot': 'elective slots', thesis: 'thesis', elective: 'electives' };
+
+  function programCard(p, C) {
+    const s = C.previewSummary(p);
+    return h('div', {},
+      h('strong', {}, p.name), ' ', h('span', { class: 'muted' }, '(' + p.id + ') ' + C.describeSource(p)),
+      h('div', { class: 'muted' }, s.courses + ' courses (' + Object.entries(s.byKind).map(([k, n]) => n + ' ' + (KIND_LABEL[k] || k)).join(', ') + ')'
+        + ' · ' + s.semesters + ' semesters' + (s.thesis ? ' + thesis' : '')
+        + ' · credits: ' + s.credits.required + ' required, ' + s.credits['elective-slot'] + ' elective slots, ' + s.credits.thesis + ' thesis, ' + s.credits.elective + ' electives'),
+      s.warnings.length ? h('details', {}, h('summary', { class: 'muted' }, s.warnings.length + ' warning' + (s.warnings.length === 1 ? '' : 's')), h('ul', {}, s.warnings.slice(0, 30).map((w) => h('li', {}, w)))) : null);
+  }
+
+  // ---- Import pensum ----
+  function importDialog(ctx) {
+    const P = UI.programs, C = ctx.C;
+    const decisions = {};
+    let parsed = null;
+    const ta = h('textarea', { 'aria-label': 'Pensum JSON', placeholder: 'Paste the extracted JSON (raw extract or a normalized program) here' });
+    const preview = h('div', { 'aria-live': 'polite' });
+    const confirmBtn = h('button', { class: 'btn primary', disabled: true, onclick: () => confirm() }, 'Import');
+    const snippetBox = h('textarea', { readonly: true, rows: 5, 'aria-label': 'Extractor snippet', style: 'min-height:5rem' });
+    snippetBox.value = UI.extractorSnippet;
+    const copyNote = h('span', { class: 'muted' });
+    const drop = h('div', { style: 'border:2px dashed var(--border);border-radius:8px;padding:.75rem;text-align:center', class: 'muted' }, 'Drop a .json file here, or ',
+      h('input', { type: 'file', accept: '.json,application/json,text/plain', 'aria-label': 'Pensum file', onchange: (e) => { if (e.target.files[0]) load(e.target.files[0]); } }));
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); });
+    drop.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) load(f); });
+
+    async function load(file) { ta.value = await UI.readFile(file); run(); }
+
+    function conflictBlock(p, existing) {
+      const d = C.diffPrograms(existing, p);
+      const orphans = C.orphanedCodes(ctx.state.store.docs[p.id], p);
+      const name = 'conflict-' + p.id;
+      const radio = (value, label) => h('label', { style: 'margin-right:1rem' }, h('input', { type: 'radio', name, value, checked: decisions[p.id] === value, onchange: () => { decisions[p.id] = value; } }), ' ' + label);
+      return h('div', { class: 'msg' },
+        'Program id "' + p.id + '" already exists' + (P.isBuiltinId(p.id) && !isImportedId(p.id) ? ' (built-in; importing overrides it and you can restore it later)' : '') + '. ',
+        h('strong', {}, '+' + d.added.length + ' added  −' + d.removed.length + ' removed  ~' + d.changed.length + ' changed'), ' courses.',
+        d.added.length || d.removed.length || d.changed.length ? h('details', {}, h('summary', {}, 'Course codes'), h('ul', {},
+          d.added.length ? h('li', {}, 'Added: ' + codeList(d.added)) : null,
+          d.removed.length ? h('li', {}, 'Removed: ' + codeList(d.removed)) : null,
+          d.changed.length ? h('li', {}, 'Changed: ' + codeList(d.changed)) : null)) : null,
+        h('div', {}, 'Saved progress for this id is kept.' + (orphans.length ? ' Orphaned (no longer in the program): ' + codeList(orphans) + '.' : '')),
+        h('div', { role: 'radiogroup', 'aria-label': 'Conflict resolution for ' + p.id, style: 'margin-top:.3rem' },
+          radio('replace', 'Replace'), radio('keep-both', 'Keep both (as ' + C.uniqueId(p.id, new Set([...ctx.core.programs.map((x) => x.id), ...Object.keys(ctx.state.store.docs)])) + ')'), radio('skip', 'Cancel (skip)')));
+    }
+    const isImportedId = (id) => P.loadImported().programs.some((p) => p.id === id);
+
+    function run() {
+      parsed = null; confirmBtn.disabled = true;
+      if (!ta.value.trim()) { preview.replaceChildren(); return; }
+      const r = C.parseProgramsInput(ta.value);
+      if (!r.ok) { preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Cannot import this input.', list: r.errors })); return; }
+      parsed = r;
+      for (const p of r.programs) if (!decisions[p.id]) decisions[p.id] = 'keep-both';
+      preview.replaceChildren(
+        h('p', { class: 'muted' }, 'Detected: ' + r.format + (r.encoding === 'double' ? ' (double-encoded)' : '') + ', ' + r.programs.length + ' program' + (r.programs.length === 1 ? '' : 's') + '.'),
+        ...r.programs.map((p) => {
+          const existing = ctx.core.byId.get(p.id);
+          return h('div', { style: box }, programCard(p, C), existing ? conflictBlock(p, existing) : null);
+        }));
+      confirmBtn.disabled = false;
+    }
+    ta.addEventListener('input', run);
+
+    function confirm() {
+      if (!parsed) return;
+      const taken = Object.keys(ctx.state.store.docs);
+      const r = P.applyImport(P.loadImported().programs, parsed.programs, decisions, taken);
+      if (!r.applied.length) { dlg.close(); return; }
+      if (!P.saveImported(r.imported)) { preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not save to browser storage (full or disabled); nothing was imported.' })); return; }
+      ctx.setPrograms(P.merged(r.imported));
+      ctx.update((s) => {
+        const first = r.applied[0].id;
+        if (ctx.core.byId.has(first)) s.store.current = first;
+        s.message = { kind: 'ok', text: 'Imported ' + r.applied.map((a) => a.id + (a.mode === 'replace' ? ' (replaced)' : a.from !== a.id ? ' (kept both, from ' + a.from + ')' : '')).join(', ') + '.' };
+      });
+      dlg.close();
+    }
+
+    const step = (...c) => h('li', {}, ...c);
+    const dlg = openDialog(
+      h('h3', {}, 'Import pensum'),
+      h('details', {}, h('summary', {}, 'Extract a pensum from UASD (3 steps)'),
+        h('ol', {},
+          step('Open ', h('a', { href: 'https://app.uasd.edu.do/planesgrado/', target: '_blank', rel: 'noopener noreferrer' }, 'app.uasd.edu.do/planesgrado'), ' in your browser (sign in if asked).'),
+          step('Open DevTools (F12, or Ctrl/Cmd+Shift+J) and go to the Console. Click "Copy snippet", paste it into the console, press Enter, and confirm the program codes when asked. If the browser blocks pasting, type "allow pasting" first.'),
+          step('Wait for "copied to the clipboard" in the console, then paste the result in the box below.')),
+        snippetBox,
+        h('div', { class: 'row', style: 'margin:.3rem 0' },
+          h('button', { class: 'btn', onclick: async () => { copyNote.textContent = (await copyText(UI.extractorSnippet, snippetBox)) ? 'Snippet copied.' : 'Select-all done: press Ctrl/Cmd+C to copy.'; } }, 'Copy snippet'), copyNote)),
+      h('p', { class: 'muted' }, 'Accepts a raw extract (plain or double-encoded JSON, one program or an array) or a normalized program JSON exported from this app.'),
+      drop, ta, preview,
+      h('div', { class: 'row', style: 'margin-top:.75rem' }, confirmBtn, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Cancel')));
+    return dlg;
+  }
+
+  // ---- Manage programs ----
+  function manageDialog(ctx) {
+    const P = UI.programs, C = ctx.C;
+    const body = h('div');
+    function list() {
+      const imported = P.loadImported().programs;
+      const importedIds = new Set(imported.map((p) => p.id));
+      body.replaceChildren(...ctx.core.programs.map((p) => {
+        const isImp = importedIds.has(p.id);
+        const overrides = isImp && P.isBuiltinId(p.id);
+        return h('div', { style: box, 'data-program': p.id },
+          h('strong', {}, p.name), ' ', h('span', { class: 'muted' }, '(' + p.id + ') ' + C.describeSource(p)),
+          h('div', { class: 'row', style: 'margin-top:.3rem' },
+            h('button', { class: 'btn', onclick: () => UI.download(P.fileName(p), p) }, 'Export JSON'),
+            overrides ? h('button', { class: 'btn', onclick: () => confirmRemove(p, true) }, 'Restore built-in') : null,
+            isImp && !overrides ? h('button', { class: 'btn danger', onclick: () => confirmRemove(p, false) }, 'Remove') : null,
+            !isImp ? h('span', { class: 'muted' }, 'Built-in (cannot be removed)') : null));
+      }));
+    }
+    function confirmRemove(p, restore) {
+      const del = h('input', { type: 'checkbox' });
+      const doIt = () => {
+        const next = P.removeImported(P.loadImported().programs, p.id);
+        if (!P.saveImported(next)) { body.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not save to browser storage; nothing was changed.' })); return; }
+        ctx.setPrograms(P.merged(next));
+        if (del.checked && !restore) ctx.update((s) => { delete s.store.docs[p.id]; });
+        ctx.update((s) => { s.message = { kind: 'ok', text: restore ? 'Restored the built-in ' + p.id + '.' : 'Removed ' + p.id + '.' }; });
+        list();
+      };
+      body.replaceChildren(h('div', { class: 'msg' },
+        restore ? 'Restore the built-in version of "' + p.id + '"? The imported version is discarded; your progress is kept.'
+          : 'Remove the imported program "' + p.id + '"? Its saved progress is kept unless you tick the box.',
+        restore ? null : h('div', {}, h('label', {}, del, ' Also delete my saved progress for this program')),
+        h('div', { class: 'row', style: 'margin-top:.4rem' },
+          h('button', { class: 'btn danger', onclick: doIt }, restore ? 'Restore built-in' : 'Remove'),
+          h('button', { class: 'btn', onclick: list }, 'Cancel'))));
+    }
+    list();
+    const dlg = openDialog(h('h3', {}, 'Manage programs'), body, h('div', { class: 'row', style: 'margin-top:.75rem' }, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Close')));
+    return dlg;
+  }
+
+  UI.registerDataAction({ id: 'import-pensum', label: 'Import pensum', order: 5, run: importDialog });
+  UI.registerDataAction({ id: 'manage-programs', label: 'Manage programs', order: 6, run: manageDialog });
+  UI.programs.importDialog = importDialog;
+  UI.programs.manageDialog = manageDialog;
 })(globalThis);
 
 /*
@@ -1419,7 +3946,9 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       if (!cv.sourceId || !ctx.byId.has(cv.sourceId)) cv.sourceId = store.current;
       if (!cv.targetId || !ctx.byId.has(cv.targetId)) cv.targetId = (PROGRAMS.find((p) => p.id !== cv.sourceId) || PROGRAMS[0]).id;
       const progSel = (value, onchange, label) => h('label', {}, label + ' ', h('select', { onchange }, PROGRAMS.map((p) => h('option', { value: p.id, selected: p.id === value }, p.name + ' (' + p.id + ')'))));
-      const sourceDoc = store.docs[cv.sourceId] || C.emptyProgress(cv.sourceId, 'UASD');
+      // Saved progress of the source program includes the courses granted by passed exams.
+      const savedDoc = store.docs[cv.sourceId] || C.emptyProgress(cv.sourceId, 'UASD');
+      const sourceDoc = { ...savedDoc, completed: C.effectiveCompleted(ctx.byId.get(cv.sourceId), savedDoc, null, ctx) };
       const record = cv.mode === 'import' && cv.record ? cv.record : sourceDoc;
       const passing = cv.passing != null ? cv.passing : (record.passingGrade != null ? record.passingGrade : 70);
       const ta = h('textarea', { placeholder: 'Paste a grade record (progress JSON) or lines: CODE [grade]' });
@@ -1524,7 +4053,13 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     if (vs.programId !== store.current) { vs.programId = store.current; vs.highlight = null; }
 
     function entryOf(code) { return doc().completed.find((e) => e.code === code); }
-    function setPassed(code, on) { C.setPassed(doc(), ctx, code, on); commit(); }
+    const examIdsFor = (code) => ui.completed().filter((x) => x.via === 'exam' && ctx.equivalent(x.code, code)).map((x) => x.examId);
+    function setPassed(code, on) {
+      C.setPassed(doc(), ctx, code, on);
+      const byExam = on ? [] : examIdsFor(code);
+      if (byExam.length) state.message = { kind: '', text: C.displayCode(code) + ' is still credited by exam ' + byExam.join(', ') + '. Unmark the exam in the Exams tab to remove it.' };
+      commit();
+    }
     function setGrade(code, value) {
       const r = C.setGrade(doc(), code, value);
       if (!r.ok) { state.message = { kind: 'bad', text: r.error }; return render(); }
@@ -1612,11 +4147,13 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       const failed = e && (e.invalid || e.grade != null) && r.status !== 'passed';
       // Passed through an equivalent code: the checkbox reflects the status, and unchecking clears that pass.
       const via = r.status === 'passed' && !e ? doc().completed.filter((x) => ctx.equivalent(x.code, c.code)).map((x) => x.code) : [];
+      const byExam = r.status === 'passed' && !e ? examIdsFor(c.code) : [];
       return h('tr', { class: r.status + (vs.highlight === c.code || hlSet.has(c.code) ? ' hl' : '') },
         h('td', {}, h('input', { type: 'checkbox', checked: r.status === 'passed', 'aria-label': 'Passed ' + c.displayCode, onchange: (ev) => setPassed(c.code, ev.target.checked) })),
         h('td', {}, h('b', {}, c.displayCode)),
         h('td', {}, c.name, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null,
           via.length ? h('div', { class: 'muted' }, 'passed via ' + via.map(C.displayCode).join(', ')) : null,
+          byExam.length ? h('div', { class: 'muted' }, 'credited by exam ' + byExam.join(', ')) : null,
           r.status === 'passed' && !r.credited ? h('div', { class: 'muted' }, 'credit counted on another course (shared equivalent)') : null),
         h('td', { class: 'num' }, c.credits),
         h('td', {}, h('input', { type: 'number', class: 'grade', min: 0, max: 100, placeholder: 'grade', value: e && e.grade != null ? e.grade : e && e.invalid && e.rawGrade != null ? e.rawGrade : '', 'aria-label': 'Grade ' + c.displayCode, onchange: (ev) => setGrade(c.code, ev.target.value) }),
@@ -1811,6 +4348,12 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
  *   ctx.render()                 re-render without saving.   ctx.navigate(viewId)
  *   ctx.viewState(id, init)      per-view state bag, created from `init` on first use
  *   ctx.doc(programId?) / ctx.program() / ctx.status()    current progress doc / program / status
+ *   ctx.completed(programId?)    doc.completed + the entries granted by passed exams (core/exams.js). Use this,
+ *                                never doc.completed, to build a passed set. Exam entries have no grade.
+ *   ctx.passed(programId?)       Set of passed codes from ctx.completed (grade filtered)
+ *   ctx.creditsByCode(programId?) {CODE: credits} for entries that carry their own credits
+ *   ctx.status(programId?)       programStatus over ctx.passed + ctx.creditsByCode
+ *   ctx.summary(opts?)           progressSummary(program, status, doc, ...) for dashboards (opts.creditCap overrides settings)
  *   ctx.setPrograms(list)        replace the program list (rebuilds ctx.core)
  *   ctx.addBanner({id, kind, text, list?, reset?}) / ctx.removeBanner(id) / ctx.resetSavedData()
  */
@@ -1820,9 +4363,11 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
   const UI = root.PensumUI;
   const { h } = UI;
 
-  let programs = root.PENSUM_DATA;
+  // Built-ins plus programs imported in-app (ui/programs.js); falls back to the bare data.
+  let programs = UI.programs ? UI.programs.merged() : root.PENSUM_DATA;
   let core = C.buildContext(programs);
 
+  if (UI.exams) UI.exams.load(); // registers the exam definitions before the first status is computed
   const loaded = UI.store.load(core, programs[0].id);
   const state = {
     store: loaded.store,
@@ -1837,14 +4382,45 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
 
   function addBanner(b) { state.banners = [...state.banners.filter((x) => x.id !== b.id), b]; }
   function removeBanner(id) { state.banners = state.banners.filter((x) => x.id !== id); }
+  UI.store.setNotifier(addBanner); // quota errors show a "Storage full" banner
+  if (Array.isArray(root.PENSUM_PROGRAM_PROBLEMS) && root.PENSUM_PROGRAM_PROBLEMS.length) {
+    addBanner({ id: 'programs', kind: 'bad', text: 'Some imported programs could not be loaded and were ignored.', list: root.PENSUM_PROGRAM_PROBLEMS });
+  }
   if (loaded.problems.length) {
     addBanner({ id: 'storage', kind: 'bad', text: 'Some saved data was unreadable or invalid and was ignored or repaired (a raw copy was kept in browser storage).', list: loaded.problems, reset: true });
   }
 
+  /**
+   * The progress doc of a program. A program that was not loaded at boot (e.g. imported during this
+   * session) may already have saved progress: read it from storage before falling back to an empty
+   * doc, so the next save never overwrites it.
+   */
   function doc(programId) {
     const id = programId || state.store.current;
-    if (!state.store.docs[id]) state.store.docs[id] = C.emptyProgress(id, core.byId.get(id).university);
+    if (!state.store.docs[id]) {
+      let d = null;
+      const saved = UI.store.loadProgress(id);
+      if (saved) {
+        const r = C.parseProgress(saved, core);
+        if (r.ok) { d = r.progress; d.programId = id; if (saved.updatedAt) d.updatedAt = saved.updatedAt; }
+      }
+      state.store.docs[id] = d || C.emptyProgress(id, core.byId.get(id).university);
+    }
     return state.store.docs[id];
+  }
+
+  function completed(programId) {
+    const id = programId || state.store.current;
+    return C.effectiveCompleted(core.byId.get(id), doc(id), null, core);
+  }
+  function passed(programId) {
+    const id = programId || state.store.current;
+    return C.passedCodes(completed(id), doc(id).passingGrade);
+  }
+  const creditsByCode = (programId) => C.creditsFromEntries(doc(programId).completed);
+  function status(programId) {
+    const id = programId || state.store.current;
+    return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id) });
   }
 
   const ctx = {
@@ -1858,7 +4434,12 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     },
     doc,
     program: () => core.byId.get(state.store.current),
-    status: () => C.programStatus(core, state.store.current, C.passedCodes(doc().completed, doc().passingGrade)),
+    completed, passed, creditsByCode, status,
+    summary(opts) {
+      const id = state.store.current;
+      const creditCap = (opts && opts.creditCap) || UI.store.loadSettings().creditCap;
+      return C.progressSummary(core.byId.get(id), status(id), doc(id), { ctx: core, creditCap, creditsByCode: creditsByCode(id), ...(opts || {}) });
+    },
     addBanner, removeBanner,
     update(mutator, opts) {
       if (mutator && mutator(state, ctx) === false) return;
@@ -1928,15 +4509,24 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     }
   }
 
+  /** Build a piece of the page; if it throws, show `fallback()` instead so the page never goes blank. */
+  function guarded(build, fallback) {
+    try { return build(); } catch (err) { return fallback(err); }
+  }
+  const resetRow = () => h('div', { class: 'row', style: 'margin-top:.4rem' }, h('button', { class: 'btn danger', onclick: confirmReset }, 'Reset saved data'));
+
   function render() {
     const mountPoint = document.getElementById('app');
     const scroll = root.scrollY;
     const views = UI.getViews();
     const current = views.find((v) => v.id === state.view) || views[0];
     state.view = current ? current.id : null;
-    mountPoint.replaceChildren(header(),
-      h('main', {}, state.banners.map(bannerBox),
-        h('nav', { class: 'tabs', role: 'tablist' }, views.map((v) => h('button', { role: 'tab', 'aria-selected': v.id === state.view ? 'true' : 'false', onclick: () => ctx.navigate(v.id) }, v.label))),
+    const top = guarded(header, () => h('header', { class: 'top' }, h('h1', {}, 'Pensum Comparator')));
+    const banners = guarded(() => state.banners.map(bannerBox), (err) => [h('div', { class: 'msg bad', role: 'alert' }, 'Notices could not be displayed (' + (err && err.message) + ').', resetRow())]);
+    const tabs = guarded(() => h('nav', { class: 'tabs', role: 'tablist' }, views.map((v) => h('button', { role: 'tab', 'aria-selected': v.id === state.view ? 'true' : 'false', onclick: () => ctx.navigate(v.id) }, v.label))),
+      () => h('nav', { class: 'tabs', role: 'tablist' }));
+    mountPoint.replaceChildren(top,
+      h('main', {}, banners, tabs,
         current ? renderView(current) : h('div', { class: 'msg' }, 'No views registered.')));
     root.scrollTo(0, scroll);
     bus.emit('render', { view: state.view });
