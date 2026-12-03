@@ -12,6 +12,15 @@
  *   upsertPrograms(existing, incoming) -> programs sorted by id (incoming replaces by id)
  *   summarize(program)                 -> one-line summary
  *   registerAdapter(adapter) / getAdapter(university) / adapterIds()
+ * In-app importer helpers (same rules as the CLI; see docs/programs.md):
+ *   detectInput(text)                  -> { ok, error, encoding, multiple, format, programs } (raw values)
+ *   parseProgramsInput(text, opts?)    -> { ok, errors, encoding, multiple, format, programs } (normalized + source)
+ *   withSource(program, kind)          -> program carrying source {kind, extractedAt, plan, sourceUrl, schema}
+ *   sourceOf(program) / describeSource(program)
+ *   previewSummary(program)            -> { courses, byKind, credits, semesters, thesis, warnings }
+ *   diffPrograms(old, new)             -> { added, removed, changed } course codes
+ *   uniqueId(id, takenIds)             -> '<id>~N' with the next free suffix
+ *   orphanedCodes(progressDoc, program)-> saved codes the program no longer lists
  *
  * University adapters live in src/core/adapters/<id>.js and call registerAdapter
  * (see docs/ARCHITECTURE.md). Contract:
@@ -109,6 +118,124 @@
       `], credits required=${sum('required')} slots=${sum('elective-slot')} thesis=${sum('thesis')} elective=${sum('elective')}, warnings=${warnings}`;
   }
 
+  // --- in-app importer helpers ---
+  const SOURCE_SCHEMA = 1;
+
+  /** True when every course already carries a parsed `prereq` object (a normalized program). */
+  function isNormalizedProgram(p) {
+    return !!p && Array.isArray(p.courses) && p.courses.length > 0 &&
+      p.courses.every((c) => c && c.prereq && typeof c.prereq === 'object' && Array.isArray(c.prereq.groups));
+  }
+
+  /**
+   * Autodetect the shape of pasted/loaded text: plain or double-encoded JSON, one program or an
+   * array, raw extract or normalized program. Never throws.
+   */
+  function detectInput(text) {
+    const t = String(text == null ? '' : text).replace(/^﻿/, '').trim();
+    if (!t) return { ok: false, error: 'Nothing to import.', programs: [] };
+    let v;
+    let encoding = 'plain';
+    try {
+      v = JSON.parse(t);
+      for (let i = 0; typeof v === 'string' && i < 5; i++) { v = JSON.parse(v); encoding = 'double'; }
+    } catch (e) {
+      return { ok: false, error: 'Not valid JSON (' + e.message + ').', programs: [] };
+    }
+    const multiple = Array.isArray(v);
+    const programs = toProgramList(v);
+    if (!programs.length || !programs.every((p) => p && typeof p === 'object' && !Array.isArray(p))) {
+      return { ok: false, error: 'Expected a program object or an array of programs.', programs: [] };
+    }
+    const format = programs.every(isNormalizedProgram) ? 'normalized' : 'raw';
+    return { ok: true, encoding, multiple, format, programs };
+  }
+
+  /**
+   * Detect + validate + normalize. A normalized program is re-normalized from its own fields
+   * (prereqRaw), so both formats go through the same rules as the CLI. Returns every error.
+   */
+  function parseProgramsInput(text, opts) {
+    const o = opts || {};
+    const d = detectInput(text);
+    if (!d.ok) return { ok: false, errors: [d.error], programs: [], encoding: null, multiple: false, format: null };
+    const errors = [];
+    const programs = [];
+    for (const p of d.programs) {
+      const ids = adapterIds();
+      const uni = o.university || p.university || (ids.length === 1 ? ids[0] : null);
+      const adapter = getAdapter(uni);
+      if (!adapter) { errors.push(`${p.id || '(no id)'}: no adapter for university "${uni}" (available: ${ids.join(', ')})`); continue; }
+      const errs = validateRawProgram(p, adapter);
+      if (errs.length) { errors.push(...errs); continue; }
+      const np = normalizeProgram(p, adapter);
+      if (programs.some((x) => x.id === np.id)) { errors.push(`duplicate program id "${np.id}" in the input`); continue; }
+      programs.push(withSource(np, 'imported'));
+    }
+    return { ok: !errors.length, errors, programs: errors.length ? [] : programs, encoding: d.encoding, multiple: d.multiple, format: d.format };
+  }
+
+  /** Attach source metadata (a new object; the program is not mutated). */
+  function withSource(p, kind) {
+    return { ...p, source: { kind, extractedAt: p.extractedAt ?? null, plan: p.plan ?? null, sourceUrl: p.sourceUrl ?? null, schema: SOURCE_SCHEMA } };
+  }
+  /** Source of any program; programs without one (built-ins from PENSUM_DATA) are 'builtin'. */
+  function sourceOf(p) {
+    return (p && p.source) || { kind: 'builtin', extractedAt: (p && p.extractedAt) ?? null, plan: (p && p.plan) ?? null, sourceUrl: (p && p.sourceUrl) ?? null, schema: SOURCE_SCHEMA };
+  }
+  /** "UASD · plan 000012 · extracted 2026-12-03 · imported" */
+  function describeSource(p) {
+    const s = sourceOf(p);
+    return [p.university, s.plan != null && s.plan !== '' ? 'plan ' + s.plan : null,
+      s.extractedAt ? 'extracted ' + String(s.extractedAt).slice(0, 10) : null,
+      s.kind === 'imported' ? 'imported' : 'built-in'].filter(Boolean).join(' · ');
+  }
+
+  function previewSummary(p) {
+    const byKind = {};
+    const credits = { required: 0, 'elective-slot': 0, thesis: 0, elective: 0, total: 0 };
+    const sems = new Set();
+    let thesis = false;
+    const warnings = [];
+    for (const c of p.courses) {
+      byKind[c.kind] = (byKind[c.kind] || 0) + 1;
+      credits[c.kind] += c.credits;
+      credits.total += c.credits;
+      if (c.semester === 'thesis') thesis = true; else sems.add(c.semester);
+      for (const w of c.warnings || []) warnings.push(`${c.code}: ${w}`);
+    }
+    return { courses: p.courses.length, byKind, credits, semesters: sems.size, thesis, warnings };
+  }
+
+  const courseSig = (c) => JSON.stringify([c.name, c.credits, c.semester, c.kind, c.ht ?? 0, c.hp ?? 0, c.prereqRaw || '', [...(c.equivalents || [])].sort()]);
+  /** Course-code diff between an existing and an incoming program. */
+  function diffPrograms(oldP, newP) {
+    const a = new Map(oldP.courses.map((c) => [c.code, c]));
+    const b = new Map(newP.courses.map((c) => [c.code, c]));
+    const added = [], removed = [], changed = [];
+    for (const [code, c] of b) { if (!a.has(code)) added.push(code); else if (courseSig(a.get(code)) !== courseSig(c)) changed.push(code); }
+    for (const code of a.keys()) if (!b.has(code)) removed.push(code);
+    return { added, removed, changed };
+  }
+
+  /** Next free "<base>~N" (N >= 2) for `id`; a trailing ~N on `id` is replaced. */
+  function uniqueId(id, taken) {
+    const set = taken instanceof Set ? taken : new Set(taken || []);
+    const base = String(id).replace(/~\d+$/, '');
+    let n = 2;
+    while (set.has(base + '~' + n)) n++;
+    return base + '~' + n;
+  }
+
+  /** Codes saved in a progress doc (completed + interested) that `program` no longer lists. */
+  function orphanedCodes(doc, program) {
+    if (!doc) return [];
+    const known = new Set();
+    for (const c of program.courses) { known.add(c.code); for (const e of c.equivalents || []) known.add(e); }
+    const saved = [...(doc.completed || []).map((e) => e && e.code), ...(doc.interested || []).map((e) => (e && e.code) || e)];
+    return [...new Set(saved.filter((c) => typeof c === 'string' && c && !known.has(c)))].sort();
+  }
+
   // --- adapter registry ---
   const adapters = new Map();
   function registerAdapter(adapter) {
@@ -118,5 +245,6 @@
   const getAdapter = (university) => adapters.get(String(university || '').toUpperCase()) || null;
   const adapterIds = () => [...adapters.values()].map((a) => a.id);
 
-  Object.assign(Core, { decode, toProgramList, validateRawProgram, normalizeProgram, upsertPrograms, summarize, registerAdapter, getAdapter, adapterIds });
+  Object.assign(Core, { decode, toProgramList, validateRawProgram, normalizeProgram, upsertPrograms, summarize, registerAdapter, getAdapter, adapterIds,
+    detectInput, parseProgramsInput, withSource, sourceOf, describeSource, previewSummary, diffPrograms, uniqueId, orphanedCodes });
 })(globalThis);
