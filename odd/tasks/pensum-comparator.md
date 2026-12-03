@@ -123,5 +123,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 
 - F4 review: 36c6162..700c003 review-9cd88116bcf16cc8 APPROVED + acknowledged. Reviewed boundary → f0be2e5. Findings: odd/reviews/2026-12-03-f4-advisory-findings.md.
 
+- T10 review: f0543a1..d216ac2 review-763c2109c637d2e1 APPROVED + acknowledged. Findings: odd/reviews/2026-12-03-t10-advisory-findings.md.
+
 ## Next step
 Product-owner inputs above. Delivery (push, PR strategy for the ~2k-line chain) is the user's decision; nothing has been pushed.
