@@ -1,0 +1,412 @@
+{
+  "schema": "pensum-comparator/exams@1",
+  "university": "UASD",
+  "exams": [
+    {
+      "schema": "pensum-comparator/exam@2",
+      "id": "uasd-lm-en-1-2",
+      "university": "UASD",
+      "programIds": [
+        "P-LEMI",
+        "P-LEMF"
+      ],
+      "name": "English levels 1-2 placement exam (Lenguas Modernas)",
+      "grants": [
+        {
+          "code": "IDI0230"
+        },
+        {
+          "code": "IDI0240"
+        }
+      ],
+      "minScore": 85,
+      "eligibility": {
+        "notes": [
+          "Ser estudiante de las carreras de Lenguas Modernas.",
+          "No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar."
+        ],
+        "blockedIfEnrolledIn": [
+          "IDI0230",
+          "IDI0240",
+          "IDI1250",
+          "IDI1260",
+          "IDI2230",
+          "IDI2240"
+        ]
+      },
+      "sessions": [
+        {
+          "date": "2026-10-06",
+          "time": "10:00",
+          "place": "Facultad de Humanidades"
+        }
+      ],
+      "fee": {
+        "amount": 200,
+        "currency": "DOP",
+        "per": "exam"
+      },
+      "deadlines": [
+        {
+          "kind": "payment-authorization",
+          "date": "2026-10-02",
+          "note": "La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."
+        }
+      ],
+      "contact": {
+        "email": "escidiomas@uasd.edu.do",
+        "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
+      },
+      "mappingConfidence": "inferred",
+      "mappingNote": "Inferred: level N = Nth course of the English sequence in the pensum (Inglés Elemental I, Inglés Elemental II). Confirm with Escuela de Idiomas.",
+      "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
+      "source": {
+        "kind": "official",
+        "note": "Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026",
+        "file": "data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png",
+        "verifiedAt": "2026-12-03"
+      }
+    },
+    {
+      "schema": "pensum-comparator/exam@2",
+      "id": "uasd-lm-en-3-4",
+      "university": "UASD",
+      "programIds": [
+        "P-LEMI",
+        "P-LEMF"
+      ],
+      "name": "English levels 3-4 placement exam (Lenguas Modernas)",
+      "grants": [
+        {
+          "code": "IDI1250"
+        },
+        {
+          "code": "IDI1260"
+        }
+      ],
+      "minScore": 85,
+      "requiresExams": [
+        "uasd-lm-en-1-2"
+      ],
+      "eligibility": {
+        "notes": [
+          "Ser estudiante de las carreras de Lenguas Modernas.",
+          "No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar.",
+          "Para tomar el nivel siguiente debe haber aprobado el anterior."
+        ],
+        "blockedIfEnrolledIn": [
+          "IDI0230",
+          "IDI0240",
+          "IDI1250",
+          "IDI1260",
+          "IDI2230",
+          "IDI2240"
+        ]
+      },
+      "sessions": [
+        {
+          "date": "2026-10-07",
+          "time": "10:00",
+          "place": "Facultad de Humanidades"
+        }
+      ],
+      "fee": {
+        "amount": 200,
+        "currency": "DOP",
+        "per": "exam"
+      },
+      "deadlines": [
+        {
+          "kind": "payment-authorization",
+          "date": "2026-10-02",
+          "note": "La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."
+        }
+      ],
+      "contact": {
+        "email": "escidiomas@uasd.edu.do",
+        "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
+      },
+      "mappingConfidence": "inferred",
+      "mappingNote": "Inferred: level N = Nth course of the English sequence in the pensum (Inglés Intermedio I, Inglés Intermedio II). Confirm with Escuela de Idiomas.",
+      "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
+      "source": {
+        "kind": "official",
+        "note": "Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026",
+        "file": "data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png",
+        "verifiedAt": "2026-12-03"
+      }
+    },
+    {
+      "schema": "pensum-comparator/exam@2",
+      "id": "uasd-lm-en-5-6",
+      "university": "UASD",
+      "programIds": [
+        "P-LEMI",
+        "P-LEMF"
+      ],
+      "name": "English levels 5-6 placement exam (Lenguas Modernas)",
+      "grants": [
+        {
+          "code": "IDI2230"
+        },
+        {
+          "code": "IDI2240"
+        }
+      ],
+      "minScore": 85,
+      "requiresExams": [
+        "uasd-lm-en-3-4"
+      ],
+      "eligibility": {
+        "notes": [
+          "Ser estudiante de las carreras de Lenguas Modernas.",
+          "No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar.",
+          "Para tomar el nivel siguiente debe haber aprobado el anterior."
+        ],
+        "blockedIfEnrolledIn": [
+          "IDI0230",
+          "IDI0240",
+          "IDI1250",
+          "IDI1260",
+          "IDI2230",
+          "IDI2240"
+        ]
+      },
+      "sessions": [
+        {
+          "date": "2026-10-08",
+          "time": "10:00",
+          "place": "Facultad de Humanidades"
+        }
+      ],
+      "fee": {
+        "amount": 200,
+        "currency": "DOP",
+        "per": "exam"
+      },
+      "deadlines": [
+        {
+          "kind": "payment-authorization",
+          "date": "2026-10-02",
+          "note": "La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."
+        }
+      ],
+      "contact": {
+        "email": "escidiomas@uasd.edu.do",
+        "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
+      },
+      "mappingConfidence": "inferred",
+      "mappingNote": "Inferred: level N = Nth course of the English sequence in the pensum (Inglés Intermedio III, Inglés Avanzado I). Confirm with Escuela de Idiomas.",
+      "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
+      "source": {
+        "kind": "official",
+        "note": "Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026",
+        "file": "data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png",
+        "verifiedAt": "2026-12-03"
+      }
+    },
+    {
+      "schema": "pensum-comparator/exam@2",
+      "id": "uasd-lm-fr-1-2",
+      "university": "UASD",
+      "programIds": [
+        "P-LEMI",
+        "P-LEMF"
+      ],
+      "name": "French levels 1-2 placement exam (Lenguas Modernas)",
+      "grants": [
+        {
+          "code": "IDI0510"
+        },
+        {
+          "code": "IDI0520"
+        }
+      ],
+      "minScore": 85,
+      "eligibility": {
+        "notes": [
+          "Ser estudiante de las carreras de Lenguas Modernas.",
+          "No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar."
+        ],
+        "blockedIfEnrolledIn": [
+          "IDI0510",
+          "IDI0520",
+          "IDI1510",
+          "IDI1520",
+          "IDI2510",
+          "IDI2520"
+        ]
+      },
+      "sessions": [
+        {
+          "date": "2026-10-13",
+          "time": "10:00",
+          "place": "Facultad de Humanidades"
+        }
+      ],
+      "fee": {
+        "amount": 200,
+        "currency": "DOP",
+        "per": "exam"
+      },
+      "deadlines": [
+        {
+          "kind": "payment-authorization",
+          "date": "2026-10-02",
+          "note": "La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."
+        }
+      ],
+      "contact": {
+        "email": "escidiomas@uasd.edu.do",
+        "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
+      },
+      "mappingConfidence": "inferred",
+      "mappingNote": "Inferred: level N = Nth course of the French sequence in the pensum (Francés Elemental I, Francés Elemental II). Confirm with Escuela de Idiomas.",
+      "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
+      "source": {
+        "kind": "official",
+        "note": "Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026",
+        "file": "data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png",
+        "verifiedAt": "2026-12-03"
+      }
+    },
+    {
+      "schema": "pensum-comparator/exam@2",
+      "id": "uasd-lm-fr-3-4",
+      "university": "UASD",
+      "programIds": [
+        "P-LEMI",
+        "P-LEMF"
+      ],
+      "name": "French levels 3-4 placement exam (Lenguas Modernas)",
+      "grants": [
+        {
+          "code": "IDI1510"
+        },
+        {
+          "code": "IDI1520"
+        }
+      ],
+      "minScore": 85,
+      "requiresExams": [
+        "uasd-lm-fr-1-2"
+      ],
+      "eligibility": {
+        "notes": [
+          "Ser estudiante de las carreras de Lenguas Modernas.",
+          "No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar.",
+          "Para tomar el nivel siguiente debe haber aprobado el anterior."
+        ],
+        "blockedIfEnrolledIn": [
+          "IDI0510",
+          "IDI0520",
+          "IDI1510",
+          "IDI1520",
+          "IDI2510",
+          "IDI2520"
+        ]
+      },
+      "sessions": [
+        {
+          "date": "2026-10-14",
+          "time": "10:00",
+          "place": "Facultad de Humanidades"
+        }
+      ],
+      "fee": {
+        "amount": 200,
+        "currency": "DOP",
+        "per": "exam"
+      },
+      "deadlines": [
+        {
+          "kind": "payment-authorization",
+          "date": "2026-10-02",
+          "note": "La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."
+        }
+      ],
+      "contact": {
+        "email": "escidiomas@uasd.edu.do",
+        "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
+      },
+      "mappingConfidence": "inferred",
+      "mappingNote": "Inferred: level N = Nth course of the French sequence in the pensum (Francés Intermedio I, Francés Intermedio II). Confirm with Escuela de Idiomas.",
+      "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
+      "source": {
+        "kind": "official",
+        "note": "Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026",
+        "file": "data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png",
+        "verifiedAt": "2026-12-03"
+      }
+    },
+    {
+      "schema": "pensum-comparator/exam@2",
+      "id": "uasd-lm-fr-5-6",
+      "university": "UASD",
+      "programIds": [
+        "P-LEMI",
+        "P-LEMF"
+      ],
+      "name": "French levels 5-6 placement exam (Lenguas Modernas)",
+      "grants": [
+        {
+          "code": "IDI2510"
+        },
+        {
+          "code": "IDI2520"
+        }
+      ],
+      "minScore": 85,
+      "requiresExams": [
+        "uasd-lm-fr-3-4"
+      ],
+      "eligibility": {
+        "notes": [
+          "Ser estudiante de las carreras de Lenguas Modernas.",
+          "No tener inscrito ningún nivel de inglés o francés, dependiendo el idioma del cual se vaya a examinar.",
+          "Para tomar el nivel siguiente debe haber aprobado el anterior."
+        ],
+        "blockedIfEnrolledIn": [
+          "IDI0510",
+          "IDI0520",
+          "IDI1510",
+          "IDI1520",
+          "IDI2510",
+          "IDI2520"
+        ]
+      },
+      "sessions": [
+        {
+          "date": "2026-10-15",
+          "time": "10:00",
+          "place": "Facultad de Humanidades"
+        }
+      ],
+      "fee": {
+        "amount": 200,
+        "currency": "DOP",
+        "per": "exam"
+      },
+      "deadlines": [
+        {
+          "kind": "payment-authorization",
+          "date": "2026-10-02",
+          "note": "La autorización para el pago del derecho a examen deberá solicitarse a más tardar el viernes 02 de octubre."
+        }
+      ],
+      "contact": {
+        "email": "escidiomas@uasd.edu.do",
+        "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
+      },
+      "mappingConfidence": "inferred",
+      "mappingNote": "Inferred: level N = Nth course of the French sequence in the pensum (Francés Avanzado I, Francés Avanzado II). Confirm with Escuela de Idiomas.",
+      "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
+      "source": {
+        "kind": "official",
+        "note": "Aviso Escuela de Idiomas UASD, firmado por la Directora; convocatoria octubre 2026",
+        "file": "data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png",
+        "verifiedAt": "2026-12-03"
+      }
+    }
+  ]
+}

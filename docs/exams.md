@@ -4,18 +4,58 @@ Some careers let students pass an exam to skip courses. The app records which ex
 passed and treats the exempted courses as passed for credits and prerequisites. Granted courses carry
 no grade, so they never enter the grade average.
 
-## No built-in exams, on purpose
+## Official built-in exams (UASD Escuela de Idiomas, October 2026)
 
-Research (2026-12-03) found no official UASD source describing convalidation exams for P-LEMI,
-P-LEMF or P-PSIC. The only verified related rule is the external convalidation process of UASD DVET
-(<https://uasd.edu.do/revalida/proceso-de-revalida/>): minimum 15 credits, at most 49% of the pensum,
-courses passed less than 5 years ago, index of at least 2.0. `BUILTIN_EXAMS` in `src/core/exams.js`
-is therefore empty; definitions are user-defined and carry a `source` field. The 49% warning is
-labelled "external convalidation rule - may not apply to internal exams".
+`data/uasd/exams.json` ships six official placement exams for Lenguas Modernas (`P-LEMI`, `P-LEMF`):
+English and French levels 1-2, 3-4 and 5-6 (`uasd-lm-en-1-2` ... `uasd-lm-fr-5-6`). Source: the signed and
+stamped notice "Examenes de nivel de ingles y frances para estudiantes de Lenguas Modernas", stored as
+`data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png` (792 KB, so it is NOT inlined into
+`index.html`; the UI shows the repo-relative path and the transcribed requirements, quoted verbatim in
+Spanish under "Requirements (from the official notice)"). Verified 2026-12-03.
+
+What the notice states (official): sessions at 10:00 in the Facultad de Humanidades (English 6-8 Oct,
+French 13-15 Oct 2026), 200 DOP per exam, minimum 85 points to take the next exam, the next level needs the
+previous one passed, payment authorization requested by Fri 2 Oct 2026, contact `escidiomas@uasd.edu.do`.
+
+What is INFERRED (`mappingConfidence: "inferred"`, labelled in the UI "confirm with Escuela de Idiomas"):
+which pensum courses a level pair exempts. Level N = Nth course of the language sequence:
+
+| Exam | Courses granted |
+| --- | --- |
+| English 1-2 / 3-4 / 5-6 | IDI0230+IDI0240 / IDI1250+IDI1260 / IDI2230+IDI2240 |
+| French 1-2 / 3-4 / 5-6 | IDI0510+IDI0520 / IDI1510+IDI1520 / IDI2510+IDI2520 |
+
+In P-LEMI the French 5-6 courses (IDI2510/IDI2520) are electives, so they fill the language elective slot
+through the normal rules (10 of its 12 credits).
+
+The 2026-10 sessions are past relative to today; they stay as history. The exams remain valid definitions.
+Note the 49% rule below belongs to EXTERNAL convalidation (UASD DVET, <https://uasd.edu.do/revalida/proceso-de-revalida/>:
+min 15 credits, max 49% of the pensum, passed less than 5 years ago, index of at least 2.0) and is labelled
+"may not apply to internal exams".
+
+### How the built-ins reach the page
+
+`scripts/build.mjs` inlines every `data/<university>/exams.json` (flattened, university folders in name
+order) as `window.PENSUM_EXAMS` next to `window.PENSUM_DATA`. `src/ui/exams.js` validates them, marks them
+read-only ("Official" badge) and merges them with the user's definitions by id, like the programs module:
+
+- Built-ins cannot be deleted. "Hide for <program>" hides one per program (`localStorage['pc/v2/exams.hidden']`,
+  `{ programId: [examId] }`); hidden exams stay in the registry, so recorded passes keep granting.
+- "Edit a copy" saves a user definition with the same id (it overrides the official one, badge "Edited
+  copy", source kind becomes `user`); "Restore official" removes that override.
+- `BUILTIN_EXAMS` in `src/core/exams.js` stays empty on purpose: data lives in JSON, not in code.
+
+### Adding next semester's convocatoria
+
+Append a session to each exam's `sessions` in `data/uasd/exams.json` (and, if the notice changed them, the
+`fee`, `deadlines` and the notice `source`: add the new image under `data/uasd/sources/`). Only
+`data/<university>/exams.json` is read per university folder, so new exams go into that same file. Past sessions are labelled
+"Past" at runtime using the real current date; no data change is needed when a date goes by.
 
 ## Data formats
 
-Definition (`pensum-comparator/exam@1`):
+Definition (`pensum-comparator/exam@2`; `exam@1` definitions are still accepted and normalized to @2 -
+all @2 fields are optional additions, so nothing breaks):
 
 ```json
 {
@@ -36,8 +76,17 @@ Definition (`pensum-comparator/exam@1`):
 
 - `programIds`: program ids or `["*"]`. `grants` always apply; `levelRule` bands apply when a score is
   recorded (the highest matching band decides). At least one of the two is required.
+- `exam@2` fields: `minScore` (a recorded score below it = "attempted", grants nothing; a pass with no
+  score still counts but warns "score not recorded"); `requiresExams: [examId]` (sequential chain: the
+  listed exams must be passed first, transitively; otherwise nothing is granted and the exam shows
+  "requires X first"); `eligibility: { notes?, blockedIfEnrolledIn?: [code] }` (ADVISORY: the app cannot see
+  real enrollment, it only warns when the plan or interest list contains one of those courses);
+  `sessions: [{ date: 'YYYY-MM-DD', time?: 'HH:MM', place?, note? }]`; `fee: { amount, currency?, per? }`;
+  `deadlines: [{ kind, date, note? }]`; `contact: { email?, note? }`; `mappingConfidence`
+  (`official` | `inferred`) and `mappingNote`; `source.file` (repo-relative path of the evidence).
+  `validateExams` warns about unknown required exams and `requiresExams` cycles (they never grant).
 - `source.kind`: `official`, `student-reported` or `user` (UI badges Official / Student-reported / Mine).
-- Share file: `{ "schema": "pensum-comparator/exams@1", "exams": [...] }` (Data menu: Import / Export
+- Share file (`exams@1`, `exams@2` also read): `{ "schema": "pensum-comparator/exams@1", "exams": [...] }` (Data menu: Import / Export
   exam definitions). Imports replace same-id definitions; invalid ones are dropped with errors.
 - Storage: `localStorage['pc/v2/exams']` holds the share-file shape. `UI.exams.save()` returns false when storage refuses the write; the view and the import action then show an `exams-save` banner (the definitions stay active for the session). Definitions dropped on load (bad JSON, invalid entries) are listed in `UI.exams.problems`, shown as an `exams-load` banner, and the raw text is kept under `pc/v2/exams.invalid-<ts>`. `setExamPassed`/`clearExamPassed` match records by trimmed `examId`, like the readers, and drop null entries.
 - Passed exams live in the progress doc: `doc.exams = [{ examId, passedAt?, score? }]`.
@@ -46,12 +95,15 @@ Definition (`pensum-comparator/exam@1`):
 
 `validateExam`, `validateExams`, `examAppliesTo`, `grantedCodes`, `examEntries`, `effectiveCompleted`,
 `statusWithExams`, `examLimits`, `setExamPassed`, `clearExamPassed`, `serializeExams`,
-`parseExamsFile`, `mergeExams`, `setExamDefs` / `getExamDefs` (active registry, filled by the UI).
+`parseExamsFile`, `mergeExams`, `setExamDefs` / `getExamDefs` (active registry, filled by the UI),
+`examState` / `examStates` (`none | passed | attempted | locked`, `scoreMissing`), `enrollmentConflicts`,
+`upcomingSessions(defs, today?)` and `isPast(session, today?)` (day granularity; `today` is a `YYYY-MM-DD`
+string or a `Date`, default now).
 
 `examEntries(program, doc, defs?, ctx?)` returns `{ code, via: 'exam', source: 'exam', examId }` using the
 program's own course code. A real passed entry (or equivalent) wins, the first exam granting a course
 wins, codes outside the program are skipped. `examLimits` reports unknown/not-applicable exams,
-courses granted twice, missing scores for banded exams and credits against the 49% cap.
+courses granted twice, missing scores for banded exams, attempted / locked exams and credits against the 49% cap.
 
 ## Integrating with the progress computation
 
