@@ -272,7 +272,9 @@
       const credits = creditsByCode[code] != null ? creditsByCode[code] : info ? info.credits : ASSUMED_OTHER_CREDITS;
       otherPool.push({ code, credits, assumed: creditsByCode[code] == null && !info });
     }
-    const pools = { language: langPool.map((x) => ({ ...x })), 'other-department': otherPool.map((x) => ({ ...x })) };
+    // 'generic' slots (unrecognized slot names) draw from the same program-elective pool as 'language'.
+    const electivePool = langPool.map((x) => ({ ...x }));
+    const pools = { language: electivePool, generic: electivePool, 'other-department': otherPool.map((x) => ({ ...x })) };
     const slots = slotDefs.map((s) => {
       let filled = 0;
       const used = [];

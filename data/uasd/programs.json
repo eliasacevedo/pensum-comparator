@@ -1,5 +1,1706 @@
 [
   {
+    "id": "P-LEMF",
+    "number": "30703",
+    "university": "UASD",
+    "name": "Licenciatura en Lenguas Modernas Mención Francés",
+    "school": "Escuela de Idiomas",
+    "plan": "000012",
+    "sourceUrl": "https://app.uasd.edu.do/PensumGrado/?periodoV=999999&programa=P-LEMF&plan=000012&nivel=GR",
+    "extractedAt": "2026-12-03",
+    "courses": [
+      {
+        "code": "DOP1000",
+        "displayCode": "DOP-1000",
+        "name": "Orientación Institucional",
+        "ht": 1,
+        "hp": 0,
+        "credits": 1,
+        "semester": 1,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "DOP0100",
+          "OSI0310",
+          "OSI1000",
+          "PED3110",
+          "TEG3110"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "EFS0110",
+        "displayCode": "EFS-0110",
+        "name": "Educación Física",
+        "ht": 0,
+        "hp": 3,
+        "credits": 1,
+        "semester": 1,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "ART0410",
+          "ART0420",
+          "ART0510",
+          "EFI0120",
+          "EFI1700",
+          "EFS0120",
+          "EXT0110",
+          "PED1700"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "FIL0110",
+        "displayCode": "FIL-0110",
+        "name": "Int a la Filosofía",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 1,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "FIL1250",
+        "displayCode": "FIL-1250",
+        "name": "Técnica De Investigación Y Est",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 1,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI0230",
+        "displayCode": "IDI-0230",
+        "name": "Inglés Elemental I",
+        "ht": 5,
+        "hp": 2,
+        "credits": 6,
+        "semester": 1,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI0510",
+        "displayCode": "IDI-0510",
+        "name": "Francés Elemental I",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 1,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "LET0110",
+        "displayCode": "LET-0110",
+        "name": "Lengua Española Básica I",
+        "ht": 3,
+        "hp": 1,
+        "credits": 3,
+        "semester": 1,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "LET0130",
+          "LET0150"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "SOC0110",
+        "displayCode": "SOC-0110",
+        "name": "Int A Las Ciencias Sociales",
+        "ht": 2,
+        "hp": 0,
+        "credits": 2,
+        "semester": 1,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "ICS0110",
+          "SOC0100",
+          "SOC0120"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "BIO0140",
+        "displayCode": "BIO-0140",
+        "name": "Biología Básica",
+        "ht": 2,
+        "hp": 2,
+        "credits": 3,
+        "semester": 2,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "BIO0110",
+          "BIO0130",
+          "BIO2100"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "HIS0110",
+        "displayCode": "HIS-0110",
+        "name": "Fund de Hist Social Dominicana",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 2,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "HIS1100"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI0240",
+        "displayCode": "IDI-0240",
+        "name": "Inglés Elemental II",
+        "ht": 5,
+        "hp": 2,
+        "credits": 6,
+        "semester": 2,
+        "kind": "required",
+        "prereqRaw": "IDI0230",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0230"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "IDI0220"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI0520",
+        "displayCode": "IDI-0520",
+        "name": "Francés Elemental II",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 2,
+        "kind": "required",
+        "prereqRaw": "IDI0510",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0510"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "LET0120",
+        "displayCode": "LET-0120",
+        "name": "Lengua Española Básica II",
+        "ht": 3,
+        "hp": 1,
+        "credits": 3,
+        "semester": 2,
+        "kind": "required",
+        "prereqRaw": "LET0110 / LET0130 / LET0150",
+        "prereq": {
+          "groups": [
+            [
+              "LET0110",
+              "LET0130",
+              "LET0150"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "LET0130",
+          "LET0160"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "QUI0140",
+        "displayCode": "QUI-0140",
+        "name": "Química Básica",
+        "ht": 2,
+        "hp": 3,
+        "credits": 3,
+        "semester": 2,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "QUI0110",
+          "QUI0120",
+          "QUI1020"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "FIS0140",
+        "displayCode": "FIS-0140",
+        "name": "Física Básica",
+        "ht": 3,
+        "hp": 3,
+        "credits": 4,
+        "semester": 3,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "FIS0120",
+          "FIS0130",
+          "FIS0180",
+          "FIS0310",
+          "FIS0510",
+          "FIS1510",
+          "FIS1520"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI1250",
+        "displayCode": "IDI-1250",
+        "name": "Inglés Intermedio I",
+        "ht": 5,
+        "hp": 2,
+        "credits": 6,
+        "semester": 3,
+        "kind": "required",
+        "prereqRaw": "IDI0230 / IDI0210, IDI0240",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0230",
+              "IDI0210"
+            ],
+            [
+              "IDI0240"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "IDI1210"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI1510",
+        "displayCode": "IDI-1510",
+        "name": "Francés Intermedio I",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 3,
+        "kind": "required",
+        "prereqRaw": "IDI0510, IDI0520",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0510"
+            ],
+            [
+              "IDI0520"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "LET1130",
+        "displayCode": "LET-1130",
+        "name": "Lengua Española III",
+        "ht": 3,
+        "hp": 1,
+        "credits": 3,
+        "semester": 3,
+        "kind": "required",
+        "prereqRaw": "LET0120 / LET0160",
+        "prereq": {
+          "groups": [
+            [
+              "LET0120",
+              "LET0160"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "LET1240",
+        "displayCode": "LET-1240",
+        "name": "Int A La Lingüística General",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 3,
+        "kind": "required",
+        "prereqRaw": "LET0120",
+        "prereq": {
+          "groups": [
+            [
+              "LET0120"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "MAT0140",
+        "displayCode": "MAT-0140",
+        "name": "Matemática Básica",
+        "ht": 4,
+        "hp": 0,
+        "credits": 4,
+        "semester": 3,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "MAT0120",
+          "MAT0130",
+          "MAT0840"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "ECN1100",
+        "displayCode": "ECN-1100",
+        "name": "Nociones De Economía",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 4,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "ECN1110",
+          "ECN1150",
+          "ECN2110"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "HIS1390",
+        "displayCode": "HIS-1390",
+        "name": "Historia De La Cultura Univers",
+        "ht": 2,
+        "hp": 0,
+        "credits": 2,
+        "semester": 4,
+        "kind": "required",
+        "prereqRaw": "HIS0110",
+        "prereq": {
+          "groups": [
+            [
+              "HIS0110"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI1260",
+        "displayCode": "IDI-1260",
+        "name": "Inglés Intermedio II",
+        "ht": 5,
+        "hp": 2,
+        "credits": 6,
+        "semester": 4,
+        "kind": "required",
+        "prereqRaw": "IDI0230 / IDI0210, IDI0240, IDI1250 / IDI1210",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0230",
+              "IDI0210"
+            ],
+            [
+              "IDI0240"
+            ],
+            [
+              "IDI1250",
+              "IDI1210"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "IDI1220"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI1520",
+        "displayCode": "IDI-1520",
+        "name": "Francés Intermedio II",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 4,
+        "kind": "required",
+        "prereqRaw": "IDI0510, IDI0520, IDI1510",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0510"
+            ],
+            [
+              "IDI0520"
+            ],
+            [
+              "IDI1510"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "LET1220",
+        "displayCode": "LET-1220",
+        "name": "Morfología Y Sintaxis I",
+        "ht": 2,
+        "hp": 2,
+        "credits": 3,
+        "semester": 4,
+        "kind": "required",
+        "prereqRaw": "LET0120",
+        "prereq": {
+          "groups": [
+            [
+              "LET0120"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "LET2210"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "PSI1050",
+        "displayCode": "PSI-1050",
+        "name": "Int A La Psicología",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 4,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "PED2500",
+          "PSI1000",
+          "PSI1010"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "HIS3130",
+        "displayCode": "HIS-3130",
+        "name": "His De La Cultura Dom I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 5,
+        "kind": "required",
+        "prereqRaw": "HIS0110",
+        "prereq": {
+          "groups": [
+            [
+              "HIS0110"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2230",
+        "displayCode": "IDI-2230",
+        "name": "Inglés Intermedio III",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 5,
+        "kind": "required",
+        "prereqRaw": "IDI0230 / IDI0210, IDI0240, IDI1250, IDI1260",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0230",
+              "IDI0210"
+            ],
+            [
+              "IDI0240"
+            ],
+            [
+              "IDI1250"
+            ],
+            [
+              "IDI1260"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "IDI2210"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI2510",
+        "displayCode": "IDI-2510",
+        "name": "Francés Avanzado I",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 5,
+        "kind": "required",
+        "prereqRaw": "IDI1520",
+        "prereq": {
+          "groups": [
+            [
+              "IDI1520"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2700",
+        "displayCode": "IDI-2700",
+        "name": "Anal E Interp Text En Francés",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 5,
+        "kind": "required",
+        "prereqRaw": "IDI1520",
+        "prereq": {
+          "groups": [
+            [
+              "IDI1520"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "LET2230",
+        "displayCode": "LET-2230",
+        "name": "Fonética Y Fonología",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 5,
+        "kind": "required",
+        "prereqRaw": "LET1240",
+        "prereq": {
+          "groups": [
+            [
+              "LET1240"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "LET2470",
+        "displayCode": "LET-2470",
+        "name": "Literatura Dominicana I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 5,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "PED1110",
+        "displayCode": "PED-1110",
+        "name": "Int A La Educación",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 5,
+        "kind": "required",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "PED1130",
+          "TEG1110",
+          "TEG1130"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI1630",
+        "displayCode": "IDI-1630",
+        "name": "Gramática Francesa I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 6,
+        "kind": "required",
+        "prereqRaw": "IDI2510",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2510"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI1650",
+        "displayCode": "IDI-1650",
+        "name": "Fonética Francesa",
+        "ht": 4,
+        "hp": 0,
+        "credits": 4,
+        "semester": 6,
+        "kind": "required",
+        "prereqRaw": "IDI2510",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2510"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "IDI1610"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI2240",
+        "displayCode": "IDI-2240",
+        "name": "Inglés Avanzado I",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 6,
+        "kind": "required",
+        "prereqRaw": "IDI0230, IDI0240, IDI1250, IDI1260, IDI2230 / IDI2210",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0230"
+            ],
+            [
+              "IDI0240"
+            ],
+            [
+              "IDI1250"
+            ],
+            [
+              "IDI1260"
+            ],
+            [
+              "IDI2230",
+              "IDI2210"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "IDI2220"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI2520",
+        "displayCode": "IDI-2520",
+        "name": "Francés Avanzado II",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 6,
+        "kind": "required",
+        "prereqRaw": "IDI2510",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2510"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2750",
+        "displayCode": "IDI-2750",
+        "name": "Literatura Francesa I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 6,
+        "kind": "required",
+        "prereqRaw": "IDI2700",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2700"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "IDI2710"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI1720",
+        "displayCode": "IDI-1720",
+        "name": "Cultura Y Civiliz Francesa I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 7,
+        "kind": "required",
+        "prereqRaw": "IDI2520",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2520"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2530",
+        "displayCode": "IDI-2530",
+        "name": "Francés Avanzado III",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 7,
+        "kind": "required",
+        "prereqRaw": "IDI0510, IDI1510, IDI1520, IDI2510, IDI2520",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0510"
+            ],
+            [
+              "IDI1510"
+            ],
+            [
+              "IDI1520"
+            ],
+            [
+              "IDI2510"
+            ],
+            [
+              "IDI2520"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2630",
+        "displayCode": "IDI-2630",
+        "name": "Composición Francesa I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 7,
+        "kind": "required",
+        "prereqRaw": "IDI1520",
+        "prereq": {
+          "groups": [
+            [
+              "IDI1520"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2660",
+        "displayCode": "IDI-2660",
+        "name": "Conversación Francesa",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 7,
+        "kind": "required",
+        "prereqRaw": "IDI1520, IDI1650",
+        "prereq": {
+          "groups": [
+            [
+              "IDI1520"
+            ],
+            [
+              "IDI1650"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI1640",
+        "displayCode": "IDI-1640",
+        "name": "Gramática Francesa II",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "required",
+        "prereqRaw": "IDI1630",
+        "prereq": {
+          "groups": [
+            [
+              "IDI1630"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI1660",
+        "displayCode": "IDI-1660",
+        "name": "Met Del Francés Como Leng Extr",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "required",
+        "prereqRaw": "PED1110",
+        "prereq": {
+          "groups": [
+            [
+              "PED1110"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2540",
+        "displayCode": "IDI-2540",
+        "name": "Francés Avanzado IV",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 8,
+        "kind": "required",
+        "prereqRaw": "IDI0510, IDI1510, IDI1520, IDI2510, IDI2520, IDI2530",
+        "prereq": {
+          "groups": [
+            [
+              "IDI0510"
+            ],
+            [
+              "IDI1510"
+            ],
+            [
+              "IDI1520"
+            ],
+            [
+              "IDI2510"
+            ],
+            [
+              "IDI2520"
+            ],
+            [
+              "IDI2530"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2720",
+        "displayCode": "IDI-2720",
+        "name": "Int A La Lit Francesa II",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "required",
+        "prereqRaw": "IDI2750",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2750"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2740",
+        "displayCode": "IDI-2740",
+        "name": "Lit De Expres Caribeña Y Afric",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "required",
+        "prereqRaw": "IDI2750",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2750"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI3620",
+        "displayCode": "IDI-3620",
+        "name": "Seminario De Tesis En Francés",
+        "ht": 2,
+        "hp": 0,
+        "credits": 2,
+        "semester": 8,
+        "kind": "required",
+        "prereqRaw": "IDI2630",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2630"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDIZ060",
+        "displayCode": "IDI-Z060",
+        "name": "Optativa de Otro Departamento",
+        "ht": 0,
+        "hp": 0,
+        "credits": 6,
+        "semester": 8,
+        "kind": "elective-slot",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": [],
+        "slotType": "other-department"
+      },
+      {
+        "code": "IDIZ090",
+        "displayCode": "IDI-Z090",
+        "name": "Asignatura Optativa de Idiomas",
+        "ht": 0,
+        "hp": 0,
+        "credits": 9,
+        "semester": 8,
+        "kind": "elective-slot",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": [],
+        "slotType": "language"
+      },
+      {
+        "code": "IDI6000",
+        "displayCode": "IDI-6000",
+        "name": "Tesis De Grado O Curso Equival",
+        "ht": 0,
+        "hp": 0,
+        "credits": 5,
+        "semester": "thesis",
+        "kind": "thesis",
+        "prereqRaw": "IDI0000",
+        "prereq": {
+          "groups": [],
+          "all": true
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "ART1130",
+        "displayCode": "ART-1130",
+        "name": "Historia Del Arte I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "CRI1130"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "ART1140",
+        "displayCode": "ART-1140",
+        "name": "Historia Del Arte II",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "ART1130 / CRI1130",
+        "prereq": {
+          "groups": [
+            [
+              "ART1130",
+              "CRI1130"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "CRI1140"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "ART2130",
+        "displayCode": "ART-2130",
+        "name": "Arte En Santo Domingo",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "ART1140 / CRI1140",
+        "prereq": {
+          "groups": [
+            [
+              "ART1140",
+              "CRI1140"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "CRI2130"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "CRI1130",
+        "displayCode": "CRI-1130",
+        "name": "Historia del Arte I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "ART1130"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "CRI1140",
+        "displayCode": "CRI-1140",
+        "name": "Historia del Arte II",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "CRI1130 / ART1130",
+        "prereq": {
+          "groups": [
+            [
+              "CRI1130",
+              "ART1130"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "ART1140"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "CRI2130",
+        "displayCode": "CRI-2130",
+        "name": "Arte en Santo Domingo",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "ART2130"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "HIS1110",
+        "displayCode": "HIS-1110",
+        "name": "Historia Social Dominicana I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "HIS0110",
+        "prereq": {
+          "groups": [
+            [
+              "HIS0110"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "HIS1140"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "HIS1120",
+        "displayCode": "HIS-1120",
+        "name": "Historia Social Dominicana II",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "HIS1110",
+        "prereq": {
+          "groups": [
+            [
+              "HIS1110"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "HIS2140"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "HIS3140",
+        "displayCode": "HIS-3140",
+        "name": "His De La Cultura Dom II",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "HIS3130",
+        "prereq": {
+          "groups": [
+            [
+              "HIS3130"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "HIS4560",
+        "displayCode": "HIS-4560",
+        "name": "Curso Mon Pueblos Y Cul Amer",
+        "ht": 2,
+        "hp": 0,
+        "credits": 2,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "HIS5510"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "IDI1620",
+        "displayCode": "IDI-1620",
+        "name": "Fonética Francesa II",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "IDI1650",
+        "prereq": {
+          "groups": [
+            [
+              "IDI1650"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI1730",
+        "displayCode": "IDI-1730",
+        "name": "Cultura Y Civiliz Francesa II",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "IDI1720",
+        "prereq": {
+          "groups": [
+            [
+              "IDI1720"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2550",
+        "displayCode": "IDI-2550",
+        "name": "Tema Y Versión Del Francés",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "IDI2520",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2520"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2640",
+        "displayCode": "IDI-2640",
+        "name": "Composición Francesa II",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "IDI2630",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2630"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2670",
+        "displayCode": "IDI-2670",
+        "name": "Conversación Francesa I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "IDI2660",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2660"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI2680",
+        "displayCode": "IDI-2680",
+        "name": "Eval En La Enseñanz De Leng Ex",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "PED1110",
+        "prereq": {
+          "groups": [
+            [
+              "PED1110"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI3730",
+        "displayCode": "IDI-3730",
+        "name": "Pens Francés Del Siglo Xviii",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "IDI2750",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2750"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI3760",
+        "displayCode": "IDI-3760",
+        "name": "La Novela Francesa",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "IDI2750",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2750"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI3770",
+        "displayCode": "IDI-3770",
+        "name": "La Poesía Francesa",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "IDI2750",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2750"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "IDI3780",
+        "displayCode": "IDI-3780",
+        "name": "El Teatro Francés",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "IDI2750",
+        "prereq": {
+          "groups": [
+            [
+              "IDI2750"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "LET1270",
+        "displayCode": "LET-1270",
+        "name": "Raíces Griegas Y Latinas",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "LET1130",
+        "prereq": {
+          "groups": [
+            [
+              "LET1130"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      },
+      {
+        "code": "PED1220",
+        "displayCode": "PED-1220",
+        "name": "Didáctica General",
+        "ht": 4,
+        "hp": 2,
+        "credits": 5,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "PED1110 / PED2120 / PED1130 / TEG1110 / TEG2120 / TEG1130",
+        "prereq": {
+          "groups": [
+            [
+              "PED1110",
+              "PED2120",
+              "PED1130",
+              "TEG1110",
+              "TEG2120",
+              "TEG1130"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "FIB0210",
+          "FIB1220",
+          "PED0210"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "POL3210",
+        "displayCode": "POL-3210",
+        "name": "His De Las Ideas Políticas I",
+        "ht": 4,
+        "hp": 0,
+        "credits": 4,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "",
+        "prereq": {
+          "groups": [],
+          "all": false
+        },
+        "equivalents": [
+          "POL3240",
+          "POL3280"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "POL3220",
+        "displayCode": "POL-3220",
+        "name": "His De Las Ideas Políticas II",
+        "ht": 4,
+        "hp": 0,
+        "credits": 4,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "POL3210",
+        "prereq": {
+          "groups": [
+            [
+              "POL3210"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [
+          "POL3290"
+        ],
+        "warnings": []
+      },
+      {
+        "code": "PSI2350",
+        "displayCode": "PSI-2350",
+        "name": "Psicología Social I",
+        "ht": 3,
+        "hp": 0,
+        "credits": 3,
+        "semester": 8,
+        "kind": "elective",
+        "prereqRaw": "PSI1050, ICS0110 / SOC0100",
+        "prereq": {
+          "groups": [
+            [
+              "PSI1050"
+            ],
+            [
+              "ICS0110",
+              "SOC0100"
+            ]
+          ],
+          "all": false
+        },
+        "equivalents": [],
+        "warnings": []
+      }
+    ]
+  },
+  {
     "id": "P-LEMI",
     "number": "30701",
     "university": "UASD",
@@ -1904,1707 +3605,6 @@
         "warnings": [
           "Ignored prerequisite token \"bpLEMI-12\""
         ]
-      }
-    ]
-  },
-  {
-    "id": "P-LEMF",
-    "number": "30703",
-    "university": "UASD",
-    "name": "Licenciatura en Lenguas Modernas Mención Francés",
-    "school": "Escuela de Idiomas",
-    "plan": "000012",
-    "sourceUrl": "https://app.uasd.edu.do/PensumGrado/?periodoV=999999&programa=P-LEMF&plan=000012&nivel=GR",
-    "extractedAt": "2026-12-03",
-    "courses": [
-      {
-        "code": "DOP1000",
-        "displayCode": "DOP-1000",
-        "name": "Orientación Institucional",
-        "ht": 1,
-        "hp": 0,
-        "credits": 1,
-        "semester": 1,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "DOP0100",
-          "OSI0310",
-          "OSI1000",
-          "PED3110",
-          "TEG3110"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "EFS0110",
-        "displayCode": "EFS-0110",
-        "name": "Educación Física",
-        "ht": 0,
-        "hp": 3,
-        "credits": 1,
-        "semester": 1,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "ART0410",
-          "ART0420",
-          "ART0510",
-          "EFI0120",
-          "EFI1700",
-          "EFS0120",
-          "EXT0110",
-          "PED1700"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "FIL0110",
-        "displayCode": "FIL-0110",
-        "name": "Int a la Filosofía",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 1,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "FIL1250",
-        "displayCode": "FIL-1250",
-        "name": "Técnica De Investigación Y Est",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 1,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI0230",
-        "displayCode": "IDI-0230",
-        "name": "Inglés Elemental I",
-        "ht": 5,
-        "hp": 2,
-        "credits": 6,
-        "semester": 1,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI0510",
-        "displayCode": "IDI-0510",
-        "name": "Francés Elemental I",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 1,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "LET0110",
-        "displayCode": "LET-0110",
-        "name": "Lengua Española Básica I",
-        "ht": 3,
-        "hp": 1,
-        "credits": 3,
-        "semester": 1,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "LET0130",
-          "LET0150"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "SOC0110",
-        "displayCode": "SOC-0110",
-        "name": "Int A Las Ciencias Sociales",
-        "ht": 2,
-        "hp": 0,
-        "credits": 2,
-        "semester": 1,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "ICS0110",
-          "SOC0100",
-          "SOC0120"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "BIO0140",
-        "displayCode": "BIO-0140",
-        "name": "Biología Básica",
-        "ht": 2,
-        "hp": 2,
-        "credits": 3,
-        "semester": 2,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "BIO0110",
-          "BIO0130",
-          "BIO2100"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "HIS0110",
-        "displayCode": "HIS-0110",
-        "name": "Fund de Hist Social Dominicana",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 2,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "HIS1100"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI0240",
-        "displayCode": "IDI-0240",
-        "name": "Inglés Elemental II",
-        "ht": 5,
-        "hp": 2,
-        "credits": 6,
-        "semester": 2,
-        "kind": "required",
-        "prereqRaw": "IDI0230",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0230"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "IDI0220"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI0520",
-        "displayCode": "IDI-0520",
-        "name": "Francés Elemental II",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 2,
-        "kind": "required",
-        "prereqRaw": "IDI0510",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0510"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "LET0120",
-        "displayCode": "LET-0120",
-        "name": "Lengua Española Básica II",
-        "ht": 3,
-        "hp": 1,
-        "credits": 3,
-        "semester": 2,
-        "kind": "required",
-        "prereqRaw": "LET0110 / LET0130 / LET0150",
-        "prereq": {
-          "groups": [
-            [
-              "LET0110",
-              "LET0130",
-              "LET0150"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "LET0130",
-          "LET0160"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "QUI0140",
-        "displayCode": "QUI-0140",
-        "name": "Química Básica",
-        "ht": 2,
-        "hp": 3,
-        "credits": 3,
-        "semester": 2,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "QUI0110",
-          "QUI0120",
-          "QUI1020"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "FIS0140",
-        "displayCode": "FIS-0140",
-        "name": "Física Básica",
-        "ht": 3,
-        "hp": 3,
-        "credits": 4,
-        "semester": 3,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "FIS0120",
-          "FIS0130",
-          "FIS0180",
-          "FIS0310",
-          "FIS0510",
-          "FIS1510",
-          "FIS1520"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI1250",
-        "displayCode": "IDI-1250",
-        "name": "Inglés Intermedio I",
-        "ht": 5,
-        "hp": 2,
-        "credits": 6,
-        "semester": 3,
-        "kind": "required",
-        "prereqRaw": "IDI0230 / IDI0210, IDI0240",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0230",
-              "IDI0210"
-            ],
-            [
-              "IDI0240"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "IDI1210"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI1510",
-        "displayCode": "IDI-1510",
-        "name": "Francés Intermedio I",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 3,
-        "kind": "required",
-        "prereqRaw": "IDI0510, IDI0520",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0510"
-            ],
-            [
-              "IDI0520"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "LET1130",
-        "displayCode": "LET-1130",
-        "name": "Lengua Española III",
-        "ht": 3,
-        "hp": 1,
-        "credits": 3,
-        "semester": 3,
-        "kind": "required",
-        "prereqRaw": "LET0120 / LET0160",
-        "prereq": {
-          "groups": [
-            [
-              "LET0120",
-              "LET0160"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "LET1240",
-        "displayCode": "LET-1240",
-        "name": "Int A La Lingüística General",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 3,
-        "kind": "required",
-        "prereqRaw": "LET0120",
-        "prereq": {
-          "groups": [
-            [
-              "LET0120"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "MAT0140",
-        "displayCode": "MAT-0140",
-        "name": "Matemática Básica",
-        "ht": 4,
-        "hp": 0,
-        "credits": 4,
-        "semester": 3,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "MAT0120",
-          "MAT0130",
-          "MAT0840"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "ECN1100",
-        "displayCode": "ECN-1100",
-        "name": "Nociones De Economía",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 4,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "ECN1110",
-          "ECN1150",
-          "ECN2110"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "HIS1390",
-        "displayCode": "HIS-1390",
-        "name": "Historia De La Cultura Univers",
-        "ht": 2,
-        "hp": 0,
-        "credits": 2,
-        "semester": 4,
-        "kind": "required",
-        "prereqRaw": "HIS0110",
-        "prereq": {
-          "groups": [
-            [
-              "HIS0110"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI1260",
-        "displayCode": "IDI-1260",
-        "name": "Inglés Intermedio II",
-        "ht": 5,
-        "hp": 2,
-        "credits": 6,
-        "semester": 4,
-        "kind": "required",
-        "prereqRaw": "IDI0230 / IDI0210, IDI0240, IDI1250 / IDI1210",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0230",
-              "IDI0210"
-            ],
-            [
-              "IDI0240"
-            ],
-            [
-              "IDI1250",
-              "IDI1210"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "IDI1220"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI1520",
-        "displayCode": "IDI-1520",
-        "name": "Francés Intermedio II",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 4,
-        "kind": "required",
-        "prereqRaw": "IDI0510, IDI0520, IDI1510",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0510"
-            ],
-            [
-              "IDI0520"
-            ],
-            [
-              "IDI1510"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "LET1220",
-        "displayCode": "LET-1220",
-        "name": "Morfología Y Sintaxis I",
-        "ht": 2,
-        "hp": 2,
-        "credits": 3,
-        "semester": 4,
-        "kind": "required",
-        "prereqRaw": "LET0120",
-        "prereq": {
-          "groups": [
-            [
-              "LET0120"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "LET2210"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "PSI1050",
-        "displayCode": "PSI-1050",
-        "name": "Int A La Psicología",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 4,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "PED2500",
-          "PSI1000",
-          "PSI1010"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "HIS3130",
-        "displayCode": "HIS-3130",
-        "name": "His De La Cultura Dom I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 5,
-        "kind": "required",
-        "prereqRaw": "HIS0110",
-        "prereq": {
-          "groups": [
-            [
-              "HIS0110"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2230",
-        "displayCode": "IDI-2230",
-        "name": "Inglés Intermedio III",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 5,
-        "kind": "required",
-        "prereqRaw": "IDI0230 / IDI0210, IDI0240, IDI1250, IDI1260",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0230",
-              "IDI0210"
-            ],
-            [
-              "IDI0240"
-            ],
-            [
-              "IDI1250"
-            ],
-            [
-              "IDI1260"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "IDI2210"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI2510",
-        "displayCode": "IDI-2510",
-        "name": "Francés Avanzado I",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 5,
-        "kind": "required",
-        "prereqRaw": "IDI1520",
-        "prereq": {
-          "groups": [
-            [
-              "IDI1520"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2700",
-        "displayCode": "IDI-2700",
-        "name": "Anal E Interp Text En Francés",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 5,
-        "kind": "required",
-        "prereqRaw": "IDI1520",
-        "prereq": {
-          "groups": [
-            [
-              "IDI1520"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "LET2230",
-        "displayCode": "LET-2230",
-        "name": "Fonética Y Fonología",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 5,
-        "kind": "required",
-        "prereqRaw": "LET1240",
-        "prereq": {
-          "groups": [
-            [
-              "LET1240"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "LET2470",
-        "displayCode": "LET-2470",
-        "name": "Literatura Dominicana I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 5,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "PED1110",
-        "displayCode": "PED-1110",
-        "name": "Int A La Educación",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 5,
-        "kind": "required",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "PED1130",
-          "TEG1110",
-          "TEG1130"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI1630",
-        "displayCode": "IDI-1630",
-        "name": "Gramática Francesa I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 6,
-        "kind": "required",
-        "prereqRaw": "IDI2510",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2510"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI1650",
-        "displayCode": "IDI-1650",
-        "name": "Fonética Francesa",
-        "ht": 4,
-        "hp": 0,
-        "credits": 4,
-        "semester": 6,
-        "kind": "required",
-        "prereqRaw": "IDI2510",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2510"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "IDI1610"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI2240",
-        "displayCode": "IDI-2240",
-        "name": "Inglés Avanzado I",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 6,
-        "kind": "required",
-        "prereqRaw": "IDI0230, IDI0240, IDI1250, IDI1260, IDI2230 / IDI2210",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0230"
-            ],
-            [
-              "IDI0240"
-            ],
-            [
-              "IDI1250"
-            ],
-            [
-              "IDI1260"
-            ],
-            [
-              "IDI2230",
-              "IDI2210"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "IDI2220"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI2520",
-        "displayCode": "IDI-2520",
-        "name": "Francés Avanzado II",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 6,
-        "kind": "required",
-        "prereqRaw": "IDI2510",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2510"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2750",
-        "displayCode": "IDI-2750",
-        "name": "Literatura Francesa I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 6,
-        "kind": "required",
-        "prereqRaw": "IDI2700",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2700"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "IDI2710"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI1720",
-        "displayCode": "IDI-1720",
-        "name": "Cultura Y Civiliz Francesa I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 7,
-        "kind": "required",
-        "prereqRaw": "IDI2520",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2520"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2530",
-        "displayCode": "IDI-2530",
-        "name": "Francés Avanzado III",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 7,
-        "kind": "required",
-        "prereqRaw": "IDI0510, IDI1510, IDI1520, IDI2510, IDI2520",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0510"
-            ],
-            [
-              "IDI1510"
-            ],
-            [
-              "IDI1520"
-            ],
-            [
-              "IDI2510"
-            ],
-            [
-              "IDI2520"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2630",
-        "displayCode": "IDI-2630",
-        "name": "Composición Francesa I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 7,
-        "kind": "required",
-        "prereqRaw": "IDI1520",
-        "prereq": {
-          "groups": [
-            [
-              "IDI1520"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2660",
-        "displayCode": "IDI-2660",
-        "name": "Conversación Francesa",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 7,
-        "kind": "required",
-        "prereqRaw": "IDI1520, IDI1650",
-        "prereq": {
-          "groups": [
-            [
-              "IDI1520"
-            ],
-            [
-              "IDI1650"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI1640",
-        "displayCode": "IDI-1640",
-        "name": "Gramática Francesa II",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "required",
-        "prereqRaw": "IDI1630",
-        "prereq": {
-          "groups": [
-            [
-              "IDI1630"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI1660",
-        "displayCode": "IDI-1660",
-        "name": "Met Del Francés Como Leng Extr",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "required",
-        "prereqRaw": "PED1110",
-        "prereq": {
-          "groups": [
-            [
-              "PED1110"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2540",
-        "displayCode": "IDI-2540",
-        "name": "Francés Avanzado IV",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 8,
-        "kind": "required",
-        "prereqRaw": "IDI0510, IDI1510, IDI1520, IDI2510, IDI2520, IDI2530",
-        "prereq": {
-          "groups": [
-            [
-              "IDI0510"
-            ],
-            [
-              "IDI1510"
-            ],
-            [
-              "IDI1520"
-            ],
-            [
-              "IDI2510"
-            ],
-            [
-              "IDI2520"
-            ],
-            [
-              "IDI2530"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2720",
-        "displayCode": "IDI-2720",
-        "name": "Int A La Lit Francesa II",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "required",
-        "prereqRaw": "IDI2750",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2750"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2740",
-        "displayCode": "IDI-2740",
-        "name": "Lit De Expres Caribeña Y Afric",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "required",
-        "prereqRaw": "IDI2750",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2750"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI3620",
-        "displayCode": "IDI-3620",
-        "name": "Seminario De Tesis En Francés",
-        "ht": 2,
-        "hp": 0,
-        "credits": 2,
-        "semester": 8,
-        "kind": "required",
-        "prereqRaw": "IDI2630",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2630"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDIZ060",
-        "displayCode": "IDI-Z060",
-        "name": "Optativa de Otro Departamento",
-        "ht": 0,
-        "hp": 0,
-        "credits": 6,
-        "semester": 8,
-        "kind": "elective-slot",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": [],
-        "slotType": "other-department"
-      },
-      {
-        "code": "IDIZ090",
-        "displayCode": "IDI-Z090",
-        "name": "Asignatura Optativa de Idiomas",
-        "ht": 0,
-        "hp": 0,
-        "credits": 9,
-        "semester": 8,
-        "kind": "elective-slot",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": [],
-        "slotType": "language"
-      },
-      {
-        "code": "IDI6000",
-        "displayCode": "IDI-6000",
-        "name": "Tesis De Grado O Curso Equival",
-        "ht": 0,
-        "hp": 0,
-        "credits": 5,
-        "semester": "thesis",
-        "kind": "thesis",
-        "prereqRaw": "IDI0000",
-        "prereq": {
-          "groups": [],
-          "all": true
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "ART1130",
-        "displayCode": "ART-1130",
-        "name": "Historia Del Arte I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "CRI1130"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "ART1140",
-        "displayCode": "ART-1140",
-        "name": "Historia Del Arte II",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "ART1130 / CRI1130",
-        "prereq": {
-          "groups": [
-            [
-              "ART1130",
-              "CRI1130"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "CRI1140"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "ART2130",
-        "displayCode": "ART-2130",
-        "name": "Arte En Santo Domingo",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "ART1140 / CRI1140",
-        "prereq": {
-          "groups": [
-            [
-              "ART1140",
-              "CRI1140"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "CRI2130"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "CRI1130",
-        "displayCode": "CRI-1130",
-        "name": "Historia del Arte I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "ART1130"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "CRI1140",
-        "displayCode": "CRI-1140",
-        "name": "Historia del Arte II",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "CRI1130 / ART1130",
-        "prereq": {
-          "groups": [
-            [
-              "CRI1130",
-              "ART1130"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "ART1140"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "CRI2130",
-        "displayCode": "CRI-2130",
-        "name": "Arte en Santo Domingo",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "ART2130"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "HIS1110",
-        "displayCode": "HIS-1110",
-        "name": "Historia Social Dominicana I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "HIS0110",
-        "prereq": {
-          "groups": [
-            [
-              "HIS0110"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "HIS1140"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "HIS1120",
-        "displayCode": "HIS-1120",
-        "name": "Historia Social Dominicana II",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "HIS1110",
-        "prereq": {
-          "groups": [
-            [
-              "HIS1110"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "HIS2140"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "HIS3140",
-        "displayCode": "HIS-3140",
-        "name": "His De La Cultura Dom II",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "HIS3130",
-        "prereq": {
-          "groups": [
-            [
-              "HIS3130"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "HIS4560",
-        "displayCode": "HIS-4560",
-        "name": "Curso Mon Pueblos Y Cul Amer",
-        "ht": 2,
-        "hp": 0,
-        "credits": 2,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "HIS5510"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "IDI1620",
-        "displayCode": "IDI-1620",
-        "name": "Fonética Francesa II",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "IDI1650",
-        "prereq": {
-          "groups": [
-            [
-              "IDI1650"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI1730",
-        "displayCode": "IDI-1730",
-        "name": "Cultura Y Civiliz Francesa II",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "IDI1720",
-        "prereq": {
-          "groups": [
-            [
-              "IDI1720"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2550",
-        "displayCode": "IDI-2550",
-        "name": "Tema Y Versión Del Francés",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "IDI2520",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2520"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2640",
-        "displayCode": "IDI-2640",
-        "name": "Composición Francesa II",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "IDI2630",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2630"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2670",
-        "displayCode": "IDI-2670",
-        "name": "Conversación Francesa I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "IDI2660",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2660"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI2680",
-        "displayCode": "IDI-2680",
-        "name": "Eval En La Enseñanz De Leng Ex",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "PED1110",
-        "prereq": {
-          "groups": [
-            [
-              "PED1110"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI3730",
-        "displayCode": "IDI-3730",
-        "name": "Pens Francés Del Siglo Xviii",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "IDI2750",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2750"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI3760",
-        "displayCode": "IDI-3760",
-        "name": "La Novela Francesa",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "IDI2750",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2750"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI3770",
-        "displayCode": "IDI-3770",
-        "name": "La Poesía Francesa",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "IDI2750",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2750"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "IDI3780",
-        "displayCode": "IDI-3780",
-        "name": "El Teatro Francés",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "IDI2750",
-        "prereq": {
-          "groups": [
-            [
-              "IDI2750"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "LET1270",
-        "displayCode": "LET-1270",
-        "name": "Raíces Griegas Y Latinas",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "LET1130",
-        "prereq": {
-          "groups": [
-            [
-              "LET1130"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
-      },
-      {
-        "code": "PED1220",
-        "displayCode": "PED-1220",
-        "name": "Didáctica General",
-        "ht": 4,
-        "hp": 2,
-        "credits": 5,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "PED1110 / PED2120 / PED1130 / TEG1110 / TEG2120 / TEG1130",
-        "prereq": {
-          "groups": [
-            [
-              "PED1110",
-              "PED2120",
-              "PED1130",
-              "TEG1110",
-              "TEG2120",
-              "TEG1130"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "FIB0210",
-          "FIB1220",
-          "PED0210"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "POL3210",
-        "displayCode": "POL-3210",
-        "name": "His De Las Ideas Políticas I",
-        "ht": 4,
-        "hp": 0,
-        "credits": 4,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "",
-        "prereq": {
-          "groups": [],
-          "all": false
-        },
-        "equivalents": [
-          "POL3240",
-          "POL3280"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "POL3220",
-        "displayCode": "POL-3220",
-        "name": "His De Las Ideas Políticas II",
-        "ht": 4,
-        "hp": 0,
-        "credits": 4,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "POL3210",
-        "prereq": {
-          "groups": [
-            [
-              "POL3210"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [
-          "POL3290"
-        ],
-        "warnings": []
-      },
-      {
-        "code": "PSI2350",
-        "displayCode": "PSI-2350",
-        "name": "Psicología Social I",
-        "ht": 3,
-        "hp": 0,
-        "credits": 3,
-        "semester": 8,
-        "kind": "elective",
-        "prereqRaw": "PSI1050, ICS0110 / SOC0100",
-        "prereq": {
-          "groups": [
-            [
-              "PSI1050"
-            ],
-            [
-              "ICS0110",
-              "SOC0100"
-            ]
-          ],
-          "all": false
-        },
-        "equivalents": [],
-        "warnings": []
       }
     ]
   },

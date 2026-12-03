@@ -41,6 +41,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - [x] T1 Normalize extracted data → `data/uasd/programs.json` (script `scripts/normalize-uasd.mjs`). Route: delegated (writer, part of 2+ file unit).
 - [x] T2 Core logic + tests: prereq parser, equivalence closure, availability, importance tiers, elective-slot credits, convalidation, section conflicts. Route: delegated writer.
 - [ ] T3 Single-page UI (Progress / Sections / Convalidation tabs) + `scripts/build.mjs` → `index.html`. Route: delegated writer.
+- [ ] T1b Generic normalizer (`scripts/normalize.mjs` + `scripts/adapters/`) and browser extractor (`scripts/extractors/uasd-pensum.js`). Done, see evidence.
 - [ ] T4 README with data formats (progress, sections, grade record). Route: delegated writer.
 
 ## Acceptance criteria
@@ -55,6 +56,8 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - T1 done: programs.json (3 programs, 213 courses, 1 prereq warning); `node --test` 12/12 pass. Note: `node --test tests/` fails on Node 25 (dir treated as module); use `node --test` or `npm test`. Commit: see git log (feat(data)).
 
 - T2 done: core.js (context/equivalence, prereq, availability, importance, slots, convalidation, sections, progress); `node --test` 39/39 pass. Decision: equivalence is symmetric but NOT transitive (hub codes LET0130 / PSI1020 would otherwise merge LET0110==LET0120 and PSI1000==PSI2020==PSI2030).
+
+- T1b done: generic normalize CLI (upsert by id, sorted, idempotent, validation + exit code), adapter registry, extractor, tests; `node --test` 49/49. Runner is `npm test` / `node --test` (not `node --test tests/` on Node 25). programs.json now sorted by id (LEMF, LEMI, PSIC).
 
 ## Next step
 T1–T4 via one delegated writer.

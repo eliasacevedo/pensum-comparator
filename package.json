@@ -4,7 +4,7 @@
   "private": true,
   "description": "Offline pensum tracker, section planner and convalidation tool for UASD students",
   "scripts": {
-    "normalize": "node scripts/normalize-uasd.mjs",
+    "normalize": "node scripts/normalize.mjs data/uasd/raw-extract.json",
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs"
   }

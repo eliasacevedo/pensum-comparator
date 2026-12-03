@@ -7,7 +7,7 @@ const programs = JSON.parse(readFileSync(new URL('../data/uasd/programs.json', i
 
 test('programs.json is single-encoded and has the three programs', () => {
   assert.ok(Array.isArray(programs));
-  assert.deepEqual(programs.map((p) => p.id), ['P-LEMI', 'P-LEMF', 'P-PSIC']);
+  assert.deepEqual(programs.map((p) => p.id), ['P-LEMF', 'P-LEMI', 'P-PSIC']);
 });
 
 test('every course has a parsed prereq, raw string kept, and valid tokens only', () => {
@@ -27,7 +27,7 @@ test('every course has a parsed prereq, raw string kept, and valid tokens only',
 test('elective slots carry a slotType', () => {
   for (const p of programs) {
     for (const c of p.courses.filter((x) => x.kind === 'elective-slot')) {
-      assert.ok(['language', 'other-department'].includes(c.slotType), c.code);
+      assert.ok(['language', 'other-department', 'generic'].includes(c.slotType), c.code);
     }
   }
   const lemi = programs.find((p) => p.id === 'P-LEMI');
