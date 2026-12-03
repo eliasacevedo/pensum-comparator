@@ -13,6 +13,7 @@
  *   loadSettings() / saveSettings(patch) -> boolean
  *   loadProgress(programId) -> doc | null   saveProgress(doc) -> boolean   listProgressIds() -> string[]
  *   exportAll() -> object                   importAll(obj) -> { ok, imported, problems }
+ *   managedKeys() / sanitizeProgress(raw, id) / cleanSettings(raw)   used by ui/backup.js (docs/backup.md)
  *   setNotifier(fn)   fn(banner {id, kind, text}) is called on quota errors / corrupt data
  *   lastProblems      problems found by the latest load()
  */
@@ -24,6 +25,8 @@
   const SETTINGS_KEY = 'pc/v2/settings';
   const PROGRESS_PREFIX = 'pc/v2/progress/';
   const PROGRAMS_KEY = 'pc/v2/programs';
+  const EXAMS_KEY = 'pc/v2/exams';
+  const EXAMS_HIDDEN_KEY = 'pc/v2/exams.hidden';
   const MIGRATION_PENDING_KEY = 'pc/v2/migration-pending';
   const BACKUP_KIND = 'pensum-comparator/backup';
   const SUFFIX_RE = /\.(corrupt|future)-\d+$/;
@@ -311,22 +314,42 @@
 
   // ---- full backup ----------------------------------------------------------------------
 
+  /** Parsed JSON stored under `key`, or null when absent/unreadable. */
+  function readJson(key) { const t = rawGet(key); const p = t == null ? null : parse(t); return p && p.ok ? p.value : null; }
+
+  /**
+   * Every key that belongs to the app's data (settings, progress docs, imported programs, user exams, hidden
+   * official exams, sections) and is present in storage. Safety copies (.corrupt/.future/.v1-backup, pc/v2/backup.*)
+   * and the migration marker are NOT managed: they are never exported, snapshotted or wiped.
+   */
+  function managedKeys() {
+    const keys = listProgressIds().map((id) => PROGRESS_PREFIX + id);
+    for (const k of [SETTINGS_KEY, PROGRAMS_KEY, EXAMS_KEY, EXAMS_HIDDEN_KEY, SECTIONS_KEY]) if (rawGet(k) != null) keys.push(k);
+    return keys;
+  }
+
+  /** raw progress doc (v1 or v2) -> { doc (v2), warnings } | null when unreadable or from a newer schema. */
+  function sanitizeProgress(raw, programId) {
+    const s = sanitizeDoc(raw, programId);
+    return s ? { doc: toV2(s.progress, programId), warnings: s.warnings } : null;
+  }
+
   function exportAll() {
     const progress = {};
     for (const id of listProgressIds()) { const d = loadProgress(id); if (d) progress[id] = toV2(d, id); }
-    const progText = rawGet(PROGRAMS_KEY);
-    const pp = progText == null ? null : parse(progText);
     return {
       schema: 2, kind: BACKUP_KIND, exportedAt: nowIso(),
       settings: loadSettings(), progress,
-      programs: pp && pp.ok ? pp.value : null,
+      programs: readJson(PROGRAMS_KEY),
+      exams: readJson(EXAMS_KEY),
+      examsHidden: readJson(EXAMS_HIDDEN_KEY),
       sections: loadSections(),
     };
   }
 
   function importAll(obj) {
     const problems = [];
-    const imported = { progress: 0, settings: false, programs: false, sections: false };
+    const imported = { progress: 0, settings: false, programs: false, exams: false, examsHidden: false, sections: false };
     let src = obj;
     if (typeof obj === 'string') { const p = parse(obj); src = p.ok ? p.value : null; }
     if (!isObj(src)) return { ok: false, imported, problems: ['Backup is not a JSON object.'] };
@@ -344,12 +367,15 @@
     }
     if (isObj(src.settings)) { if (saveSettings(src.settings)) imported.settings = true; else ok = false; }
     if (src.programs != null) { if (rawSet(PROGRAMS_KEY, JSON.stringify(src.programs))) imported.programs = true; else ok = false; }
+    if (src.exams != null) { if (rawSet(EXAMS_KEY, JSON.stringify(src.exams))) imported.exams = true; else ok = false; }
+    if (src.examsHidden != null) { if (rawSet(EXAMS_HIDDEN_KEY, JSON.stringify(src.examsHidden))) imported.examsHidden = true; else ok = false; }
     if (src.sections != null) { if (saveSections(src.sections)) imported.sections = true; else ok = false; }
     return { ok, imported, problems };
   }
 
   UI.store = {
-    KEY: OLD_KEY, SECTIONS_KEY, SETTINGS_KEY, PROGRESS_PREFIX, PROGRAMS_KEY,
+    KEY: OLD_KEY, SECTIONS_KEY, SETTINGS_KEY, PROGRESS_PREFIX, PROGRAMS_KEY, EXAMS_KEY, EXAMS_HIDDEN_KEY, BACKUP_KIND,
+    managedKeys, sanitizeProgress, cleanSettings,
     load, save, backupCorrupt, loadSections, saveSections, clear,
     loadSettings, saveSettings, loadProgress, saveProgress, listProgressIds, exportAll, importAll,
     setNotifier(fn) { notifier = typeof fn === 'function' ? fn : null; },

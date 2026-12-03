@@ -340,7 +340,7 @@ test('exportAll -> importAll round-trips settings, progress, programs and sectio
   reset();
   const res = store().importAll(text);
   assert.equal(res.ok, true);
-  assert.deepEqual(res.imported, { progress: 1, settings: true, programs: true, sections: true });
+  assert.deepEqual(res.imported, { progress: 1, settings: true, programs: true, exams: false, examsHidden: false, sections: true });
   assert.equal(store().loadSettings().theme, 'light');
   assert.equal(store().loadProgress('P1').completed[0].via, 'convalidated');
   assert.deepEqual(JSON.parse(LS.getItem('pc/v2/programs')), [{ id: 'IMP', courses: [] }]);
@@ -443,4 +443,25 @@ test('save never throws on null or non-object docs', () => {
   const good = C.emptyProgress('P1', 'UASD');
   assert.equal(store().save({ current: 'P1', docs: { P1: good, P2: null, X: 5, Y: [] } }), true);
   assert.deepEqual(store().listProgressIds(), ['P1']);
+});
+
+test('exportAll/importAll cover user exams and hidden official exams; safety copies and the migration marker stay out', () => {
+  reset();
+  const exams = { schema: 'pensum-comparator/exams@1', exams: [{ id: 'ex-1' }] };
+  const hidden = { 'P1': ['en-1-2'] };
+  LS.setItem('pc/v2/exams', JSON.stringify(exams));
+  LS.setItem('pc/v2/exams.hidden', JSON.stringify(hidden));
+  for (const k of ['pc/v2/exams.invalid-1', 'pc/v2/progress/P1.corrupt-5', 'pc/v2/settings.future-9', 'pc/v2/backup.pre-import-1', 'pc/v2/backup.notice', 'pc/v2/migration-pending', 'pensum-comparator/progress@1.v1-backup']) LS.setItem(k, '"x"');
+  const dump = store().exportAll();
+  assert.deepEqual(dump.exams, exams);
+  assert.deepEqual(dump.examsHidden, hidden);
+  assert.deepEqual(Object.keys(dump.progress), []);
+  assert.deepEqual(store().managedKeys().sort(), ['pc/v2/exams', 'pc/v2/exams.hidden']);
+  const text = JSON.stringify(dump);
+  reset();
+  const res = store().importAll(text);
+  assert.equal(res.imported.exams, true);
+  assert.equal(res.imported.examsHidden, true);
+  assert.deepEqual(JSON.parse(LS.getItem('pc/v2/exams')), exams);
+  assert.deepEqual(JSON.parse(LS.getItem('pc/v2/exams.hidden')), hidden);
 });

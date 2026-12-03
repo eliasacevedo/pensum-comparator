@@ -7,7 +7,8 @@ Files: `src/ui/store.js` (`PensumUI.store`), `src/core/migrate.js` (`PensumCore.
 |---|---|
 | `pc/v2/settings` | `{schema:2, passingGrade, creditCap=18, theme:'auto'\|'light'\|'dark', currentProgram, lastView?, onboardingDone?, migratedAt?}` |
 | `pc/v2/progress/<programId>` | `{schema:2, programId, completed[], plan, interested[], exams[], updatedAt}` (+ `university`, `passingGrade` kept per doc) |
-| `pc/v2/programs` | owned by the programs module; only copied by `exportAll`/`importAll` |
+| `pc/v2/programs`, `pc/v2/exams`, `pc/v2/exams.hidden` | owned by the programs / exams modules; only copied by `exportAll`/`importAll` |
+| `pc/v2/backup.pre-import-<ts>`, `pc/v2/backup.notice` | owned by `ui/backup.js` (snapshots before a full import); never exported |
 | `pensum-comparator/sections@1` | unchanged |
 | `<key>.v1-backup` | the v1 store, kept for one release |
 | `<key>.corrupt-<ts>`, `<key>.future-<ts>` | raw copies of unreadable / newer-schema data |
@@ -27,5 +28,5 @@ Exam: `{examId, passedAt?, score?}` (persisted and round-tripped only).
 
 ## API
 Shell-compatible: `load(core, firstId)`, `save(store)`, `backupCorrupt`, `loadSections`, `saveSections`, `clear`.
-v2: `loadSettings()`, `saveSettings(patch)`, `loadProgress(id)` (v2 doc or null), `saveProgress(doc)`, `listProgressIds()`, `exportAll()`, `importAll(objOrJson) -> {ok, imported, problems}`, `setNotifier(fn)`, `lastProblems`.
+v2: `loadSettings()`, `saveSettings(patch)`, `loadProgress(id)` (v2 doc or null), `saveProgress(doc)`, `listProgressIds()`, `exportAll()` (settings, progress, programs, exams, examsHidden, sections), `importAll(objOrJson) -> {ok, imported, problems}`, `managedKeys()`, `sanitizeProgress(raw, id)`, `cleanSettings(raw)` (used by `ui/backup.js`), `setNotifier(fn)`, `lastProblems`.
 `save(store)` skips unchanged docs, stamps `updatedAt` on change, and keeps `exams` already in storage when the shell's doc has none or has not changed its exams since `load()`/the last `save()` (so exams written by another module in between are not clobbered). Docs that are not objects are skipped.
