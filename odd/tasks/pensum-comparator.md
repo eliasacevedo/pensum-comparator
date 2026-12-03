@@ -112,7 +112,9 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 5. Confirm defaults: "Keep both" on pensum import id conflict; fuzzy auto-accept at 90% or above in the grade-record importer; highest score band wins for placement exams.
 
 - Final review (all consent granted, all APPROVED + acknowledged): c94bee6..4bf6f29 review-087aefc3d95e616b, 504de42 review-824813de958d37b9, e3c53ef review-ca400791fccd582d, 2020074 review-f185f3d5d421f25b. Reviewed boundary → 2020074. 21 advisory findings: odd/reviews/2026-12-03-final-advisory-findings.md.
-- [ ] F4 (optional) Fix final advisory findings — awaiting product owner.
+- [x] F4 Fix final advisory findings (21). Commits: 36c6162 fix(exams), 80ef9c8 fix(map), a99bd5d fix(dashboard), 70afd2e fix(app), f17ca47 test(polish), 15cb43a test(marker), 700c003 test(status), fb09491 build. `npm test` 376/376 (was 354); `normalize` + `git diff --stat data/` empty. Real browser (Playwright, 390px, localhost:8796): onboarding dismiss persisted across reload; sheet role=dialog aria-modal=false; Mark passed kept focus on the new "Unmark passed" and changed the labelledby id; Tab left the sheet; Esc closed it and focus returned to the card; 0 console errors.
+  - Decisions: sheet is non-modal (no Tab trap); 49% cap exemption only for built-in official ids the UI vouches for (`setExamDefs(list,{trustedIds})`); note names the program's university.
+  - Declined: R3-equivalent-unmark-unproved and R3-internal-exam-cap/maxScore/credit-skip (already implemented and tested in source; added the missing semester-menu and boolean-credit cases); R3-sheet-gestures swipe handler was already unit-tested in tests/map.test.mjs (added touchcancel/threshold/upward cases); R3-generated-only-behavior: behavior is in src and the build freshness test guards it.
 - Engram mirror: still PENDING (ambiguous_project: Engram server runs from parent dir and cannot resolve this repo).
 
 ## Next step
