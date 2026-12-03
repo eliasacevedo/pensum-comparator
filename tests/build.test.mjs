@@ -30,7 +30,7 @@ function fakeDom() {
     replaceChildren(...c) { this.children = c; },
     setAttribute(k, v) { this.attrs[k] = v; },
     addEventListener(k, f) { (this.listeners[k] = this.listeners[k] || []).push(f); },
-    remove() {}, click() {}, closest() { return null; }, showModal() {}, close() {},
+    remove() {}, focus() {}, click() {}, closest() { return null; }, showModal() {}, close() {},
   });
   const app = mk('div');
   const doc = {
@@ -484,4 +484,25 @@ test('exams: a failed save of a definition change shows a banner instead of fail
   const bad = lemiBoot(examsStorage(examDef(), examDef({ id: 'bad', grants: [] })));
   assert.ok(bad.state.banners.some((x) => x.id === 'exams-load'));
   assert.ok(Object.keys(bad.storage).some((k) => k.startsWith('pc/v2/exams.invalid-')));
+});
+
+test('grade-record import: confirming before any progress exists works, and every auto-accepted fuzzy row is visible and toggleable', () => {
+  const b = boot();
+  const id = b.store.current;
+  const names = b.ctx.program().courses.filter((c) => c.kind === 'required').slice(0, 4).map((c) => c.name);
+  b.click(b.button(b.app, 'Import grade record'));
+  const dlg = find(b.doc.body, (n) => n.tag === 'dialog').pop();
+  const ta = find(dlg, (n) => n.tag === 'textarea')[0];
+  ta.value = names.map((n) => n + '\t3\t2024-1\t90').join('\n');
+  ta.listeners.input[0]({ target: ta });
+  const boxes = find(dlg, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Accept fuzzy match');
+  assert.equal(boxes.length, names.length); // all fuzzy rows are listed, none hidden
+  assert.ok(boxes.every((x) => x.checked), 'high-confidence rows are pre-accepted');
+  b.change(boxes[0], { checked: false }); // and can be rejected
+  const importBtn = find(dlg, (n) => n.tag === 'button' && n.className === 'btn primary')[0];
+  assert.match(importBtn.textContent, new RegExp('Import ' + (names.length - 1) + ' course'));
+  delete b.store.docs[id]; // no progress doc yet: used to throw inside ctx.update
+  b.click(importBtn);
+  assert.equal(b.store.docs[id].completed.length, names.length - 1);
+  assert.match(textOf(b.app), /Imported \d+ course/);
 });
