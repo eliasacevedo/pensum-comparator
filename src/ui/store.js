@@ -24,6 +24,7 @@
   const SETTINGS_KEY = 'pc/v2/settings';
   const PROGRESS_PREFIX = 'pc/v2/progress/';
   const PROGRAMS_KEY = 'pc/v2/programs';
+  const MIGRATION_PENDING_KEY = 'pc/v2/migration-pending';
   const BACKUP_KIND = 'pensum-comparator/backup';
   const SUFFIX_RE = /\.(corrupt|future)-\d+$/;
   const DEFAULT_SETTINGS = { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null };
@@ -32,7 +33,7 @@
 
   let notifier = null;
   const lastWritten = new Map(); // key -> serialized (sans updatedAt) to skip no-op writes
-  const protectedKeys = new Set(); // keys holding a newer-schema doc: backed up before any overwrite
+  const examsSeen = new Map(); // programId -> serialized exams last loaded/written (detects shell-side exam edits)
   const state = { lastProblems: [] };
   const C = () => root.PensumCore;
   const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -48,6 +49,19 @@
     try { ls().setItem(key, text); return true; } catch (e) { if (isQuota(e)) notify(FULL_BANNER); return false; }
   }
   function keepCopy(key, text, tag) { return rawSet(key + '.' + tag + '-' + Date.now(), text); }
+  const isFutureDoc = (v) => isObj(v) && typeof v.schema === 'number' && v.schema > 2;
+  /**
+   * Before overwriting `key`, keep a copy of whatever is there if it is a newer-schema doc (.future-<ts>)
+   * or unreadable (.corrupt-<ts>). Decided from the stored bytes, not from what this session read, so
+   * every write path (saveProgress, importAll, save, saveSettings) is covered. Returns false when the copy failed.
+   */
+  function backupBeforeOverwrite(key) {
+    const old = rawGet(key);
+    if (old == null) return true;
+    const p = parse(old);
+    if (p.ok && isObj(p.value) && !isFutureDoc(p.value)) return true;
+    return keepCopy(key, old, p.ok && isFutureDoc(p.value) ? 'future' : 'corrupt');
+  }
   function allKeys() {
     const out = [];
     try { const s = ls(); for (let i = 0; i < s.length; i++) out.push(s.key(i)); } catch (_) { /* ignore */ }
@@ -77,7 +91,7 @@
    * invalid) and doc.exams; this fills the v2 defaults (`via`) and the persisted updatedAt.
    */
   function decorate(progress, rawDoc) {
-    progress.completed = progress.completed.map(C().migrateEntry);
+    progress.completed = progress.completed.map((e) => C().migrateEntry(e));
     progress.exams = cleanExams(progress.exams !== undefined ? progress.exams : rawDoc.exams);
     if (typeof rawDoc.updatedAt === 'string') progress.updatedAt = rawDoc.updatedAt;
     return progress;
@@ -97,7 +111,7 @@
     const out = { ...doc };
     out.schema = 2;
     out.programId = programId || doc.programId || null;
-    out.completed = (doc.completed || []).map(C().migrateEntry);
+    out.completed = (doc.completed || []).map((e) => C().migrateEntry(e));
     out.plan = doc.plan || { term: null, sections: [] };
     out.interested = doc.interested || [];
     out.exams = cleanExams(doc.exams);
@@ -119,7 +133,6 @@
     if (p.ok) {
       const info = C().migrateInfo(p.value);
       if (info.kind === 'unsupported' && isObj(p.value) && typeof p.value.schema === 'number') {
-        protectedKeys.add(key);
         return { progress: null, problems: ['Saved progress for ' + programId + ' was written by a newer version and was left untouched.'] };
       }
       const s = sanitizeDoc(p.value, programId);
@@ -149,11 +162,7 @@
     const fingerprint = JSON.stringify(rest);
     if (lastWritten.get(key) === fingerprint && rawGet(key) != null) return true;
     v2.updatedAt = nowIso();
-    if (protectedKeys.has(key)) {
-      const old = rawGet(key);
-      if (old != null && !keepCopy(key, old, 'future')) return false;
-      protectedKeys.delete(key);
-    }
+    if (!backupBeforeOverwrite(key)) return false;
     const ok = rawSet(key, JSON.stringify(v2));
     if (ok) { lastWritten.set(key, fingerprint); if (!doc.updatedAt || doc.updatedAt !== v2.updatedAt) doc.updatedAt = v2.updatedAt; }
     return ok;
@@ -167,7 +176,7 @@
     if (text == null) return { settings: cleanSettings(null), problems: [], present: false };
     const p = parse(text);
     if (p.ok && isObj(p.value)) {
-      if (typeof p.value.schema === 'number' && p.value.schema > 2) { protectedKeys.add(SETTINGS_KEY); return { settings: cleanSettings(p.value), problems: ['Saved settings were written by a newer version and were left untouched.'], present: true }; }
+      if (typeof p.value.schema === 'number' && p.value.schema > 2) { return { settings: cleanSettings(p.value), problems: ['Saved settings were written by a newer version and were left untouched.'], present: true }; }
       return { settings: cleanSettings(p.value), problems: [], present: true };
     }
     keepCopy(SETTINGS_KEY, text, 'corrupt');
@@ -177,26 +186,29 @@
   function loadSettings() { return readSettings().settings; }
   function saveSettings(patch) {
     const next = cleanSettings({ ...readSettings().settings, ...(isObj(patch) ? patch : {}) });
-    if (protectedKeys.has(SETTINGS_KEY)) {
-      const old = rawGet(SETTINGS_KEY);
-      if (old != null && !keepCopy(SETTINGS_KEY, old, 'future')) return false;
-      protectedKeys.delete(SETTINGS_KEY);
-    }
+    if (!backupBeforeOverwrite(SETTINGS_KEY)) return false;
     return rawSet(SETTINGS_KEY, JSON.stringify(next));
   }
 
   // ---- shell-facing load/save (+ one-time v1 migration) ---------------------------------
 
-  /** Migrate the v1 store key into v2 keys; the old key is kept as <key>.v1-backup. Returns problems. */
+  /**
+   * Migrate the v1 store key into v2 keys; the old key is kept as <key>.v1-backup. Returns problems.
+   * Idempotent and retryable: while the old key exists the migration is unfinished (a successful run
+   * renames it), so a partial run (quota error halfway) is completed on the next load. Docs already
+   * present under a v2 key are never overwritten. A pre-existing v2 install (settings present and no
+   * failed run recorded) leaves the v1 key alone.
+   */
   function migrateV1() {
     const text = rawGet(OLD_KEY);
     if (text == null) return [];
-    if (listProgressIds().length || rawGet(SETTINGS_KEY) != null) return []; // v2 already authoritative
+    if (rawGet(SETTINGS_KEY) != null && rawGet(MIGRATION_PENDING_KEY) == null) return []; // v2 already authoritative
     const p = parse(text);
     const info = p.ok ? C().migrateInfo(p.value, { now: nowIso() }) : null;
     if (!info || info.kind !== 'store') {
       keepCopy(OLD_KEY, text, 'corrupt');
       rawRemove(OLD_KEY);
+      rawRemove(MIGRATION_PENDING_KEY);
       return ['Saved data from an earlier version was unreadable; a raw copy was kept and defaults were used.'];
     }
     const problems = [];
@@ -205,16 +217,21 @@
       if (!(id in info.doc.progress)) problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).');
     }
     for (const [id, d] of Object.entries(info.doc.progress)) {
+      if (rawGet(PROGRESS_PREFIX + id) != null) continue; // already migrated (or newer v2 data): never overwrite
       const s = sanitizeDoc(d, id);
       if (!s) { problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).'); continue; }
       for (const w of s.warnings) problems.push(id + ': ' + w);
       ok = writeProgress(s.progress, id) && ok;
     }
-    ok = rawSet(SETTINGS_KEY, JSON.stringify({ ...cleanSettings(info.doc.settings), migratedAt: nowIso() })) && ok;
+    const existing = rawGet(SETTINGS_KEY) != null ? readSettings().settings : cleanSettings(info.doc.settings);
+    ok = rawSet(SETTINGS_KEY, JSON.stringify({ ...existing, migratedAt: nowIso() })) && ok;
     if (ok) {
       // keep the old key, renamed, for one release
-      if (rawSet(OLD_KEY + '.v1-backup', text)) rawRemove(OLD_KEY);
-    } else problems.push('Could not finish migrating saved data (storage full?). Your earlier data is still stored.');
+      if (rawSet(OLD_KEY + '.v1-backup', text)) { rawRemove(OLD_KEY); rawRemove(MIGRATION_PENDING_KEY); }
+    } else {
+      rawSet(MIGRATION_PENDING_KEY, nowIso()); // best effort: lets the next load finish the job even if settings got written
+      problems.push('Could not finish migrating saved data (storage full?). Your earlier data is still stored and migration will be retried.');
+    }
     return problems;
   }
 
@@ -237,6 +254,7 @@
       if (sane.store.docs[id]) {
         const doc = sane.store.docs[id];
         doc.exams = r.progress.exams;
+        examsSeen.set(id, JSON.stringify(doc.exams));
         if (r.progress.updatedAt) doc.updatedAt = r.progress.updatedAt;
         doc.completed = doc.completed.map((e) => ({ ...(r.progress.completed.find((x) => x.code === e.code) || {}), ...e }));
         store.docs[id] = doc;
@@ -253,8 +271,15 @@
     if (!store || typeof store !== 'object') return false;
     let ok = true;
     for (const [id, doc] of Object.entries(store.docs || {})) {
-      if (doc.exams === undefined) { const prev = loadProgressExams(id); if (prev) doc.exams = prev; }
-      ok = writeProgress(doc, id) && ok;
+      if (!isObj(doc)) continue; // never throw on a malformed entry
+      // exams the shell has not touched since load/last save must not shadow exams another module persisted meanwhile
+      if (doc.exams === undefined || JSON.stringify(doc.exams) === examsSeen.get(id)) {
+        const prev = loadProgressExams(id);
+        if (prev) doc.exams = prev;
+      }
+      const wrote = writeProgress(doc, id);
+      if (wrote) examsSeen.set(id, JSON.stringify(doc.exams));
+      ok = wrote && ok;
     }
     if (typeof store.current === 'string') {
       const s = readSettings().settings;
@@ -278,8 +303,8 @@
   /** Removes settings, progress and sections (and v1 leftovers). Backups/corrupt copies are kept. */
   function clear() {
     for (const id of listProgressIds()) rawRemove(PROGRESS_PREFIX + id);
-    for (const k of [SETTINGS_KEY, OLD_KEY, SECTIONS_KEY]) rawRemove(k);
-    lastWritten.clear();
+    for (const k of [SETTINGS_KEY, OLD_KEY, SECTIONS_KEY, MIGRATION_PENDING_KEY]) rawRemove(k);
+    lastWritten.clear(); examsSeen.clear();
   }
 
   // ---- full backup ----------------------------------------------------------------------

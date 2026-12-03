@@ -20,12 +20,12 @@ Exam: `{examId, passedAt?, score?}` (persisted and round-tripped only).
 
 ## Safety
 - `load()` never throws. Corrupt JSON/shape: raw kept under `.corrupt-<ts>`, defaults used, a problem string returned (the shell shows its banner).
-- Newer-schema docs are never touched on load; before being overwritten they are copied to `.future-<ts>`.
+- Newer-schema docs are never touched on load; before being overwritten (by any write path, whether or not this session read them) they are copied to `.future-<ts>`; an unreadable value is copied to `.corrupt-<ts>` first.
 - Quota errors: writes return `false`, nothing throws, and the notifier (`setNotifier(fn)`) receives `{id:'storage-full', kind:'bad', text:'Storage full — export your progress'}`.
-- One-time v1 migration runs only when no v2 keys exist; the old key is renamed to `.v1-backup` only after all v2 writes succeeded.
+- The v1 migration runs while the old key exists and no settings key does (or after a failed run, recorded in `pc/v2/migration-pending`). It is retried on the next load, never overwrites docs already stored under a v2 key, and renames the old key to `.v1-backup` only after all v2 writes succeeded.
 - Docs of programs not in the context (e.g. imported programs not loaded yet) stay in storage and raise no banner.
 
 ## API
 Shell-compatible: `load(core, firstId)`, `save(store)`, `backupCorrupt`, `loadSections`, `saveSections`, `clear`.
 v2: `loadSettings()`, `saveSettings(patch)`, `loadProgress(id)` (v2 doc or null), `saveProgress(doc)`, `listProgressIds()`, `exportAll()`, `importAll(objOrJson) -> {ok, imported, problems}`, `setNotifier(fn)`, `lastProblems`.
-`save(store)` skips unchanged docs, stamps `updatedAt` on change, and keeps `exams` already in storage when the shell's doc has none.
+`save(store)` skips unchanged docs, stamps `updatedAt` on change, and keeps `exams` already in storage when the shell's doc has none or has not changed its exams since `load()`/the last `save()` (so exams written by another module in between are not clobbered). Docs that are not objects are skipped.
