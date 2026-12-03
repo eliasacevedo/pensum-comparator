@@ -1,0 +1,50 @@
+# Map view (`src/ui/map.js`, T5u)
+
+View `map` (label "Map", order 20). Semester columns of course cards, prerequisite links drawn on demand,
+critical path, credits-by-semester strip, legend, filter chips and an info panel.
+Logic is DOM-free and exported on `PensumUI.map` (`buildModel`, `linkSets`, `criticalEdges`, `navigate`,
+`filterMatch`, `panelInfo`, `creditsStrip`, `stateOf`, `linkPath`); tests in `tests/map.test.mjs`.
+
+## Layout
+- Columns: one per numeric semester, then **Electives** (open elective slots + electives the student has
+  touched: passed, planned or failed; untouched electives are hidden, use Plan to browse them), **Other** (courses
+  without a numeric semester) and **Thesis**.
+- Card: code, importance badge (C/H/M/T), credits, name (2-line clamp, full name in `title`), state icon + text.
+  State is never colour only: icon, label, and border pattern (dashed = convalidated, double = exam, hatched = blocked).
+- Strip under the columns: passed vs total credits per column (slots count their filled credits).
+- Mobile (<720px): columns scroll horizontally with scroll-snap, links hidden, the info panel becomes a bottom sheet.
+
+## States
+`passed`, `convalidated`, `exam` (granted by an exam), `available`, `blocked`, `in-plan`, `failed`.
+Priority: done > failed (a graded attempt that did not pass) > in-plan > available > blocked.
+In-plan = courses of `doc.plan.sections`; if the plan has none, `doc.interested`.
+Pass state comes from `ctx.status()` / `ctx.completed()` (exam grants included), never from `doc.completed`.
+
+## Links and highlight
+Active course = hovered, else keyboard-focused, else selected. Its ancestors (transitive prerequisites) get a solid
+ring and solid curves, descendants a dashed outline and dashed curves, everything else is dimmed. "Show critical
+path" (`PensumCore.criticalPath`) rings the chain and draws it in the accent colour when no course is active.
+Paths are measured in one read pass after layout and redrawn on resize (ResizeObserver, window resize).
+The thesis (`all` rule) has no link; the panel says "All required courses and elective slots".
+
+## Select vs toggle (decision)
+Plain click only **selects** (sticky; Esc or click on the empty board clears). State changes need a deliberate action.
+Emitted on `ctx.emit('course:activate', payload)`; the marker must act only on `intent === 'toggle'`:
+
+| Gesture | intent |
+| --- | --- |
+| click | `select` |
+| shift+click | `details` |
+| double-click, Space, Enter, click on the state icon | `toggle` (keyboard adds `key`) |
+
+Payload: `{ code, shiftKey, altKey, source: 'map', intent, key? }`. Elective-slot cards are selectable but never emit.
+Column header button `[data-action="semester-menu"]` (numeric semesters only) emits
+`ctx.emit('semester:menu', { semester, codes, anchor })`.
+
+## Accessibility
+`[data-map-grid]` role=grid; columns `[data-semester]` role=row; cards role=gridcell with
+`data-code`, `data-state`, `aria-label="CODE name, state, N credits"`, `aria-selected`. Roving tabindex: one card
+has `tabindex=0`. Arrows move between visible cards (Left/Right across columns, Up/Down in a column, Home/End).
+Space/Enter toggle, Esc clears. Filtered-out cards are dimmed and skipped. Focus and selection survive re-renders
+(kept by code in `ctx.viewState('map')`). Styles are injected once as `<style data-module="map">`, using the shared
+CSS variables (light/dark) and honouring `prefers-reduced-motion`.
