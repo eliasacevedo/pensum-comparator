@@ -36,8 +36,8 @@
     const passing = (ctx.doc() && ctx.doc().passingGrade != null) ? ctx.doc().passingGrade : C.DEFAULT_PASSING_GRADE;
     const st = { text: '', parserId: '', columns: null, parsed: null, analysis: null, sel: null, policy: 'keepExisting', unmatched: false };
 
-    const ta = h('textarea', { rows: 6, placeholder: 'Paste your grade record here (copied from the portal table or a PDF), or load a file.', style: 'width:100%;font-family:monospace' });
-    const fileIn = h('input', { type: 'file', accept: '.txt,.csv,.tsv,.html,.htm,text/plain,text/csv,text/html' });
+    const ta = h('textarea', { rows: 6, 'aria-label': 'Grade record text', placeholder: 'Paste your grade record here (copied from the portal table or a PDF), or load a file.', style: 'width:100%;font-family:monospace' });
+    const fileIn = h('input', { type: 'file', 'aria-label': 'Grade record file', accept: '.txt,.csv,.tsv,.html,.htm,text/plain,text/csv,text/html' });
     const parserSel = h('select', { 'aria-label': 'Parser' });
     const colsBox = h('div', { class: 'muted' });
     const preview = h('div', { 'aria-live': 'polite' });
@@ -164,8 +164,7 @@
     st.sel = { fuzzy: {}, needsMapping: {}, includeUnmatched: false };
     recompute(false);
     document.body.appendChild(dlg);
-    dlg.showModal();
-    ta.focus();
+    UI.a11y.showModal(dlg, { focus: ta });
   }
 
   UI.registerDataAction({ id: 'import-grade-record', label: 'Import grade record', order: 15, run: openRecordImport });

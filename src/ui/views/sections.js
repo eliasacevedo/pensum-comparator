@@ -86,7 +86,7 @@
     }
 
     function sectionsLoader() {
-      const ta = h('textarea', { placeholder: 'Paste sections JSON here' });
+      const ta = h('textarea', { 'aria-label': 'Sections JSON', placeholder: 'Paste sections JSON here' });
       const load = (text) => {
         const r = C.normalizeSections(text);
         if (!r.sections.length && r.errors.length) { vs.sectionsMsg = { kind: 'bad', text: 'Could not load sections.', list: r.errors.map((e) => e.message) }; return render(); }
@@ -95,7 +95,7 @@
         commit(); // persists the loaded sections too
       };
       return h('div', {},
-        h('div', { class: 'row' }, h('input', { type: 'file', accept: '.json,application/json', onchange: async (e) => { if (e.target.files[0]) load(await readFile(e.target.files[0])); } }),
+        h('div', { class: 'row' }, h('input', { type: 'file', 'aria-label': 'Sections file', accept: '.json,application/json', onchange: async (e) => { if (e.target.files[0]) load(await readFile(e.target.files[0])); } }),
           ui.state.sectionsRaw ? h('button', { class: 'btn danger', onclick: () => { ui.state.sectionsRaw = null; vs.sectionsMsg = null; commit(); } }, 'Clear loaded sections') : null),
         ta, h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'btn primary', onclick: () => load(ta.value) }, 'Load pasted JSON')));
     }

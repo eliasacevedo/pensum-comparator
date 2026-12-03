@@ -4,18 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pensum Comparator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232456d6'/%3E%3Cpath d='M10 24V8h7a5 5 0 010 10h-7' fill='none' stroke='white' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 :root {
   --bg: #f6f7f9; --panel: #fff; --text: #1c2330; --muted: #5d6778; --border: #d9dee7;
   --accent: #2456d6; --accent-text: #fff; --ok: #1d7a46; --ok-bg: #e3f4ea; --warn: #9a5b00; --warn-bg: #fff1d6;
   --bad: #b3261e; --bad-bg: #fde7e5; --hl: #fff7c2;
-  --critical: #b3261e; --high: #c26a00; --medium: #2456d6; --terminal: #6b7280;
+  --critical: #b3261e; --high: #a35700; --medium: #2456d6; --terminal: #6b7280;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #12151b; --panel: #1b2029; --text: #e6e9ef; --muted: #98a2b3; --border: #2e3644;
     --accent: #6c93ff; --accent-text: #0b1020; --ok: #5fd08d; --ok-bg: #16301f; --warn: #f0b24a; --warn-bg: #3a2c10;
-    --bad: #ff8a80; --bad-bg: #3a1b19; --hl: #4a4310;
+    --bad: #ff8a80; --bad-bg: #3a1b19; --hl: #3d3810;
     --critical: #ff8a80; --high: #f0b24a; --medium: #8fb0ff; --terminal: #9aa3b2;
   }
 }
@@ -66,7 +67,7 @@ tr.clickable { cursor: pointer; }
 .badge.critical { color: var(--critical); } .badge.high { color: var(--high); } .badge.medium { color: var(--medium); } .badge.terminal { color: var(--terminal); }
 .badge.ok { color: var(--ok); } .badge.bad { color: var(--bad); }
 .star { background: none; border: 0; cursor: pointer; font-size: 1.1rem; color: var(--muted); padding: 0 .25rem; }
-.star.on { color: #e0a800; }
+.star.on { color: var(--warn); }
 .grade { width: 4.5rem; }
 .msg { padding: .5rem .8rem; border-radius: 8px; margin-bottom: .75rem; background: var(--warn-bg); color: var(--warn); }
 .msg.ok { background: var(--ok-bg); color: var(--ok); }
@@ -89,9 +90,24 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .sec.chosen { background: var(--ok-bg); }
 @media (max-width: 640px) { th, td { padding: .3rem .25rem; font-size: .9rem; } .hide-sm { display: none; } }
 
+/* Accessibility: visible focus, skip link, reduced motion (docs/a11y.md) */
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+main:focus { outline: none; }
+.skip-link { position: absolute; left: .5rem; top: -4rem; z-index: 100; background: var(--accent); color: var(--accent-text); padding: .5rem .9rem; border-radius: 6px; text-decoration: none; font-weight: 600; }
+.skip-link:focus { top: .5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+a { color: var(--accent); }
+.onboarding { border: 2px solid var(--accent); }
+.onboarding ol { margin: .4rem 0 .8rem; padding-left: 1.3rem; }
+.onboarding li { margin: .35rem 0; }
+.onboarding .row { margin-top: .4rem; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; } }
+
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
 <div id="app"><noscript>This tool needs JavaScript enabled.</noscript></div>
 <script>
 /*
@@ -984,6 +1000,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
  *     levelRule?: { type: 'score-bands', bands: [{ min, max?, grants: [code] }] },
  *     requirements?, maxAttempts?,
  *     minScore?,                                    // recorded score below it = attempted, grants nothing
+ *     maxScore?,                                    // top of the score scale (default 100); recorded scores must stay within 0..maxScore
  *     requiresExams?: [examId],                     // sequential chain: those must be passed first
  *     eligibility?: { notes?: [text], blockedIfEnrolledIn?: [code] },   // advisory (see enrollmentConflicts)
  *     sessions?: [{ date: 'YYYY-MM-DD', time?: 'HH:MM', place?, note? }],
@@ -1003,6 +1020,9 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
  *   effectiveCompleted(program, doc, examDefs?, ctx?) -> doc.completed + exam entries (hook for base)
  *   statusWithExams(ctx, programId, doc, examDefs?) -> { status, base, entries, newlyAvailable }
  *   examLimits(program, doc, examDefs?, entries?, ctx?) -> [{ level, kind, message }]
+ *       official exams of the program's own university are internal (isInternalExam): they skip the 49% cap
+ *       and produce one 'internal-exempt' info note instead
+ *   examMaxScore(exam) -> number (maxScore or 100); isInternalExam(exam, program) -> boolean
  *   examState(exam, doc, examDefs?) -> { state: 'none'|'passed'|'attempted'|'locked', scoreMissing?, missing? }
  *   examStates(doc, examDefs?) -> Map(examId -> state object)       (chain + minScore gating)
  *   enrollmentConflicts(exam, doc) -> [code]                         (advisory, from plan/interested)
@@ -1112,6 +1132,9 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     if (def.schema != null && def.schema !== '' && !EXAM_SCHEMAS.includes(def.schema)) errors.push(label + ': unsupported schema "' + str(def.schema) + '".');
     const minScore = def.minScore == null || def.minScore === '' ? null : num(def.minScore);
     if (minScore !== null && !(Number.isFinite(minScore) && minScore >= 0)) errors.push(label + ': minScore must be a number of at least 0.');
+    const maxScore = def.maxScore == null || def.maxScore === '' ? null : num(def.maxScore);
+    if (maxScore !== null && !(Number.isFinite(maxScore) && maxScore > 0)) errors.push(label + ': maxScore must be a number greater than 0.');
+    else if (maxScore !== null && minScore !== null && Number.isFinite(minScore) && minScore > maxScore) errors.push(label + ': minScore cannot be higher than maxScore.');
     let requiresExams = [];
     if (def.requiresExams != null) {
       if (!Array.isArray(def.requiresExams)) errors.push(label + ': requiresExams must be a list of exam ids.');
@@ -1186,6 +1209,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     if (str(def.requirements)) exam.requirements = str(def.requirements);
     if (maxAttempts !== null) exam.maxAttempts = maxAttempts;
     if (minScore !== null) exam.minScore = minScore;
+    if (maxScore !== null) exam.maxScore = maxScore;
     if (requiresExams.length) exam.requiresExams = requiresExams;
     if (Object.keys(eligibility).length) exam.eligibility = eligibility;
     if (sessions.length) exam.sessions = sessions;
@@ -1232,6 +1256,10 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     }
     return { exams, errors, warnings };
   }
+
+  const DEFAULT_MAX_SCORE = 100;
+  /** Top of the exam's score scale (default 100): the bound for recorded scores. */
+  const examMaxScore = (exam) => (exam && Number.isFinite(Number(exam.maxScore)) && Number(exam.maxScore) > 0 ? Number(exam.maxScore) : DEFAULT_MAX_SCORE);
 
   const examAppliesTo = (exam, programId) => !!exam && (exam.programIds.includes('*') || exam.programIds.includes(programId));
 
@@ -1365,6 +1393,11 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
   // ---- limits ----
 
+  const INTERNAL_EXEMPT_NOTE = 'Internal UASD exams; the 49% external-convalidation cap does not apply.';
+  /** Official exam of the program's own university: an internal exam, outside the external-convalidation cap. */
+  const isInternalExam = (exam, program) => !!exam && !!program && !!exam.source && exam.source.kind === 'official'
+    && str(exam.university).toLowerCase() === str(program.university).toLowerCase() && str(program.university) !== '';
+
   const programCreditTotal = (program) => program.courses.reduce((a, c) => a + (c.kind === 'elective' ? 0 : Number(c.credits) || 0), 0);
 
   /**
@@ -1409,12 +1442,20 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     }
 
     const isConv = (e) => e && (e.via === 'convalidation' || e.source === 'convalidation');
-    const examCredits = all.filter((e) => e.via === 'exam' || e.source === 'exam').reduce((a, e) => a + credits(e.code), 0);
+    // Official exams of the program's own university are internal: the external-convalidation cap does not apply to them.
+    const internalNote = [];
+    const countsTowardCap = (e) => {
+      const ex = byId.get(e.examId);
+      if (ex && isInternalExam(ex, program)) { if (!internalNote.includes(ex.id)) internalNote.push(ex.id); return false; }
+      return true;
+    };
+    const examCredits = all.filter((e) => e.via === 'exam' || e.source === 'exam').filter(countsTowardCap).reduce((a, e) => a + credits(e.code), 0);
     const otherCredits = [...(doc.completed || []), ...all].filter(isConv).reduce((a, e) => a + credits(e.code), 0);
     const total = programCreditTotal(program);
     const cap = Math.floor(total * EXTERNAL_CAP);
     const used = examCredits + otherCredits;
     const pct = Math.round(EXTERNAL_CAP * 100);
+    if (internalNote.length) out.push({ level: 'info', kind: 'internal-exempt', message: INTERNAL_EXEMPT_NOTE });
     if (total && used > cap) {
       out.push({ level: 'warn', kind: 'cap', message: used + ' credits by exam/convalidation exceed ' + pct + '% of the pensum (' + cap + ' of ' + total + '). External convalidation rule (UASD DVET, ' + DVET_URL + ') - may not apply to internal exams.' });
     } else if (total && used > 0) {
@@ -1478,6 +1519,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   Object.assign(C, {
     parseBandsText, formatBandsText,
     EXAM_SCHEMA, EXAM_SCHEMAS, EXAMS_FILE_SCHEMA, EXAMS_FILE_SCHEMAS, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP,
+    DEFAULT_MAX_SCORE, examMaxScore, isInternalExam, INTERNAL_EXEMPT_NOTE,
     examState, examStates, enrollmentConflicts, upcomingSessions, isPast,
     validateExam, validateExams, examAppliesTo, grantedCodes, setExamDefs, getExamDefs,
     examEntries, effectiveCompleted, statusWithExams, examLimits,
@@ -2441,9 +2483,10 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     let used = 0;
     const skipped = [];
     for (const r of rows) {
-      const cr = Number(r.course.credits);
-      // malformed credits would turn `used` into NaN and disable the cap for every later course
-      if (!Number.isFinite(cr) || cr < 0) { skipped.push(r.code); continue; }
+      const raw = r.course.credits;
+      const cr = Number(raw);
+      // missing (null/empty) or malformed credits are never recommended: Number(null) and Number('') are 0, and NaN would disable the cap
+      if (raw == null || (typeof raw === 'string' && raw.trim() === '') || typeof raw === 'boolean' || !Number.isFinite(cr) || cr < 0) { skipped.push(r.code); continue; }
       if (used + cr > cap) continue;
       used += cr;
       const star = interested.has(r.code) ? ', marked as interested' : '';
@@ -2681,7 +2724,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   }
   function msgBox(m) {
     if (!m) return null;
-    return h('div', { class: 'msg ' + (m.kind || '') }, m.text, m.list && m.list.length ? h('ul', {}, m.list.slice(0, 20).map((x) => h('li', {}, x)), m.list.length > 20 ? h('li', {}, '... and ' + (m.list.length - 20) + ' more') : null) : null);
+    return h('div', { class: 'msg ' + (m.kind || ''), role: m.kind === 'bad' ? 'alert' : 'status' }, m.text, m.list && m.list.length ? h('ul', {}, m.list.slice(0, 20).map((x) => h('li', {}, x)), m.list.length > 20 ? h('li', {}, '... and ' + (m.list.length - 20) + ' more') : null) : null);
   }
 
   Object.assign(UI, { h, append, download, readFile, msgBox, TIER_LABEL });
@@ -2779,7 +2822,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   const MIGRATION_PENDING_KEY = 'pc/v2/migration-pending';
   const BACKUP_KIND = 'pensum-comparator/backup';
   const SUFFIX_RE = /\.(corrupt|future)-\d+$/;
-  const DEFAULT_SETTINGS = { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null };
+  const DEFAULT_SETTINGS = { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null, onboardingDone: false };
   const THEMES = ['auto', 'light', 'dark'];
   const FULL_BANNER = { id: 'storage-full', kind: 'bad', text: 'Storage full — export your progress' };
 
@@ -2833,6 +2876,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     if (THEMES.includes(raw.theme)) s.theme = raw.theme;
     if (typeof raw.currentProgram === 'string' && raw.currentProgram) s.currentProgram = raw.currentProgram;
     if (typeof raw.lastView === 'string' && /^[\w-]{1,40}$/.test(raw.lastView)) s.lastView = raw.lastView;
+    if (raw.onboardingDone === true) s.onboardingDone = true;
     if (typeof raw.migratedAt === 'string') s.migratedAt = raw.migratedAt;
     return s;
   }
@@ -3109,6 +3153,191 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 })(globalThis);
 
 /*
+ * Pensum Comparator UI / a11y: shared accessibility helpers.
+ * Owner: T8u. Docs: docs/a11y.md. Tests: tests/a11y.test.mjs.
+ *
+ * Exports PensumUI.a11y = { focusables(root), trapTab(container, event), labelDialog(dlg),
+ *   showModal(dlg, opts?), accessibleName(el, ctx?), auditNames(root) }.
+ *
+ * - showModal(dlg, { focus? }) is the one way the app opens a <dialog>: it gives it role="dialog",
+ *   aria-modal="true" and a label (aria-labelledby the first heading), remembers the element that had
+ *   focus, traps Tab inside the dialog, moves focus into it, and returns focus to the opener on close.
+ *   The native showModal() already traps focus in browsers; the explicit trap keeps the behaviour the
+ *   same everywhere (and testable).
+ * - auditNames(root) walks a DOM tree (a real one or the fake DOM of the tests) and returns the
+ *   interactive controls that have no accessible name: [{ tag, role, id? }].
+ *
+ * Everything works on plain `children`/`childNodes` + attributes, so it needs no real layout engine.
+ */
+(function (root) {
+  'use strict';
+  const UI = root.PensumUI = root.PensumUI || {};
+
+  const kids = (el) => (el && (el.childNodes && el.childNodes.length !== undefined ? Array.from(el.childNodes) : el.children)) || [];
+  const isEl = (n) => !!n && n.nodeType === 1;
+  const tagOf = (el) => String(el.tagName || el.tag || '').toLowerCase();
+  const attr = (el, k) => {
+    if (el.getAttribute) { const v = el.getAttribute(k); return v == null ? null : v; }
+    return el.attrs && el.attrs[k] !== undefined ? String(el.attrs[k]) : null;
+  };
+  const hasAttr = (el, k) => attr(el, k) !== null;
+  const textOf = (n) => {
+    if (!n) return '';
+    if (n.nodeType === 3) return String(n.text !== undefined ? n.text : n.nodeValue || '');
+    if (!isEl(n)) return '';
+    if (attr(n, 'aria-hidden') === 'true') return '';
+    return kids(n).map(textOf).join(' ');
+  };
+  const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+  function walk(el, fn) {
+    for (const k of kids(el)) if (isEl(k)) { if (fn(k) === false) continue; walk(k, fn); }
+  }
+
+  // ---- focus -------------------------------------------------------------------------------
+
+  const isDisabled = (el) => el.disabled === true || hasAttr(el, 'disabled');
+  function isFocusable(el) {
+    if (!isEl(el) || isDisabled(el) || hasAttr(el, 'hidden') || attr(el, 'aria-hidden') === 'true') return false;
+    const tab = attr(el, 'tabindex');
+    if (tab !== null && Number(tab) < 0) return false;
+    if (tab !== null) return true;
+    const t = tagOf(el);
+    if (t === 'input') return attr(el, 'type') !== 'hidden';
+    if (t === 'a') return hasAttr(el, 'href');
+    return t === 'button' || t === 'select' || t === 'textarea' || t === 'summary';
+  }
+  /** Focusable descendants in DOM order (tabindex="-1" and disabled controls excluded). */
+  function focusables(container) {
+    const out = [];
+    walk(container, (el) => {
+      if (hasAttr(el, 'hidden') || attr(el, 'aria-hidden') === 'true') return false;
+      if (isFocusable(el)) out.push(el);
+      return true;
+    });
+    return out;
+  }
+  const active = () => (typeof document !== 'undefined' ? document.activeElement : null);
+  const within = (container, node) => { for (let n = node; n; n = n.parent || n.parentNode) if (n === container) return true; return false; };
+
+  /** Keydown handler body: wraps Tab / Shift+Tab inside `container`. Returns true when it handled the event. */
+  function trapTab(container, e) {
+    if (!e || e.key !== 'Tab') return false;
+    const items = focusables(container);
+    if (!items.length) { if (e.preventDefault) e.preventDefault(); return true; }
+    const cur = active();
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && (cur === first || !within(container, cur))) { if (e.preventDefault) e.preventDefault(); last.focus(); return true; }
+    if (!e.shiftKey && (cur === last || !within(container, cur))) { if (e.preventDefault) e.preventDefault(); first.focus(); return true; }
+    return false;
+  }
+
+  // ---- dialogs -----------------------------------------------------------------------------
+
+  let serial = 0;
+  /** aria-labelledby the first heading inside the dialog (adds an id when it has none). */
+  function labelDialog(dlg) {
+    if (hasAttr(dlg, 'aria-label') || hasAttr(dlg, 'aria-labelledby')) return;
+    let heading = null;
+    walk(dlg, (el) => { if (!heading && /^h[1-6]$/.test(tagOf(el))) heading = el; return !heading; });
+    if (!heading) return;
+    let id = attr(heading, 'id');
+    if (!id) { id = 'pc-dlg-title-' + (++serial); heading.setAttribute('id', id); }
+    dlg.setAttribute('aria-labelledby', id);
+  }
+
+  /** Open a <dialog> modally with role, aria-modal, label, focus trap, initial focus and focus return. */
+  function showModal(dlg, opts) {
+    const opener = active();
+    dlg.setAttribute('role', 'dialog');
+    dlg.setAttribute('aria-modal', 'true');
+    labelDialog(dlg);
+    dlg.addEventListener('keydown', (e) => { trapTab(dlg, e); });
+    dlg.addEventListener('close', () => {
+      if (!opener || !opener.focus || opener.isConnected === false || opener === (typeof document !== 'undefined' ? document.body : null)) return;
+      opener.focus();
+      // The opener may sit in a menu that closed (not rendered, so it cannot take focus): fall back to that menu's summary.
+      if (typeof document !== 'undefined' && document.activeElement !== opener && opener.closest) {
+        const menu = opener.closest('details');
+        const sum = menu && menu.querySelector && menu.querySelector('summary');
+        if (sum && sum.focus) sum.focus();
+      }
+    });
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    const target = (opts && opts.focus) || focusables(dlg)[0];
+    if (target && target.focus) target.focus();
+    return dlg;
+  }
+
+  // ---- accessible names --------------------------------------------------------------------
+
+  const INTERACTIVE_ROLES = ['button', 'tab', 'link', 'checkbox', 'radio', 'switch', 'menuitem', 'textbox', 'combobox', 'searchbox', 'slider', 'spinbutton', 'option'];
+
+  /**
+   * Accessible name of a control: aria-labelledby, aria-label, <label> (wrapping or for=), own text,
+   * title, alt/value for buttons. `ctx` = { labels: Map(id -> text), ids: Map(id -> element), wrapLabel }.
+   */
+  function accessibleName(el, ctx) {
+    const c = ctx || {};
+    const by = attr(el, 'aria-labelledby');
+    if (by) {
+      const t = squash(by.split(/\s+/).map((id) => (c.ids && c.ids.get(id) ? textOf(c.ids.get(id)) : '')).join(' '));
+      if (t) return t;
+    }
+    const al = squash(attr(el, 'aria-label'));
+    if (al) return al;
+    const t = tagOf(el);
+    if (t === 'input' || t === 'select' || t === 'textarea') {
+      const id = attr(el, 'id');
+      if (id && c.labels && c.labels.get(id)) return c.labels.get(id);
+      if (c.wrapLabel) return c.wrapLabel;
+      const ty = attr(el, 'type');
+      if ((ty === 'button' || ty === 'submit') && squash(attr(el, 'value'))) return squash(attr(el, 'value'));
+      return squash(attr(el, 'title'));
+    }
+    const own = squash(textOf(el));
+    if (own) return own;
+    return squash(attr(el, 'title')) || squash(attr(el, 'alt'));
+  }
+
+  function needsName(el) {
+    const t = tagOf(el);
+    const role = attr(el, 'role');
+    if (t === 'input') return attr(el, 'type') !== 'hidden';
+    if (t === 'button' || t === 'select' || t === 'textarea' || t === 'summary') return true;
+    if (t === 'a') return hasAttr(el, 'href');
+    if (role && INTERACTIVE_ROLES.includes(role)) return true;
+    // a <div role="gridcell"> / [tabindex=0] widget must be named too
+    if ((role === 'gridcell' || role === 'dialog') ) return true;
+    return false;
+  }
+
+  /** Interactive controls without an accessible name, as [{ tag, role, id }]. */
+  function auditNames(container) {
+    const labels = new Map(), ids = new Map();
+    walk(container, (el) => {
+      const id = attr(el, 'id');
+      if (id) ids.set(id, el);
+      if (tagOf(el) === 'label' && attr(el, 'for')) labels.set(attr(el, 'for'), squash(textOf(el)));
+    });
+    const bad = [];
+    const visit = (el, wrapLabel) => {
+      if (attr(el, 'aria-hidden') === 'true' || hasAttr(el, 'hidden')) return;
+      let wl = wrapLabel;
+      if (tagOf(el) === 'label') wl = squash(textOf(el)) || wrapLabel;
+      if (needsName(el) && !accessibleName(el, { labels, ids, wrapLabel: wl })) bad.push({ tag: tagOf(el), role: attr(el, 'role') || undefined, id: attr(el, 'id') || undefined, cls: el.className || undefined });
+      for (const k of kids(el)) if (isEl(k)) visit(k, wl);
+    };
+    for (const k of kids(container)) if (isEl(k)) visit(k, '');
+    if (isEl(container) && needsName(container) && !accessibleName(container, { labels, ids })) bad.push({ tag: tagOf(container) });
+    return bad;
+  }
+
+  UI.a11y = { focusables, trapTab, labelDialog, showModal, accessibleName, auditNames };
+})(globalThis);
+
+/*
  * Pensum Comparator UI / dashboard: the Overview view (default landing tab, order 10).
  *
  * Owner: T6u. Metrics come from ctx.summary() (PensumCore.progressSummary); nothing is recomputed here and
@@ -3317,9 +3546,9 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   function warningsCard(ctx, sum) {
     let limits = [];
     try {
-      const C = ctx.C;
+      const C = ctx.C || root.PensumCore; // same source as gradeCard: never skip silently when the shell context lacks `C`
       if (C && typeof C.examLimits === 'function') limits = C.examLimits(ctx.program(), ctx.doc(), undefined, undefined, ctx.core) || [];
-    } catch (err) { limits = []; }
+    } catch (err) { limits = []; if (typeof console !== 'undefined' && console.warn) console.warn('Overview: exam limits unavailable', err); }
     const groups = warningGroups(sum, limits);
     const total = groups.reduce((a, g) => a + g.items.length, 0);
     if (!total) return null;
@@ -3338,7 +3567,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       ctx.update(() => {
         const d = ctx.doc();
         for (const code of codes) {
-          d.completed = d.completed.filter((e) => e.code !== code);
+          d.completed = (d.completed || []).filter((e) => e.code !== code);
           d.completed.push({ code, grade: 80, source: 'manual' });
         }
       });
@@ -3353,6 +3582,50 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       h('p', { class: 'muted' }, 'Sample progress marks the first-semester required courses with grade 80 and is saved like real progress. Reset progress (Data menu) clears it.'));
   }
 
+  // ---- first-run onboarding ------------------------------------------------------------------
+
+  const hasProgress = (d) => !!d && ((d.completed || []).length > 0 || (d.exams || []).length > 0 || (d.interested || []).length > 0 || ((d.plan && d.plan.sections) || []).length > 0);
+  /** First run: onboarding not dismissed and no program has any progress yet (loaded or saved). */
+  function isFirstRun(ctx) {
+    try {
+      const vs = ctx.viewState('overview', {});
+      if (vs.onboardingHidden) return false;
+      const settings = (UI.store && UI.store.loadSettings && UI.store.loadSettings()) || {};
+      if (settings.onboardingDone) return false;
+      const ids = new Set(Object.keys(ctx.state.store.docs || {}));
+      for (const id of (UI.store && UI.store.listProgressIds && UI.store.listProgressIds()) || []) ids.add(id);
+      for (const id of ids) if (hasProgress(ctx.doc(id))) return false;
+      return true;
+    } catch (_) { return false; }
+  }
+
+  function onboardingCard(ctx) {
+    const hasView = (id) => UI.getViews().some((v) => v.id === id);
+    const importAction = UI.getDataActions().find((a) => a.id === 'import-grade-record');
+    const dismiss = () => {
+      ctx.viewState('overview', {}).onboardingHidden = true; // also hides it when the settings cannot be saved
+      if (UI.store && UI.store.saveSettings) UI.store.saveSettings({ onboardingDone: true });
+      ctx.render();
+    };
+    const pickProgram = () => {
+      const el = document.querySelector && document.querySelector('[aria-label="Program"]');
+      if (el && el.focus) el.focus();
+    };
+    return h('section', { class: 'card onboarding', 'aria-labelledby': 'ov-h-onboarding', 'data-onboarding': '' },
+      h('h2', { id: 'ov-h-onboarding' }, 'Welcome: three steps to get started'),
+      h('ol', {},
+        h('li', {}, h('strong', {}, 'Pick your program'), ' in the selector at the top of the page.'),
+        h('li', {}, h('strong', {}, 'Mark the courses you have passed'), ' on the Map (select a course and press Space, or double-click it), or import your grade record.'),
+        h('li', {}, h('strong', {}, 'Studying Lenguas Modernas?'), ' Check Exams for the official level exams, which can credit courses.')),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'button', onclick: pickProgram }, 'Choose program'),
+        hasView('map') ? h('button', { class: 'btn', type: 'button', onclick: () => ctx.navigate('map') }, 'Open the Map') : null,
+        importAction ? h('button', { class: 'btn', type: 'button', onclick: () => importAction.run(ctx) }, 'Import grade record') : null,
+        hasView('exams') ? h('button', { class: 'btn', type: 'button', onclick: () => ctx.navigate('exams') }, 'Open Exams') : null,
+        h('button', { class: 'btn primary', type: 'button', onclick: dismiss }, 'Got it, hide this')),
+      h('p', { class: 'muted' }, 'This introduction is shown once; hiding it is remembered in this browser.'));
+  }
+
   function render(rootEl, ctx) {
     injectStyle();
     const doc = ctx.doc();
@@ -3360,12 +3633,13 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const empty = sum.credits.passed === 0 && !((doc && doc.completed) || []).length;
     return h('div', { class: 'ov' },
       h('h2', { class: 'ov-title' }, 'Overview: ' + ctx.program().name),
+      isFirstRun(ctx) ? onboardingCard(ctx) : null,
       empty ? emptyCard(ctx) : null,
       h('div', { class: 'ov-grid' }, statsCard(sum), gradeCard(sum), pathCard(ctx, sum)),
       h('div', { style: 'margin-top:1rem' }, recCard(ctx, sum, doc), slotsCard(ctx), warningsCard(ctx, sum)));
   }
 
-  UI.dashboard = { parseCap, barSegments, addToInterested, warningGroups, sampleCodes, indexValue, render, DEFAULT_CAP };
+  UI.dashboard = { parseCap, barSegments, addToInterested, warningGroups, sampleCodes, indexValue, isFirstRun, render, DEFAULT_CAP };
   UI.registerView({ id: 'overview', label: 'Overview', order: 10, render });
 })(globalThis);
 
@@ -3426,6 +3700,16 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(all)); return true; } catch (_) { return false; }
   }
   const FAIL_BANNER = { id: 'exams-save', kind: 'bad', text: 'Could not save exam definitions to browser storage (full or disabled). They are kept for this session only: export them (Data > Export exam definitions) to keep them.' };
+  /** True when a raw copy of exactly this text is already kept: load() runs on every boot, so copy each distinct text once. */
+  function hasInvalidCopy(text) {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(KEY + '.invalid-') && localStorage.getItem(k) === text) return true;
+      }
+    } catch (_) { /* treat as no copy */ }
+    return false;
+  }
   /**
    * Reads the stored definitions. Anything that is dropped (bad JSON, invalid definitions) is reported in
    * `UI.exams.problems`, and a raw copy of the stored text is kept under <KEY>.invalid-<ts> before a later
@@ -3444,7 +3728,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         list = v.exams;
         if (v.errors.length) problems.push('Some saved exam definitions were invalid and ignored.', ...v.errors);
       } else if (parsed !== null) problems.push('Saved exam definitions were unreadable and ignored.');
-      if (problems.length) { try { localStorage.setItem(KEY + '.invalid-' + Date.now(), text); } catch (_) { /* best effort */ } }
+      if (problems.length && !hasInvalidCopy(text)) { try { localStorage.setItem(KEY + '.invalid-' + Date.now(), text); } catch (_) { /* best effort */ } }
     }
     cache = list; C.setExamDefs(merged(list));
     return list;
@@ -3508,13 +3792,14 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     }
     function passForm(e, rec) {
       const date = h('input', { type: 'date', value: (rec && rec.passedAt) || '', 'aria-label': 'Date passed' });
-      const score = h('input', { type: 'number', class: 'grade', min: 0, max: e.minScore != null ? 100 : undefined, step: 'any', value: rec && rec.score != null ? rec.score : '', placeholder: e.minScore != null ? 'score (min ' + e.minScore + ')' : 'score', 'aria-label': 'Score' });
+      const top = C.examMaxScore(e);
+      const score = h('input', { type: 'number', class: 'grade', min: 0, max: top, step: 'any', value: rec && rec.score != null ? rec.score : '', placeholder: e.minScore != null ? 'score (min ' + e.minScore + ')' : 'score', 'aria-label': 'Score (0 to ' + top + ')' });
       const need = (e.requiresExams || []).filter((id) => (states.get(id) || {}).state !== 'passed');
       const locked = need.length > 0;
       const save = () => {
         const raw = score.value.trim();
         const n = Number(raw);
-        if (e.minScore != null && raw !== '' && !(Number.isFinite(n) && n >= 0 && n <= 100)) { st.msg = { kind: 'bad', text: 'Enter the score as a number from 0 to 100.' }; return ui.render(); }
+        if (raw !== '' && !(Number.isFinite(n) && n >= 0 && n <= top)) { st.msg = { kind: 'bad', text: 'Enter the score as a number from 0 to ' + top + '.' }; return ui.render(); }
         if (e.minScore != null && raw !== '' && n < e.minScore) st.msg = { kind: '', text: 'Recorded as attempted: ' + n + ' is below the minimum ' + e.minScore + ', so "' + e.name + '" grants nothing and does not unlock the next exam.' };
         else if (e.minScore != null && raw === '') st.msg = { kind: '', text: 'Marked as passed without a score (score not recorded). Enter the score to confirm it reaches ' + e.minScore + '.' };
         else st.msg = null;
@@ -3570,7 +3855,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         e.mappingConfidence === 'inferred' ? h('div', { class: 'msg' }, 'Course mapping is inferred, not official. ' + (e.mappingNote || 'Confirm with the issuing office.')) : null,
         conflicts.length ? h('div', { class: 'msg' }, 'The notice says you must not be enrolled in a level of that language, but your plan or interest list has ' + conflicts.map(C.displayCode).join(', ') + ' (advisory: the app cannot see your real enrollment).') : null,
         bits.length ? h('ul', {}, bits) : null,
-        elig.length || e.requirements ? h('details', {}, h('summary', {}, 'Requirements (from the official notice)'),
+        elig.length || e.requirements ? h('details', {}, h('summary', {}, e.source.kind === 'official' ? 'Requirements (from the official notice)' : 'Requirements'),
           h('blockquote', { lang: 'es', style: 'margin:.4rem 0 .4rem 1rem' },
             elig.length ? h('ul', {}, elig.map((t) => h('li', {}, t))) : null,
             e.requirements ? h('p', {}, e.requirements) : null)) : null,
@@ -3580,13 +3865,15 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       const rec = passedRec(e.id);
       const builtin = isBuiltinId(e.id);
       const over = isOverride(e);
-      const sessionsOnly = !e.minScore && !e.fee && !e.contact && !(e.deadlines || []).length && !(e.eligibility && e.eligibility.notes);
+      // Notice details (fee, deadlines, sessions, contact, minimum score, eligibility notes) render through official(); a plain user exam keeps the one-line requirements.
+      const hasNotice = e.minScore != null || !!e.fee || !!e.contact || (e.deadlines || []).length > 0 || (e.sessions || []).length > 0 || !!(e.eligibility && (e.eligibility.notes || []).length);
+      const showNotice = e.source.kind === 'official' || hasNotice;
       return h('div', { class: 'card' },
         h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, e.name), sourceBadge(e), over ? h('span', { class: 'badge medium' }, 'Edited copy') : null, stateBadge(e, rec)),
         h('ul', {}, grantsText(e).map((t) => h('li', {}, t))),
         e.requiresExams ? h('p', { class: 'muted' }, 'Requires first: ' + e.requiresExams.map((id) => examName(id) + ((states.get(id) || {}).state === 'passed' ? ' (passed)' : ' (not passed)')).join('; ')) : null,
-        e.source.kind === 'official' || e.minScore != null || e.fee || e.sessions ? official(e) : null,
-        sessionsOnly && e.source.kind !== 'official' && e.requirements ? h('p', { class: 'muted' }, 'Requirements: ' + e.requirements) : null,
+        showNotice ? official(e) : null,
+        !showNotice && e.requirements ? h('p', { class: 'muted' }, 'Requirements: ' + e.requirements) : null,
         e.maxAttempts ? h('p', { class: 'muted' }, 'Max attempts: ' + e.maxAttempts) : null,
         e.source.kind !== 'official' ? h('p', { class: 'muted' }, 'Not verified against an official source' + (e.source.note ? ': ' + e.source.note : '') + '.') : null,
         e.source.url ? h('p', {}, h('a', { href: e.source.url, target: '_blank', rel: 'noopener noreferrer' }, e.source.url)) : null,
@@ -3644,7 +3931,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         programs: e ? [...e.programIds] : [program.id],
         codes: e ? e.grants.map((g) => g.code) : [],
         extraCodes: '', bands: e && e.levelRule ? C.formatBandsText(e.levelRule) : '',
-        requirements: e ? e.requirements || '' : '', maxAttempts: e && e.maxAttempts ? e.maxAttempts : '', minScore: e && e.minScore != null ? e.minScore : '',
+        requirements: e ? e.requirements || '' : '', maxAttempts: e && e.maxAttempts ? e.maxAttempts : '', minScore: e && e.minScore != null ? e.minScore : '', maxScore: e && e.maxScore != null ? e.maxScore : '',
         kind: e ? e.source.kind : 'user', url: e ? e.source.url || '' : '', note: e ? e.source.note || '' : '',
         credits: e ? Object.fromEntries(e.grants.filter((g) => g.credits != null).map((g) => [g.code, g.credits])) : {},
       };
@@ -3664,7 +3951,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         return row;
       });
       const box = h('div', { style: 'max-height:14rem;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:.4rem' }, items);
-      const search = h('input', { type: 'text', placeholder: 'Search courses...', oninput: (ev) => { const q = ev.target.value.toLowerCase(); for (const r of items) r.style.display = r.dataset.s.includes(q) ? '' : 'none'; } });
+      const search = h('input', { type: 'text', 'aria-label': 'Search courses', placeholder: 'Search courses...', oninput: (ev) => { const q = ev.target.value.toLowerCase(); for (const r of items) r.style.display = r.dataset.s.includes(q) ? '' : 'none'; } });
       const submit = () => {
         const extra = d.extraCodes.split(/[\s,;]+/).filter(Boolean);
         const bandsParsed = C.parseBandsText(d.bands);
@@ -3677,10 +3964,12 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
           grants: [...new Set([...d.codes, ...extra])].map((code) => (d.credits[code] != null ? { code, credits: d.credits[code] } : { code })),
           requirements: d.requirements, maxAttempts: d.maxAttempts === '' ? null : d.maxAttempts,
           minScore: d.minScore === '' ? null : d.minScore,
+          maxScore: d.maxScore === '' ? null : d.maxScore,
           // an edited copy of an official definition is no longer the official text
           source: { ...(base.source || {}), kind: isBuiltinId(id) && d.kind === 'official' ? 'user' : d.kind, url: d.url, note: isBuiltinId(id) && d.kind === 'official' ? 'Edited copy of the official definition. ' + d.note : d.note },
         };
         if (bandsParsed.bands.length) def.levelRule = { type: 'score-bands', bands: bandsParsed.bands };
+        else delete def.levelRule; // clearing the bands textarea clears the rule (the spread above would keep the old one)
         const r = C.validateExam(def, ctx);
         const errs = [...bandsParsed.errors, ...r.errors];
         if (errs.length) { st.msg = { kind: 'bad', text: 'Cannot save this exam.', list: errs }; return ui.render(); }
@@ -3700,6 +3989,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         h('label', { style: 'display:block;margin:.4rem 0' }, 'Requirements', h('br'), h('textarea', { rows: 2, style: 'width:100%', oninput: (ev) => { d.requirements = ev.target.value; } }, d.requirements)),
         text('maxAttempts', 'Max attempts (optional)', { type: 'number', min: 1 }),
         text('minScore', 'Minimum score to pass (optional)', { type: 'number', min: 0 }),
+        text('maxScore', 'Top of the score scale (optional, default 100)', { type: 'number', min: 1 }),
         h('div', { class: 'row' },
           h('label', {}, 'Source ', h('select', { onchange: (ev) => { d.kind = ev.target.value; } }, C.EXAM_SOURCE_KINDS.map((k) => h('option', { value: k, selected: k === d.kind }, SOURCE_LABEL[k])))),
           h('label', { style: 'flex:1' }, 'Source URL ', h('input', { type: 'text', style: 'width:100%', value: d.url, oninput: (ev) => { d.url = ev.target.value; } }))),
@@ -3744,7 +4034,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   UI.registerView({ id: 'exams', label: 'Exams', order: 45, render: (mount, ui) => examsView(ui) });
 
   function importDefinitions(ctx) {
-    const input = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+    const input = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none', 'aria-label': 'Exam definitions file' });
     input.addEventListener('change', async () => {
       const f = input.files[0];
       input.remove();
@@ -3806,8 +4096,8 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const passing = (ctx.doc() && ctx.doc().passingGrade != null) ? ctx.doc().passingGrade : C.DEFAULT_PASSING_GRADE;
     const st = { text: '', parserId: '', columns: null, parsed: null, analysis: null, sel: null, policy: 'keepExisting', unmatched: false };
 
-    const ta = h('textarea', { rows: 6, placeholder: 'Paste your grade record here (copied from the portal table or a PDF), or load a file.', style: 'width:100%;font-family:monospace' });
-    const fileIn = h('input', { type: 'file', accept: '.txt,.csv,.tsv,.html,.htm,text/plain,text/csv,text/html' });
+    const ta = h('textarea', { rows: 6, 'aria-label': 'Grade record text', placeholder: 'Paste your grade record here (copied from the portal table or a PDF), or load a file.', style: 'width:100%;font-family:monospace' });
+    const fileIn = h('input', { type: 'file', 'aria-label': 'Grade record file', accept: '.txt,.csv,.tsv,.html,.htm,text/plain,text/csv,text/html' });
     const parserSel = h('select', { 'aria-label': 'Parser' });
     const colsBox = h('div', { class: 'muted' });
     const preview = h('div', { 'aria-live': 'polite' });
@@ -3934,8 +4224,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     st.sel = { fuzzy: {}, needsMapping: {}, includeUnmatched: false };
     recompute(false);
     document.body.appendChild(dlg);
-    dlg.showModal();
-    ta.focus();
+    UI.a11y.showModal(dlg, { focus: ta });
   }
 
   UI.registerDataAction({ id: 'import-grade-record', label: 'Import grade record', order: 15, run: openRecordImport });
@@ -4182,7 +4471,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 .pm-chips{display:flex;gap:.3rem;flex-wrap:wrap}
 .pm-chip,.pm-toggle{font:inherit;font-size:.85rem;padding:.25rem .65rem;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;cursor:pointer}
 .pm-chip[aria-pressed=true],.pm-toggle[aria-pressed=true]{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
-.pm-chip:focus-visible,.pm-toggle:focus-visible,.pm-card:focus-visible,.pm-menu:focus-visible,.pm-close:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.pm-chip:focus-visible,.pm-toggle:focus-visible,.pm-card:focus-visible,.pm-menu:focus-visible,.pm-close:focus-visible,.pm-actions button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .pm-legend{display:flex;flex-wrap:wrap;gap:.25rem .9rem;font-size:.8rem;color:var(--muted);margin:0 0 .6rem;padding:0;list-style:none}
 .pm-legend .pm-ico{margin-right:.25rem}
 .pm-board{overflow-x:auto;padding:.25rem .25rem .5rem;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
@@ -4209,7 +4498,9 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 .pm-card[data-state=blocked]{border-left-color:var(--muted);background:repeating-linear-gradient(135deg,transparent 0 6px,var(--border) 6px 7px),var(--panel);color:var(--muted)}
 .pm-card[data-state=in-plan]{border-left-color:var(--warn);background:var(--warn-bg)}.pm-card[data-state=in-plan] .pm-st{color:var(--warn)}
 .pm-card[data-state=failed]{border-left-color:var(--bad);background:var(--bad-bg)}.pm-card[data-state=failed] .pm-st{color:var(--bad)}
-.pm-card.pm-dim,.pm-card.pm-off{opacity:.3}
+.pm-card.pm-off{opacity:.3}
+.pm-card.pm-dim{background:var(--bg);border-color:var(--border);color:var(--muted);box-shadow:none}
+.pm-card.pm-dim .pm-st,.pm-card.pm-dim .pm-cr{color:var(--muted)}
 .pm-card.pm-anc{box-shadow:0 0 0 2px var(--accent)}
 .pm-card.pm-desc{outline:2px dashed var(--accent);outline-offset:1px}
 .pm-card.pm-sel{box-shadow:0 0 0 3px var(--pm-sel)}
@@ -4227,6 +4518,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 .pm-side ul{margin:.2rem 0 .5rem;padding-left:1.1rem}
 .pm-side .pm-hint{color:var(--muted)}
 .pm-side .done{color:var(--ok)}
+.pm-grip,.pm-actions{display:none}
 .pm-close{float:right;font:inherit;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:6px;cursor:pointer;padding:0 .45rem}
 @media (max-width:719px){
 .pm{flex-direction:column;align-items:stretch}
@@ -4235,11 +4527,26 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 .pm-col{scroll-snap-align:start;--pm-col:78vw}
 .pm-grid,.pm-strip{--pm-col:78vw}
 .pm-links{display:none}
-.pm-side{position:fixed;left:0;right:0;bottom:0;top:auto;flex:none;border-radius:12px 12px 0 0;max-height:45vh;overflow:auto;z-index:20;box-shadow:0 -4px 16px rgba(0,0,0,.25)}
+.pm-side{position:fixed;left:0;right:0;bottom:0;top:auto;flex:none;border-radius:12px 12px 0 0;max-height:45vh;overflow:auto;z-index:20;box-shadow:0 -4px 16px rgba(0,0,0,.25);padding-bottom:calc(.7rem + env(safe-area-inset-bottom,0px));touch-action:pan-y;overscroll-behavior:contain}
+.pm-side:focus{outline:none}
 .pm-side.pm-empty{display:none}
+.pm.pm-sheet-open{padding-bottom:46vh}
+.pm-grip{display:block;width:2.5rem;height:.28rem;border-radius:99px;background:var(--border);margin:0 auto .5rem}
+.pm-close{min-width:2.75rem;min-height:2.75rem;font-size:1.2rem}
+.pm-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 0}
+.pm-actions button{font:inherit;min-height:2.75rem;padding:.4rem .9rem;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:8px;cursor:pointer}
+.pm-actions button.pm-primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.pm-actions button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 }
 @media (prefers-reduced-motion:reduce){.pm-card{transition:none}}
 `;
+
+  /** True when no real element holds focus (the focused node was just removed), so restoring focus cannot steal it. */
+  function focusIsFree() {
+    if (typeof document === 'undefined') return true;
+    const a = document.activeElement;
+    return !a || a === document.body || a === document.documentElement;
+  }
 
   function injectStyle() {
     if (typeof document === 'undefined' || !document.head || !document.head.appendChild) return;
@@ -4259,6 +4566,10 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   let redrawCurrent = null; // window-resize hook of the current render
   let resizeBound = false;
   const bound = new WeakSet(); // contexts already listening for map:showCriticalPath
+  let panelCurrent = null;     // re-renders the info panel of the current render (viewport changes)
+  /** Below 720px the info panel is a bottom sheet (same breakpoint as the CSS). */
+  const isMobile = () => !!(root.matchMedia && root.matchMedia('(max-width: 719px)').matches);
+  const SWIPE_CLOSE_PX = 70;
 
   /** The dashboard navigates to the map and then emits this: switch the critical path on and re-render. */
   function bindShowCritical(ctx) {
@@ -4297,6 +4608,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       if (!card || card.slot) return;
       const p = { code, shiftKey: !!(e && e.shiftKey), altKey: !!(e && e.altKey), source: 'map', intent };
       if (e && e.key) p.key = e.key;
+      if (e && e.anchor) p.anchor = e.anchor;
       ctx.emit('course:activate', p);
     };
 
@@ -4314,7 +4626,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         onclick: (e) => {
           if (e.target && e.target.closest && e.target.closest('[data-action="toggle-state"]') && !slot) { select(card.code); emit(card.code, 'toggle', e); return; }
           vs.focusCode = card.code;
-          select(card.code);
+          select(card.code, { sheet: true });
           emit(card.code, e.shiftKey ? 'details' : 'select', e);
         },
         ondblclick: (e) => emit(card.code, 'toggle', e),
@@ -4324,7 +4636,11 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         onblur: () => {
           // Re-rendering removes the focused node; keep the flag then so focus can be restored.
           const g = gridEl;
-          if (typeof setTimeout === 'function') setTimeout(() => { if (g.isConnected !== false && !(g.contains && g.contains(document.activeElement))) { focusInside = false; vs.hasFocus = false; refresh(); } }, 0);
+          if (typeof setTimeout === 'function') setTimeout(() => {
+            if (g.isConnected !== false) {
+              if (!(g.contains && g.contains(document.activeElement))) { focusInside = false; vs.hasFocus = false; refresh(); }
+            } else if (!focusIsFree()) { focusInside = false; vs.hasFocus = false; } // grid replaced because focus moved elsewhere (e.g. a view switch)
+          }, 0);
         },
         onkeydown: (e) => onKey(card, e),
       },
@@ -4361,10 +4677,19 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       if (el.focus) el.focus({ preventScroll: false });
     }
 
-    function select(code) {
+    // opts.sheet: a tap/click on a card; on small screens that opens the bottom sheet (keyboard navigation never does)
+    function select(code, opts) {
       vs.selected = code;
+      vs.sheetOpen = !!code && !!(opts && opts.sheet);
       refresh();
       renderPanel();
+      if (vs.sheetOpen && isMobile() && side.focus) side.focus(); // screen readers land on the sheet
+    }
+    /** Close the details (sheet or side panel) and give focus back to the card that was open. */
+    function closeDetails() {
+      const code = vs.selected;
+      select(null);
+      if (code && els.get(code)) focusCard(code);
     }
 
     // ---- structure ----
@@ -4402,7 +4727,29 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const legend = h('ul', { class: 'pm-legend', 'aria-label': 'Legend' },
       STATES.map((s) => h('li', {}, h('span', { class: 'pm-ico' }, STATE_ICON[s]), STATE_LABEL[s])),
       Object.keys(TIER_LETTER).map((t) => h('li', {}, h('span', { class: 'pm-badge ' + t }, TIER_LETTER[t]), ' ' + TIER_NAME[t])));
-    const side = h('aside', { class: 'pm-side pm-empty', 'aria-live': 'polite', 'aria-label': 'Course details' });
+    const side = h('aside', { class: 'pm-side pm-empty', 'aria-live': 'polite', 'aria-label': 'Course details', tabindex: '-1' });
+    // Swipe down closes the sheet (small screens only; only when the sheet content is scrolled to the top).
+    let swipeY = null, swipeDy = 0;
+    const sheetOn = () => isMobile() && !!vs.selected && !!vs.sheetOpen;
+    side.addEventListener('touchstart', (e) => { if (!sheetOn() || (side.scrollTop || 0) > 0 || !(e.touches && e.touches[0])) { swipeY = null; return; } swipeY = e.touches[0].clientY; swipeDy = 0; });
+    side.addEventListener('touchmove', (e) => {
+      if (swipeY === null || !(e.touches && e.touches[0])) return;
+      swipeDy = Math.max(0, e.touches[0].clientY - swipeY);
+      if (side.style) side.style.transform = swipeDy ? 'translateY(' + swipeDy + 'px)' : '';
+    });
+    const endSwipe = () => {
+      if (swipeY === null) return;
+      const far = swipeDy >= SWIPE_CLOSE_PX;
+      swipeY = null; swipeDy = 0;
+      if (side.style) side.style.transform = '';
+      if (far) closeDetails();
+    };
+    side.addEventListener('touchend', endSwipe);
+    side.addEventListener('touchcancel', () => { swipeY = null; swipeDy = 0; if (side.style) side.style.transform = ''; });
+    side.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' || e.key === 'Esc') { if (e.stopPropagation) e.stopPropagation(); if (vs.selected) closeDetails(); }
+      else if (sheetOn() && e.key === 'Tab' && UI.a11y) UI.a11y.trapTab(side, e); // the sheet holds focus until it is closed
+    });
     const main = h('div', { class: 'pm-main' },
       h('div', { class: 'pm-bar' }, h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Filter courses' }, chips), critBtn),
       legend, board);
@@ -4410,14 +4757,26 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 
     // ---- info panel ----
     function renderPanel() {
+      const mobile = isMobile();
       const info = vs.selected ? panelInfo(model, vs.selected, pinfo) : null;
-      side.className = 'pm-side' + (info ? '' : ' pm-empty');
-      if (!info) { side.replaceChildren(h('p', { class: 'pm-hint' }, 'Select a course to see its prerequisites and what it unlocks. Hover or focus a course to draw its links.')); return; }
+      const open = !!info && (!mobile || !!vs.sheetOpen);
+      side.className = 'pm-side' + (open ? '' : ' pm-empty');
+      wrap.className = 'pm' + (open && mobile ? ' pm-sheet-open' : '');
+      // Small screens: the panel is a bottom sheet (a dialog that does not block the map). Larger: a plain side panel.
+      side.setAttribute('role', mobile ? 'dialog' : 'complementary');
+      side.setAttribute('aria-live', mobile ? 'off' : 'polite');
+      if (!info || !open) {
+        side.replaceChildren(h('p', { class: 'pm-hint' }, 'Select a course to see its prerequisites and what it unlocks. Hover or focus a course to draw its links.'));
+        return;
+      }
+      const titleId = 'pm-sheet-title';
       const parts = [
-        h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Close details', onclick: () => select(null) }, '×'),
-        h('h3', {}, info.displayCode + ' ' + info.name),
+        h('div', { class: 'pm-grip', 'aria-hidden': 'true' }),
+        h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Close details', onclick: closeDetails }, '×'),
+        h('h3', { id: titleId }, info.displayCode + ' ' + info.name),
         h('p', {}, STATE_LABEL[info.state] + ' · ' + info.credits + ' credits' + (info.tier ? ' · ' + TIER_NAME[info.tier] + ' importance' : '')),
       ];
+      side.setAttribute('aria-labelledby', titleId);
       if (info.slot) parts.push(h('p', {}, 'Elective slot: ' + info.slotText));
       else {
         if (info.state === 'blocked' && info.missing) parts.push(h('p', { class: 'pm-miss' }, 'Blocked: ' + info.missing + '.'));
@@ -4428,9 +4787,19 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
           : h('p', { class: 'pm-hint' }, 'None'));
         parts.push(h('b', {}, 'Unlocks' + (info.unlocksTotal ? ' (' + info.unlocks.length + ' direct, ' + info.unlocksTotal + ' in total)' : '')));
         parts.push(info.unlocks.length ? h('ul', {}, info.unlocks.map((u) => h('li', {}, u.code + ' ' + u.name))) : h('p', { class: 'pm-hint' }, 'Nothing depends on it'));
+        // Actions: same intents as double-click and Shift+click, as real buttons (touch has neither).
+        const done = isDone(info.state);
+        const markBtn = h('button', {
+          type: 'button', class: 'pm-primary', 'data-action': 'sheet-toggle',
+          onclick: (e) => { vs.sheetFocus = 'mark'; emit(info.code, 'toggle', e); },
+        }, done ? 'Unmark passed' : 'Mark passed');
+        const detailsBtn = h('button', { type: 'button', 'data-action': 'sheet-details', onclick: (e) => emit(info.code, 'details', { anchor: e.currentTarget || e.target }) }, 'Details');
+        parts.push(h('div', { class: 'pm-actions' }, markBtn, detailsBtn));
+        markEl = markBtn;
       }
       side.replaceChildren(...parts);
     }
+    let markEl = null;
 
     // ---- highlight, filter, roving tabindex, links ----
     function refresh() {
@@ -4454,6 +4823,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         el.className = cls.join(' ');
         el.setAttribute('tabindex', c === rove && !off ? '0' : '-1');
         el.setAttribute('aria-selected', String(c === vs.selected));
+        el.setAttribute('aria-hidden', String(off)); // filtered-out cards are dimmed below 4.5:1 and skipped by the keyboard: hide them from assistive tech too
       }
       vs.rove = rove;
       const edges = sets ? sets.edges : vs.showCritical ? criticalEdges(model) : [];
@@ -4497,14 +4867,22 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     rootEl.appendChild(wrap);
     refresh();
     renderPanel();
+    panelCurrent = renderPanel;
+    if (vs.sheetFocus && isMobile() && vs.sheetOpen) {
+      // the sheet was rebuilt by a state change (Mark passed): keep focus on its action button
+      // (deferred: the view is attached to the page only after render() returns)
+      const want = vs.sheetFocus, target = markEl; vs.sheetFocus = null;
+      const later = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (f) => setTimeout(f, 0);
+      later(() => { if (want === 'mark' && target && target.focus && target.isConnected !== false && focusIsFree()) target.focus({ preventScroll: true }); });
+    } else vs.sheetFocus = null;
     if (observer) { observer.disconnect(); observer = null; }
     if (typeof ResizeObserver === 'function') { observer = new ResizeObserver(redraw); observer.observe(canvas); }
     redrawCurrent = redraw;
     if (!resizeBound && typeof window !== 'undefined' && window.addEventListener) {
       resizeBound = true;
-      window.addEventListener('resize', () => { if (redrawCurrent) redrawCurrent(); });
+      window.addEventListener('resize', () => { if (redrawCurrent) redrawCurrent(); if (panelCurrent) panelCurrent(); });
     }
-    if (vs.hasFocus && vs.rove && els.get(vs.rove) && els.get(vs.rove).focus) {
+    if (vs.hasFocus && vs.rove && els.get(vs.rove) && els.get(vs.rove).focus && focusIsFree()) {
       const el = els.get(vs.rove);
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => el.focus({ preventScroll: true }));
       else el.focus({ preventScroll: true });
@@ -4652,8 +5030,11 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     detach();
     ensureStyle();
     const s = current = { ctx, offs: [], histories: new Map(), last: new Map(), suppress: false, pending: null, region: null, toastCount: 0, popover: null, token: 0 };
+    try { ctx.doc(); } catch (_) { /* no current program yet */ } // make sure the current doc exists so its first edit is undoable
     snapshotAll(s);
     s.offs.push(ctx.on('change', () => onChange(s)));
+    // Docs are created lazily by views (ctx.doc()); baseline them as soon as they render, before the user's first edit.
+    s.offs.push(ctx.on('render', () => { for (const [id, d] of Object.entries(docs(s))) if (!s.last.has(id)) s.last.set(id, clone(d)); }));
     s.offs.push(ctx.on('course:activate', (e) => onActivate(s, e)));
     s.offs.push(ctx.on('semester:menu', (e) => onSemesterMenu(s, e)));
     if (typeof document !== 'undefined' && document.addEventListener) {
@@ -4709,7 +5090,9 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   function undo() {
     const s = current; if (!s) return false;
     const id = currentId(s);
-    const prev = hist(s, id).undo(clone(s.last.get(id) || docs(s)[id]));
+    const now = s.last.get(id) || docs(s)[id];
+    if (!id || !now) return false;
+    const prev = hist(s, id).undo(clone(now));
     if (!prev) return false;
     apply(s, id, prev);
     toast(s, 'Undone', [{ label: 'Redo', run: () => api.redo() }]);
@@ -4718,7 +5101,9 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   function redo() {
     const s = current; if (!s) return false;
     const id = currentId(s);
-    const next = hist(s, id).redo(clone(s.last.get(id) || docs(s)[id]));
+    const now = s.last.get(id) || docs(s)[id];
+    if (!id || !now) return false;
+    const next = hist(s, id).redo(clone(now));
     if (!next) return false;
     apply(s, id, next);
     toast(s, 'Redone', [{ label: 'Undo', run: () => api.undo() }]);
@@ -4779,6 +5164,8 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     return c ? (c.name || '') : '';
   }
   const entryOf = (s, code) => s.ctx.doc().completed.find((e) => e.code === code);
+  /** Entry for the code itself or for any course equivalent to it (a course can show as passed through an equivalent). */
+  const entryOrEquivalent = (s, code) => s.ctx.doc().completed.find((e) => e.code === code || s.ctx.core.equivalent(e.code, code));
   const cardOf = (code) => (typeof document !== 'undefined' && document.querySelector ? document.querySelector('[data-code="' + String(code).replace(/[^A-Za-z0-9_-]/g, '') + '"]') : null);
 
   /** Name of the exam that credits the course when no doc entry does, else null. */
@@ -4829,7 +5216,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const ctx = s.ctx;
     const examName = examCredit(s, code);
     if (examName) { toast(s, 'Credited by exam ' + examName + ' — unmark the exam in Exams'); return; }
-    if (entryOf(s, code)) {
+    if (entryOrEquivalent(s, code)) {
       act(s, 'Unmarked ' + code, () => { C.setPassed(ctx.doc(), ctx.core, code, false); });
       return;
     }
@@ -4853,8 +5240,8 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   function onSemesterMenu(s, e) {
     if (!e || !Array.isArray(e.codes)) return;
     const codes = e.codes.map(normCode);
-    const todo = codes.filter((c) => !entryOf(s, c) && !examCredit(s, c));
-    const marked = codes.filter((c) => entryOf(s, c));
+    const todo = codes.filter((c) => !entryOrEquivalent(s, c) && !examCredit(s, c));
+    const marked = codes.filter((c) => entryOrEquivalent(s, c));
     const title = e.semester != null ? 'Semester ' + e.semester : 'Semester';
     const pop = openPopover(s, e.anchor, title, 'menu', null);
     const body = pop.body;
@@ -5374,7 +5761,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const dlg = h('dialog', {}, ...children);
     dlg.addEventListener('close', () => dlg.remove());
     document.body.appendChild(dlg);
-    dlg.showModal();
+    UI.a11y.showModal(dlg);
     return dlg;
   }
   const codeList = (codes) => (codes.length > 12 ? codes.slice(0, 12).join(', ') + ', ... (+' + (codes.length - 12) + ')' : codes.join(', '));
@@ -5400,7 +5787,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const confirmBtn = h('button', { class: 'btn primary', disabled: true, onclick: () => confirm() }, 'Import');
     const snippetBox = h('textarea', { readonly: true, rows: 5, 'aria-label': 'Extractor snippet', style: 'min-height:5rem' });
     snippetBox.value = UI.extractorSnippet;
-    const copyNote = h('span', { class: 'muted' });
+    const copyNote = h('span', { class: 'muted', role: 'status', 'aria-live': 'polite' });
     const drop = h('div', { style: 'border:2px dashed var(--border);border-radius:8px;padding:.75rem;text-align:center', class: 'muted' }, 'Drop a .json file here, or ',
       h('input', { type: 'file', accept: '.json,application/json,text/plain', 'aria-label': 'Pensum file', onchange: (e) => { if (e.target.files[0]) load(e.target.files[0]); } }));
     drop.addEventListener('dragover', (e) => { e.preventDefault(); });
@@ -5466,10 +5853,12 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     const dlg = openDialog(
       h('h3', {}, 'Import pensum'),
       h('details', {}, h('summary', {}, 'Extract a pensum from UASD (3 steps)'),
+        h('p', { class: 'muted' }, 'UASD publishes pensums only on its own site, so the extraction runs there, in your browser: this page cannot read it for you.'),
         h('ol', {},
-          step('Open ', h('a', { href: 'https://app.uasd.edu.do/planesgrado/', target: '_blank', rel: 'noopener noreferrer' }, 'app.uasd.edu.do/planesgrado'), ' in your browser (sign in if asked).'),
-          step('Open DevTools (F12, or Ctrl/Cmd+Shift+J) and go to the Console. Click "Copy snippet", paste it into the console, press Enter, and confirm the program codes when asked. If the browser blocks pasting, type "allow pasting" first.'),
-          step('Wait for "copied to the clipboard" in the console, then paste the result in the box below.')),
+          step('Open ', h('a', { href: 'https://app.uasd.edu.do/planesgrado/', target: '_blank', rel: 'noopener noreferrer' }, 'app.uasd.edu.do/planesgrado'), ' in a new tab and sign in if asked. You must be on that site (any page of app.uasd.edu.do) when you run the snippet: it does nothing useful anywhere else.'),
+          step('In that tab open DevTools (F12, or Ctrl/Cmd+Shift+J) and go to the Console. Come back here, click "Copy snippet", paste it into that console and press Enter. If the browser blocks pasting, type "allow pasting" first.'),
+          step('The snippet lists the programs it finds on the page and asks which codes to extract (for example P-LEMI, P-PSIC). Wait for "copied to the clipboard" in the console, then paste the result in the box below.')),
+        h('p', { class: 'muted' }, 'To only list the programs available on the page, run listUasdPrograms() in that console (after pasting the snippet): it returns each program code, plan and label.'),
         snippetBox,
         h('div', { class: 'row', style: 'margin:.3rem 0' },
           h('button', { class: 'btn', onclick: async () => { copyNote.textContent = (await copyText(UI.extractorSnippet, snippetBox)) ? 'Snippet copied.' : 'Select-all done: press Ctrl/Cmd+C to copy.'; } }, 'Copy snippet'), copyNote)),
@@ -5577,14 +5966,14 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   }
 
   function importDialog(ctx) {
-    const ta = h('textarea', { placeholder: 'Paste progress JSON, or one course per line: CODE [grade]\nIDI0230 85\nFIL-0110\nMAT0140, 90' });
+    const ta = h('textarea', { 'aria-label': 'Progress JSON or course list', placeholder: 'Paste progress JSON, or one course per line: CODE [grade]\nIDI0230 85\nFIL-0110\nMAT0140, 90' });
     const replace = h('input', { type: 'checkbox' });
     const out = h('div');
     const close = () => { dlg.close(); dlg.remove(); };
     const dlg = h('dialog', {},
       h('h3', {}, 'Import progress'),
       h('p', { class: 'muted' }, 'Choose a progress JSON file, or paste JSON / a list of courses. A progress file is merged into the saved progress of its program (the higher grade wins on conflicts).'),
-      h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (!e.target.files[0]) return; try { ta.value = await readFile(e.target.files[0]); out.replaceChildren(); } catch (err) { out.replaceChildren(msgBox({ kind: 'bad', text: 'Could not read the file: ' + (err && err.message ? err.message : err) })); } } }),
+      h('input', { type: 'file', 'aria-label': 'Progress file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (!e.target.files[0]) return; try { ta.value = await readFile(e.target.files[0]); out.replaceChildren(); } catch (err) { out.replaceChildren(msgBox({ kind: 'bad', text: 'Could not read the file: ' + (err && err.message ? err.message : err) })); } } }),
       ta,
       h('label', { class: 'muted', style: 'display:block;margin-top:.5rem' }, replace, ' Replace the saved progress of that program instead of merging (asks for confirmation)'),
       out,
@@ -5596,7 +5985,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         } }, 'Import'),
         h('button', { class: 'btn', onclick: close }, 'Cancel')));
     document.body.appendChild(dlg);
-    dlg.showModal();
+    UI.a11y.showModal(dlg, { focus: ta });
   }
 
   UI.registerDataAction({ id: 'import-progress', label: 'Import progress', order: 10, run: importDialog });
@@ -5640,7 +6029,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       const sourceDoc = { ...savedDoc, completed: C.effectiveCompleted(ctx.byId.get(cv.sourceId), savedDoc, null, ctx) };
       const record = cv.mode === 'import' && cv.record ? cv.record : sourceDoc;
       const passing = cv.passing != null ? cv.passing : (record.passingGrade != null ? record.passingGrade : 70);
-      const ta = h('textarea', { placeholder: 'Paste a grade record (progress JSON) or lines: CODE [grade]' });
+      const ta = h('textarea', { 'aria-label': 'Grade record to convalidate', placeholder: 'Paste a grade record (progress JSON) or lines: CODE [grade]' });
       const loadRecord = (text) => {
         const t = text.trim();
         if (t.startsWith('{')) {
@@ -5664,7 +6053,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
           h('label', {}, h('input', { type: 'radio', name: 'cvmode', checked: cv.mode === 'current', onchange: () => { cv.mode = 'current'; render(); } }), ' Use saved progress of the source program (' + sourceDoc.completed.length + ' courses)'),
           h('label', {}, h('input', { type: 'radio', name: 'cvmode', checked: cv.mode === 'import', disabled: !cv.record, onchange: () => { cv.mode = 'import'; render(); } }), ' Use imported grade record' + (cv.record ? ' (' + cv.record.completed.length + ' courses)' : ''))),
         h('details', {}, h('summary', {}, 'Import a separate grade record'),
-          h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (e.target.files[0]) loadRecord(await readFile(e.target.files[0])); } }), ta,
+          h('input', { type: 'file', 'aria-label': 'Grade record file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (e.target.files[0]) loadRecord(await readFile(e.target.files[0])); } }), ta,
           h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'btn primary', onclick: () => loadRecord(ta.value) }, 'Load record'))),
         msgBox(cv.msg));
       if (cv.sourceId === cv.targetId) return h('div', {}, controls, h('div', { class: 'msg' }, 'Pick two different programs to compare.'));
@@ -5975,7 +6364,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     }
 
     function sectionsLoader() {
-      const ta = h('textarea', { placeholder: 'Paste sections JSON here' });
+      const ta = h('textarea', { 'aria-label': 'Sections JSON', placeholder: 'Paste sections JSON here' });
       const load = (text) => {
         const r = C.normalizeSections(text);
         if (!r.sections.length && r.errors.length) { vs.sectionsMsg = { kind: 'bad', text: 'Could not load sections.', list: r.errors.map((e) => e.message) }; return render(); }
@@ -5984,7 +6373,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         commit(); // persists the loaded sections too
       };
       return h('div', {},
-        h('div', { class: 'row' }, h('input', { type: 'file', accept: '.json,application/json', onchange: async (e) => { if (e.target.files[0]) load(await readFile(e.target.files[0])); } }),
+        h('div', { class: 'row' }, h('input', { type: 'file', 'aria-label': 'Sections file', accept: '.json,application/json', onchange: async (e) => { if (e.target.files[0]) load(await readFile(e.target.files[0])); } }),
           ui.state.sectionsRaw ? h('button', { class: 'btn danger', onclick: () => { ui.state.sectionsRaw = null; vs.sectionsMsg = null; commit(); } }, 'Clear loaded sections') : null),
         ta, h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'btn primary', onclick: () => load(ta.value) }, 'Load pasted JSON')));
     }
@@ -6120,6 +6509,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id) });
   }
 
+  let lastViewTried = null;
   const ctx = {
     C, UI,
     get core() { return core; },
@@ -6151,7 +6541,12 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     render: () => render(),
     navigate(id) {
       state.view = id; bus.emit('view', { id });
-      if (UI.store.loadSettings().lastView !== id) UI.store.saveSettings({ lastView: id });
+      // Remembering the view is best effort: a failing save (storage full) must never block navigation,
+      // and the same view is not retried (each failure would re-raise the "storage full" banner).
+      if (id !== lastViewTried) {
+        lastViewTried = id;
+        try { if (UI.store.loadSettings().lastView !== id) UI.store.saveSettings({ lastView: id }); } catch (_) { /* ignore */ }
+      }
       render();
     },
     setPrograms(list) {
@@ -6198,7 +6593,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   }
 
   function renderView(view) {
-    const mount = h('div', { class: 'view', 'data-view': view.id });
+    const mount = h('div', { class: 'view', 'data-view': view.id, role: 'tabpanel', id: panelId(view.id), 'aria-labelledby': tabId(view.id) });
     try {
       const out = view.render(mount, ctx);
       if (out) UI.append(mount, out);
@@ -6216,6 +6611,33 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   }
   const resetRow = () => h('div', { class: 'row', style: 'margin-top:.4rem' }, h('button', { class: 'btn danger', onclick: confirmReset }, 'Reset saved data'));
 
+  const tabId = (id) => 'tab-' + id;
+  const panelId = (id) => 'view-' + id;
+  function findTab(mountPoint, id) {
+    const want = tabId(id);
+    const walk = (n) => { if (n.getAttribute && n.getAttribute('id') === want) return n; for (const c of n.children || []) { const r = c.nodeType === 1 ? walk(c) : null; if (r) return r; } return null; };
+    return walk(mountPoint);
+  }
+  /** Tab bar: role=tablist, roving tabindex, Left/Right/Home/End switch views (automatic activation). */
+  function tabBar(views) {
+    const ids = views.map((v) => v.id);
+    const onKey = (e, i) => {
+      const k = e.key;
+      let to = null;
+      if (k === 'ArrowRight') to = (i + 1) % ids.length;
+      else if (k === 'ArrowLeft') to = (i - 1 + ids.length) % ids.length;
+      else if (k === 'Home') to = 0;
+      else if (k === 'End') to = ids.length - 1;
+      if (to === null) return;
+      if (e.preventDefault) e.preventDefault();
+      ctx.navigate(ids[to]); // the render keeps focus on the selected tab
+    };
+    return h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Views' }, views.map((v, i) => h('button', {
+      type: 'button', role: 'tab', id: tabId(v.id), 'aria-selected': v.id === state.view ? 'true' : 'false', 'aria-controls': panelId(v.id),
+      tabindex: v.id === state.view ? '0' : '-1', onclick: () => ctx.navigate(v.id), onkeydown: (e) => onKey(e, i),
+    }, v.label)));
+  }
+
   function render() {
     const mountPoint = document.getElementById('app');
     const scroll = root.scrollY;
@@ -6224,11 +6646,14 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     state.view = current ? current.id : null;
     const top = guarded(header, () => h('header', { class: 'top' }, h('h1', {}, 'Pensum Comparator')));
     const banners = guarded(() => state.banners.map(bannerBox), (err) => [h('div', { class: 'msg bad', role: 'alert' }, 'Notices could not be displayed (' + (err && err.message) + ').', resetRow())]);
-    const tabs = guarded(() => h('nav', { class: 'tabs', role: 'tablist' }, views.map((v) => h('button', { role: 'tab', 'aria-selected': v.id === state.view ? 'true' : 'false', onclick: () => ctx.navigate(v.id) }, v.label))),
-      () => h('nav', { class: 'tabs', role: 'tablist' }));
+    const tabs = guarded(() => tabBar(views), () => h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Views' }));
+    // keyboard users: a re-render must not drop focus from the tab they just used
+    const ae = document.activeElement;
+    const tabHadFocus = !!(ae && ae.getAttribute && ae.getAttribute('role') === 'tab');
     mountPoint.replaceChildren(top,
-      h('main', {}, banners, tabs,
+      h('main', { id: 'main-content', tabindex: '-1' }, banners, tabs,
         current ? renderView(current) : h('div', { class: 'msg' }, 'No views registered.')));
+    if (tabHadFocus) { const sel = findTab(mountPoint, state.view); if (sel && sel.focus) sel.focus(); }
     root.scrollTo(0, scroll);
     bus.emit('render', { view: state.view });
   }

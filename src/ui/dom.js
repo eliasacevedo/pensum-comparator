@@ -42,7 +42,7 @@
   }
   function msgBox(m) {
     if (!m) return null;
-    return h('div', { class: 'msg ' + (m.kind || '') }, m.text, m.list && m.list.length ? h('ul', {}, m.list.slice(0, 20).map((x) => h('li', {}, x)), m.list.length > 20 ? h('li', {}, '... and ' + (m.list.length - 20) + ' more') : null) : null);
+    return h('div', { class: 'msg ' + (m.kind || ''), role: m.kind === 'bad' ? 'alert' : 'status' }, m.text, m.list && m.list.length ? h('ul', {}, m.list.slice(0, 20).map((x) => h('li', {}, x)), m.list.length > 20 ? h('li', {}, '... and ' + (m.list.length - 20) + ' more') : null) : null);
   }
 
   Object.assign(UI, { h, append, download, readFile, msgBox, TIER_LABEL });

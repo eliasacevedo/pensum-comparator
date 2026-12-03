@@ -369,7 +369,7 @@
     const dlg = h('dialog', {}, ...children);
     dlg.addEventListener('close', () => dlg.remove());
     document.body.appendChild(dlg);
-    dlg.showModal();
+    UI.a11y.showModal(dlg);
     return dlg;
   }
   const codeList = (codes) => (codes.length > 12 ? codes.slice(0, 12).join(', ') + ', ... (+' + (codes.length - 12) + ')' : codes.join(', '));
@@ -395,7 +395,7 @@
     const confirmBtn = h('button', { class: 'btn primary', disabled: true, onclick: () => confirm() }, 'Import');
     const snippetBox = h('textarea', { readonly: true, rows: 5, 'aria-label': 'Extractor snippet', style: 'min-height:5rem' });
     snippetBox.value = UI.extractorSnippet;
-    const copyNote = h('span', { class: 'muted' });
+    const copyNote = h('span', { class: 'muted', role: 'status', 'aria-live': 'polite' });
     const drop = h('div', { style: 'border:2px dashed var(--border);border-radius:8px;padding:.75rem;text-align:center', class: 'muted' }, 'Drop a .json file here, or ',
       h('input', { type: 'file', accept: '.json,application/json,text/plain', 'aria-label': 'Pensum file', onchange: (e) => { if (e.target.files[0]) load(e.target.files[0]); } }));
     drop.addEventListener('dragover', (e) => { e.preventDefault(); });
@@ -461,10 +461,12 @@
     const dlg = openDialog(
       h('h3', {}, 'Import pensum'),
       h('details', {}, h('summary', {}, 'Extract a pensum from UASD (3 steps)'),
+        h('p', { class: 'muted' }, 'UASD publishes pensums only on its own site, so the extraction runs there, in your browser: this page cannot read it for you.'),
         h('ol', {},
-          step('Open ', h('a', { href: 'https://app.uasd.edu.do/planesgrado/', target: '_blank', rel: 'noopener noreferrer' }, 'app.uasd.edu.do/planesgrado'), ' in your browser (sign in if asked).'),
-          step('Open DevTools (F12, or Ctrl/Cmd+Shift+J) and go to the Console. Click "Copy snippet", paste it into the console, press Enter, and confirm the program codes when asked. If the browser blocks pasting, type "allow pasting" first.'),
-          step('Wait for "copied to the clipboard" in the console, then paste the result in the box below.')),
+          step('Open ', h('a', { href: 'https://app.uasd.edu.do/planesgrado/', target: '_blank', rel: 'noopener noreferrer' }, 'app.uasd.edu.do/planesgrado'), ' in a new tab and sign in if asked. You must be on that site (any page of app.uasd.edu.do) when you run the snippet: it does nothing useful anywhere else.'),
+          step('In that tab open DevTools (F12, or Ctrl/Cmd+Shift+J) and go to the Console. Come back here, click "Copy snippet", paste it into that console and press Enter. If the browser blocks pasting, type "allow pasting" first.'),
+          step('The snippet lists the programs it finds on the page and asks which codes to extract (for example P-LEMI, P-PSIC). Wait for "copied to the clipboard" in the console, then paste the result in the box below.')),
+        h('p', { class: 'muted' }, 'To only list the programs available on the page, run listUasdPrograms() in that console (after pasting the snippet): it returns each program code, plan and label.'),
         snippetBox,
         h('div', { class: 'row', style: 'margin:.3rem 0' },
           h('button', { class: 'btn', onclick: async () => { copyNote.textContent = (await copyText(UI.extractorSnippet, snippetBox)) ? 'Snippet copied.' : 'Select-all done: press Ctrl/Cmd+C to copy.'; } }, 'Copy snippet'), copyNote)),

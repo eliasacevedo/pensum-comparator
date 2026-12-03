@@ -53,7 +53,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - [x] T5u Map visualizer (ui/map). Route: parallel writer G2. Merge 6e347f6.
 - [x] T6u Overview dashboard (ui/dashboard). Route: parallel writer G2. Merge 84c5aa8.
 - [x] T7u Marker: click cycle, bulk semester, undo/redo, keyboard (ui/marker). Route: parallel writer G2. Merge e82a273.
-- [ ] T8u Onboarding, empty states, mobile sheet, a11y pass, extractor-copy flow. Route: writer G3.
+- [x] T8u Onboarding, mobile sheet, a11y pass, extractor-copy flow review, favicon. Route: delegated writer G3. See Evidence.
 
 ## Acceptance criteria
 - `node --test tests/` passes.
@@ -96,7 +96,20 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 
 - [x] T9b Official UASD level exams (EN/FR 1-2, 3-4, 5-6; min 85; chained; fee/sessions/deadlines/contact) from the Escuela de Idiomas notice photographed by the product owner (data/uasd/sources/2026-10-examenes-nivel-ingles-frances.png). Level→course mapping inferred (EN 0230/0240, 1250/1260, 2230/2240; FR 0510/0520, 1510/1520, 2510/2520). Commit ddf99e3, merge 774e9eb. `npm test` 305/305 after rebuild.
 - G2 review (per-commit worktrees, all consent granted, all APPROVED + acknowledged): 5c81fb2 review-4982fb273091774b, bbb14c4 review-899ec542ca39e2cb, 1918ff3 review-5d5d928d75fa0fd0, a86ea4f..3d405d8 review-4842ab7dc21ec811, 6e83f80 review-7e7a77c311d400f8, ddf99e3 review-27510c5efe44b478. Generated index.html and docs commits not separately reviewed. Reviewed boundary → 03e9a4c. Findings: odd/reviews/2026-12-03-g2-advisory-findings.md (17).
-- [ ] F3 Fix G2 advisory findings. Route: delegated writer.
+- [x] F3 Fix G2 advisory findings (+ product decision: 49% cap exempts official internal exams). Route: delegated writer G3. See Evidence.
+
+- G3 done (2026-12-03, single writer). F3: all 17 findings addressed (commits: marker, map, exams/status/store, shell/dashboard/exams UI fixes; see git log `fix(...)`). Beyond the list, found and fixed a real defect: docs are created lazily, so the first edit of a fresh session was not undoable (marker now baselines on attach and on every render). Product decision applied: the 49% external-convalidation cap skips official exams of the program's own university (`isInternalExam`), shows an info note only; user exams keep it. maxScore per exam (default 100). Tests are behavioural through the real shell (`tests/helpers/app-harness.mjs`, `tests/exams-view.test.mjs`, `tests/polish.test.mjs`).
+  - Declined / test-only: R3-showcritical-integration (listener bound on first Map render): ordering is deterministic (dashboard navigates, then emits), so no code change; a real-shell test now proves the flow. Everything else got a code or test change.
+  - T8u: onboarding card (`settings.onboardingDone`), mobile bottom sheet (<720px, Mark passed / Details, swipe, Esc, focus management), `src/ui/a11y.js` (dialog contract, `auditNames`), tablist with roving tabindex, skip link, live-region roles, focus rings, contrast fixes (`--high` light, `--hl` dark, star colour, dimmed cards without opacity, filtered cards aria-hidden), reduced motion, extractor instructions (app.uasd.edu.do/planesgrado, same-site requirement, `listUasdPrograms()`), clipboard + select-all fallback tested, inline SVG favicon.
+  - Verification: `npm test` 354/354 (was 305). `node scripts/normalize.mjs data/uasd/raw-extract.json && git diff --stat data/` empty. Real browser (Playwright over `python3 -m http.server 8795`, localStorage cleared): onboarding shown with 3 steps, hidden by "Got it" and still hidden after reload; P-LEMI Exams, en-1-2 with 90: info note shown, no 49% warning; 390px Map: tap opens the sheet (role dialog, page width 375, no sideways scroll), Mark passed marked DOP1000 and focus stayed on "Unmark passed", Esc closed it and returned focus to the card; dialog (Import progress): role/aria-modal/label, Tab wraps inside; dark mode renders (body rgb(18,21,27)); focus ring 3px on Tab; 0 console messages and no favicon 404. Found in the browser: focus did not return to the opener when it lived in the closed Data menu; fixed (falls back to the menu summary) with a test. Screenshots: /tmp/pc-final-onboarding.png, /tmp/pc-final-mobile-sheet.png, /tmp/pc-final-exams.png.
+  - Not covered by automation: real screen-reader announcements, rendered contrast over gradients (blocked-card stripes), a real touch swipe on a device.
+
+## Open product-owner inputs
+1. A real grade-record sample (HTML table or PDF text) to tune the importer.
+2. The UASD 4-point academic index conversion table (Overview shows it as pending until a scale is registered).
+3. Passing grade per program (default 70 is an assumption).
+4. Confirm the inferred exam level-to-course mapping with the Escuela de Idiomas (EN 0230/0240, 1250/1260, 2230/2240; FR 0510/0520, 1510/1520, 2510/2520).
+5. Confirm defaults: "Keep both" on pensum import id conflict; fuzzy auto-accept at 90% or above in the grade-record importer; highest score band wins for placement exams.
 
 ## Next step
-T8u (onboarding polish, mobile bottom sheet check, a11y pass, extractor-copy flow review), plus product-owner inputs: a grade-record sample for the importer, the official academic index (4-point) conversion table, passing grade per program, and the open confirmations listed in this document (passing grade default 70, convalidation-exam rules).
+Product-owner inputs above. Delivery (push, PR strategy for the ~2k-line chain) is the user's decision; nothing has been pushed.

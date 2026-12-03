@@ -28,7 +28,7 @@
       const sourceDoc = { ...savedDoc, completed: C.effectiveCompleted(ctx.byId.get(cv.sourceId), savedDoc, null, ctx) };
       const record = cv.mode === 'import' && cv.record ? cv.record : sourceDoc;
       const passing = cv.passing != null ? cv.passing : (record.passingGrade != null ? record.passingGrade : 70);
-      const ta = h('textarea', { placeholder: 'Paste a grade record (progress JSON) or lines: CODE [grade]' });
+      const ta = h('textarea', { 'aria-label': 'Grade record to convalidate', placeholder: 'Paste a grade record (progress JSON) or lines: CODE [grade]' });
       const loadRecord = (text) => {
         const t = text.trim();
         if (t.startsWith('{')) {
@@ -52,7 +52,7 @@
           h('label', {}, h('input', { type: 'radio', name: 'cvmode', checked: cv.mode === 'current', onchange: () => { cv.mode = 'current'; render(); } }), ' Use saved progress of the source program (' + sourceDoc.completed.length + ' courses)'),
           h('label', {}, h('input', { type: 'radio', name: 'cvmode', checked: cv.mode === 'import', disabled: !cv.record, onchange: () => { cv.mode = 'import'; render(); } }), ' Use imported grade record' + (cv.record ? ' (' + cv.record.completed.length + ' courses)' : ''))),
         h('details', {}, h('summary', {}, 'Import a separate grade record'),
-          h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (e.target.files[0]) loadRecord(await readFile(e.target.files[0])); } }), ta,
+          h('input', { type: 'file', 'aria-label': 'Grade record file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (e.target.files[0]) loadRecord(await readFile(e.target.files[0])); } }), ta,
           h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'btn primary', onclick: () => loadRecord(ta.value) }, 'Load record'))),
         msgBox(cv.msg));
       if (cv.sourceId === cv.targetId) return h('div', {}, controls, h('div', { class: 'msg' }, 'Pick two different programs to compare.'));

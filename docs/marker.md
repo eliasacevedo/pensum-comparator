@@ -31,6 +31,10 @@ focus trap, Esc and Cancel close and return focus to the card, Enter in a text f
 
 ## Undo / redo
 
+Docs are created lazily by the views, so the marker baselines every doc on attach and on each `render` event: the first
+edit of a fresh session is undoable and shows its toast. `undo()` / `redo()` return `false` (never throw) when the current
+program has no doc. Toggling a course that is passed only through an equivalent unmarks that equivalent entry.
+
 - On every `ctx.on('change')` each loaded progress doc is compared (ignoring `updatedAt`) with the last
   snapshot; if it differs the previous snapshot goes on that program's undo stack and redo is cleared. So
   imports (grade record, pensum, exams, progress file) are undoable without touching those modules.

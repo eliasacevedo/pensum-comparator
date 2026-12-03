@@ -183,7 +183,7 @@
   }
 
   function renderView(view) {
-    const mount = h('div', { class: 'view', 'data-view': view.id });
+    const mount = h('div', { class: 'view', 'data-view': view.id, role: 'tabpanel', id: panelId(view.id), 'aria-labelledby': tabId(view.id) });
     try {
       const out = view.render(mount, ctx);
       if (out) UI.append(mount, out);
@@ -201,6 +201,33 @@
   }
   const resetRow = () => h('div', { class: 'row', style: 'margin-top:.4rem' }, h('button', { class: 'btn danger', onclick: confirmReset }, 'Reset saved data'));
 
+  const tabId = (id) => 'tab-' + id;
+  const panelId = (id) => 'view-' + id;
+  function findTab(mountPoint, id) {
+    const want = tabId(id);
+    const walk = (n) => { if (n.getAttribute && n.getAttribute('id') === want) return n; for (const c of n.children || []) { const r = c.nodeType === 1 ? walk(c) : null; if (r) return r; } return null; };
+    return walk(mountPoint);
+  }
+  /** Tab bar: role=tablist, roving tabindex, Left/Right/Home/End switch views (automatic activation). */
+  function tabBar(views) {
+    const ids = views.map((v) => v.id);
+    const onKey = (e, i) => {
+      const k = e.key;
+      let to = null;
+      if (k === 'ArrowRight') to = (i + 1) % ids.length;
+      else if (k === 'ArrowLeft') to = (i - 1 + ids.length) % ids.length;
+      else if (k === 'Home') to = 0;
+      else if (k === 'End') to = ids.length - 1;
+      if (to === null) return;
+      if (e.preventDefault) e.preventDefault();
+      ctx.navigate(ids[to]); // the render keeps focus on the selected tab
+    };
+    return h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Views' }, views.map((v, i) => h('button', {
+      type: 'button', role: 'tab', id: tabId(v.id), 'aria-selected': v.id === state.view ? 'true' : 'false', 'aria-controls': panelId(v.id),
+      tabindex: v.id === state.view ? '0' : '-1', onclick: () => ctx.navigate(v.id), onkeydown: (e) => onKey(e, i),
+    }, v.label)));
+  }
+
   function render() {
     const mountPoint = document.getElementById('app');
     const scroll = root.scrollY;
@@ -209,11 +236,14 @@
     state.view = current ? current.id : null;
     const top = guarded(header, () => h('header', { class: 'top' }, h('h1', {}, 'Pensum Comparator')));
     const banners = guarded(() => state.banners.map(bannerBox), (err) => [h('div', { class: 'msg bad', role: 'alert' }, 'Notices could not be displayed (' + (err && err.message) + ').', resetRow())]);
-    const tabs = guarded(() => h('nav', { class: 'tabs', role: 'tablist' }, views.map((v) => h('button', { role: 'tab', 'aria-selected': v.id === state.view ? 'true' : 'false', onclick: () => ctx.navigate(v.id) }, v.label))),
-      () => h('nav', { class: 'tabs', role: 'tablist' }));
+    const tabs = guarded(() => tabBar(views), () => h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Views' }));
+    // keyboard users: a re-render must not drop focus from the tab they just used
+    const ae = document.activeElement;
+    const tabHadFocus = !!(ae && ae.getAttribute && ae.getAttribute('role') === 'tab');
     mountPoint.replaceChildren(top,
-      h('main', {}, banners, tabs,
+      h('main', { id: 'main-content', tabindex: '-1' }, banners, tabs,
         current ? renderView(current) : h('div', { class: 'msg' }, 'No views registered.')));
+    if (tabHadFocus) { const sel = findTab(mountPoint, state.view); if (sel && sel.focus) sel.focus(); }
     root.scrollTo(0, scroll);
     bus.emit('render', { view: state.view });
   }

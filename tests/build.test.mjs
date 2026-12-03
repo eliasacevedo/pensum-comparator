@@ -10,7 +10,9 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m
 test('built html is self-contained: 3 inline scripts, no external references, data embedded', () => {
   assert.equal(scripts.length, 3);
   assert.doesNotMatch(html, /<script[^>]+src=/i);
-  assert.doesNotMatch(html, /<link[^>]+href=/i);
+  assert.doesNotMatch(html, /<link[^>]+href=(?!["']data:)/i); // only the inline (data:) favicon
+  assert.match(html, /<link rel="icon" href="data:image\/svg\+xml,/); // no favicon.ico request, no 404
+  assert.match(html, /<a class="skip-link" href="#main-content">/);
   assert.doesNotMatch(html, /https?:\/\/(?!app\.uasd)[^\s"')]*\.(js|css)/i);
   for (const id of ['P-LEMI', 'P-LEMF', 'P-PSIC']) assert.ok(html.includes(id));
   scripts.forEach((s) => new vm.Script(s)); // syntax check

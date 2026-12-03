@@ -30,8 +30,13 @@ through the normal rules (10 of its 12 credits).
 
 The 2026-10 sessions are past relative to today; they stay as history. The exams remain valid definitions.
 Note the 49% rule below belongs to EXTERNAL convalidation (UASD DVET, <https://uasd.edu.do/revalida/proceso-de-revalida/>:
-min 15 credits, max 49% of the pensum, passed less than 5 years ago, index of at least 2.0) and is labelled
-"may not apply to internal exams".
+min 15 credits, max 49% of the pensum, passed less than 5 years ago, index of at least 2.0).
+
+**Product decision (2026-12-03): the 49% cap does not apply to official internal exams.** An exam is internal when
+`source.kind === 'official'` and its `university` equals the program's `university` (`PensumCore.isInternalExam`).
+`examLimits` leaves those exams out of the cap and emits one info note instead ("Internal UASD exams; the 49%
+external-convalidation cap does not apply."). User-defined, student-reported and other-university exams, and entries
+flagged `convalidation`, still count toward the cap and keep the cap warning / usage note.
 
 ### How the built-ins reach the page
 
@@ -76,7 +81,7 @@ all @2 fields are optional additions, so nothing breaks):
 
 - `programIds`: program ids or `["*"]`. `grants` always apply; `levelRule` bands apply when a score is
   recorded (the highest matching band decides). At least one of the two is required.
-- `exam@2` fields: `minScore` (a recorded score below it = "attempted", grants nothing; a pass with no
+- `exam@2` fields: `maxScore` (top of the score scale, default 100; recorded scores must be within `0..maxScore`, `minScore` cannot exceed it; `PensumCore.examMaxScore(exam)`); `minScore` (a recorded score below it = "attempted", grants nothing; a pass with no
   score still counts but warns "score not recorded"); `requiresExams: [examId]` (sequential chain: the
   listed exams must be passed first, transitively; otherwise nothing is granted and the exam shows
   "requires X first"); `eligibility: { notes?, blockedIfEnrolledIn?: [code] }` (ADVISORY: the app cannot see
@@ -103,7 +108,9 @@ string or a `Date`, default now).
 `examEntries(program, doc, defs?, ctx?)` returns `{ code, via: 'exam', source: 'exam', examId }` using the
 program's own course code. A real passed entry (or equivalent) wins, the first exam granting a course
 wins, codes outside the program are skipped. `examLimits` reports unknown/not-applicable exams,
-courses granted twice, missing scores for banded exams, attempted / locked exams and credits against the 49% cap.
+courses granted twice, missing scores for banded exams, attempted / locked exams and credits against the 49% cap (external exams only, see above).
+
+Exams view notes: clearing the score-bands box of an existing exam removes its `levelRule`; requirements are shown for every exam (headed "from the official notice" only for official ones); the score input is bounded by the exam's `maxScore`; the raw copy of invalid stored definitions is kept once per distinct text.
 
 ## Integrating with the progress computation
 

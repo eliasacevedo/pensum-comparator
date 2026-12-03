@@ -18,6 +18,7 @@ src/core/                 pure logic, no DOM, no I/O        namespace: globalThi
   exams.js                convalidation exams: validation, effectiveCompleted      [T9u]
 src/ui/                   DOM code                           namespace: globalThis.PensumUI
   dom.js                  h(), append(), download(), readFile(), msgBox(), TIER_LABEL
+  a11y.js                 showModal (dialog contract), trapTab, focusables, auditNames   [T8u]
   registry.js             registerView, registerDataAction, createBus  (extension points)
   store.js                localStorage persistence, schema v2                      [T3u]
   programs.js             program picker, Import pensum, Manage programs           [T1u]
@@ -89,6 +90,18 @@ PensumUI.programPicker = (ctx) => element    // optional header slot, owned by u
 | `ctx.status(id?)` / `ctx.summary(opts?)` | `programStatus` over those; `progressSummary` for dashboards (credit cap from settings) |
 | `ctx.addBanner` / `removeBanner` / `resetSavedData` | banners and the reset path |
 
+### Onboarding, mobile sheet and accessibility (T8u)
+
+- **Onboarding**: `UI.dashboard.isFirstRun(ctx)` (no `settings.onboardingDone`, no progress in any program) shows a 3-step
+  card on Overview; "Got it" saves `settings.onboardingDone` (store `cleanSettings` keeps it as a strict boolean).
+- **Mobile sheet**: below 720px the Map's info panel becomes a bottom sheet (dialog, close button, Esc, swipe down, focus
+  management; "Mark passed" re-uses the `course:activate` `toggle` intent, "Details" the `details` intent). See `docs/map.md`.
+- **Accessibility**: skip link, tablist with roving tabindex, every `<dialog>` opened through `UI.a11y.showModal`, live
+  regions for toasts/banners, focus rings, `prefers-reduced-motion`, contrast >= 4.5:1 in both themes, inline favicon.
+  `UI.a11y.auditNames(root)` is the automated "every control has a name" check used by the tests. See `docs/a11y.md`.
+- **49% rule**: official exams of the program's own university are internal and skip the external-convalidation cap
+  (`PensumCore.isInternalExam`); `examLimits` emits an info note instead. See `docs/exams.md`.
+
 ### Exams hook and store keys
 
 `scripts/build.mjs` inlines `data/*/exams.json` as `window.PENSUM_EXAMS` (official, read-only). Core gates grants through `examState`: `passed`, `attempted` (score below `minScore`) or `locked` (a `requiresExams` exam not passed). Hidden official exams live in `pc/v2/exams.hidden`.
@@ -119,7 +132,7 @@ that module. Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; ignored while a form control 
 
 | Key | Content |
 | --- | --- |
-| `pc/v2/settings` | `passingGrade`, `creditCap` (Overview next-term cap, 1-60, default 18), `lastView`, `theme`, `currentProgram` |
+| `pc/v2/settings` | `passingGrade`, `creditCap` (Overview next-term cap, 1-60, default 18), `lastView`, `theme`, `currentProgram`, `onboardingDone` |
 | `pc/v2/progress/<programId>` | one progress doc per program |
 | `pc/v2/programs`, `pc/v2/exams`, `pensum-comparator/sections@1` | imported programs, exam definitions, sections |
 | `pc/v2/migration-pending` | set while a v1 -> v2 migration is unfinished; retried on the next load |
