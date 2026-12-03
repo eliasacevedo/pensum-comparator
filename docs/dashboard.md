@@ -25,9 +25,18 @@ and never reads `doc.completed` for pass state.
   The sample asks for confirmation, then marks the first-semester required courses with grade 80 in the
   real doc (no separate demo doc); Reset progress (Data menu) removes it.
 
+## First-run onboarding
+
+A first run (`isFirstRun(ctx)`: `settings.onboardingDone` is not true and no program, loaded or saved, has completed courses,
+exams, interests or plan sections) shows a card above the rest of Overview with three steps: pick your program, mark passed
+courses on the Map (select + Space, or double-click) or import the grade record, and check Exams if you study Lenguas
+Modernas. Buttons: Choose program (focuses the header selector), Open the Map, Import grade record, Open Exams, and
+"Got it, hide this", which saves `settings.onboardingDone = true` (and hides it for the session even if the save fails).
+It also disappears by itself once any progress exists.
+
 ## Pure helpers (`PensumUI.dashboard`)
 
-`parseCap`, `barSegments`, `addToInterested`, `warningGroups`, `sampleCodes`, `indexValue`.
+`parseCap`, `barSegments`, `addToInterested`, `warningGroups`, `sampleCodes`, `indexValue`, `isFirstRun`.
 
 ## Styling and a11y
 

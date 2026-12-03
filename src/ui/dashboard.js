@@ -243,6 +243,50 @@
       h('p', { class: 'muted' }, 'Sample progress marks the first-semester required courses with grade 80 and is saved like real progress. Reset progress (Data menu) clears it.'));
   }
 
+  // ---- first-run onboarding ------------------------------------------------------------------
+
+  const hasProgress = (d) => !!d && ((d.completed || []).length > 0 || (d.exams || []).length > 0 || (d.interested || []).length > 0 || ((d.plan && d.plan.sections) || []).length > 0);
+  /** First run: onboarding not dismissed and no program has any progress yet (loaded or saved). */
+  function isFirstRun(ctx) {
+    try {
+      const vs = ctx.viewState('overview', {});
+      if (vs.onboardingHidden) return false;
+      const settings = (UI.store && UI.store.loadSettings && UI.store.loadSettings()) || {};
+      if (settings.onboardingDone) return false;
+      const ids = new Set(Object.keys(ctx.state.store.docs || {}));
+      for (const id of (UI.store && UI.store.listProgressIds && UI.store.listProgressIds()) || []) ids.add(id);
+      for (const id of ids) if (hasProgress(ctx.doc(id))) return false;
+      return true;
+    } catch (_) { return false; }
+  }
+
+  function onboardingCard(ctx) {
+    const hasView = (id) => UI.getViews().some((v) => v.id === id);
+    const importAction = UI.getDataActions().find((a) => a.id === 'import-grade-record');
+    const dismiss = () => {
+      ctx.viewState('overview', {}).onboardingHidden = true; // also hides it when the settings cannot be saved
+      if (UI.store && UI.store.saveSettings) UI.store.saveSettings({ onboardingDone: true });
+      ctx.render();
+    };
+    const pickProgram = () => {
+      const el = document.querySelector && document.querySelector('[aria-label="Program"]');
+      if (el && el.focus) el.focus();
+    };
+    return h('section', { class: 'card onboarding', 'aria-labelledby': 'ov-h-onboarding', 'data-onboarding': '' },
+      h('h2', { id: 'ov-h-onboarding' }, 'Welcome: three steps to get started'),
+      h('ol', {},
+        h('li', {}, h('strong', {}, 'Pick your program'), ' in the selector at the top of the page.'),
+        h('li', {}, h('strong', {}, 'Mark the courses you have passed'), ' on the Map (select a course and press Space, or double-click it), or import your grade record.'),
+        h('li', {}, h('strong', {}, 'Studying Lenguas Modernas?'), ' Check Exams for the official level exams, which can credit courses.')),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'button', onclick: pickProgram }, 'Choose program'),
+        hasView('map') ? h('button', { class: 'btn', type: 'button', onclick: () => ctx.navigate('map') }, 'Open the Map') : null,
+        importAction ? h('button', { class: 'btn', type: 'button', onclick: () => importAction.run(ctx) }, 'Import grade record') : null,
+        hasView('exams') ? h('button', { class: 'btn', type: 'button', onclick: () => ctx.navigate('exams') }, 'Open Exams') : null,
+        h('button', { class: 'btn primary', type: 'button', onclick: dismiss }, 'Got it, hide this')),
+      h('p', { class: 'muted' }, 'This introduction is shown once; hiding it is remembered in this browser.'));
+  }
+
   function render(rootEl, ctx) {
     injectStyle();
     const doc = ctx.doc();
@@ -250,11 +294,12 @@
     const empty = sum.credits.passed === 0 && !((doc && doc.completed) || []).length;
     return h('div', { class: 'ov' },
       h('h2', { class: 'ov-title' }, 'Overview: ' + ctx.program().name),
+      isFirstRun(ctx) ? onboardingCard(ctx) : null,
       empty ? emptyCard(ctx) : null,
       h('div', { class: 'ov-grid' }, statsCard(sum), gradeCard(sum), pathCard(ctx, sum)),
       h('div', { style: 'margin-top:1rem' }, recCard(ctx, sum, doc), slotsCard(ctx), warningsCard(ctx, sum)));
   }
 
-  UI.dashboard = { parseCap, barSegments, addToInterested, warningGroups, sampleCodes, indexValue, render, DEFAULT_CAP };
+  UI.dashboard = { parseCap, barSegments, addToInterested, warningGroups, sampleCodes, indexValue, isFirstRun, render, DEFAULT_CAP };
   UI.registerView({ id: 'overview', label: 'Overview', order: 10, render });
 })(globalThis);
