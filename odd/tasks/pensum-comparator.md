@@ -44,7 +44,15 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - [x] T1b Generic normalizer (`scripts/normalize.mjs` + `scripts/adapters/`) and browser extractor (`scripts/extractors/uasd-pensum.js`). Done, see evidence.
 - [x] T4 README with data formats (progress, sections, grade record). Route: delegated writer.
 - [ ] F1 Fix the 21 advisory review findings in `odd/reviews/2026-12-03-advisory-findings.md` (priority: invalid grade counted as passed, hub-code double credit, unvalidated localStorage, JSON import replaces instead of merging). Route: delegated writer.
-- [ ] UX redesign (proposal accepted? pending product owner): T0 module split → parallel {pensum import/export, grade-record importer, v2 store, status metrics} → parallel {map visualizer, dashboard, marker} → onboarding/a11y. Route: delegated writers in parallel groups by file ownership.
+- [ ] T0 Module split (src/core/*, src/ui/*, app shell; build concatenates) — no behavior change. Route: delegated writer (G0, serial after F1).
+- [ ] T1u Pensum import/export in-app (core/normalize shared with CLI, ui/programs). Route: parallel writer G1.
+- [ ] T2u Grade-record importer (core/records, ui/importers). Route: parallel writer G1.
+- [ ] T3u v2 store + migration + corrupt-storage safety (ui/store, core migrate). Route: parallel writer G1.
+- [ ] T4u Status metrics: critical path, semesters left, next-term recommendation, average (core/status). Route: parallel writer G1.
+- [ ] T5u Map visualizer (ui/map). Route: parallel writer G2.
+- [ ] T6u Overview dashboard (ui/dashboard). Route: parallel writer G2.
+- [ ] T7u Marker: click cycle, bulk semester, undo/redo, keyboard (ui/marker). Route: parallel writer G2.
+- [ ] T8u Onboarding, empty states, mobile sheet, a11y pass, extractor-copy flow. Route: writer G3.
 
 ## Acceptance criteria
 - `node --test tests/` passes.
@@ -69,5 +77,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - Review (RDD on): whole range exceeded lens context budget (`lens_context_budget_exceeded`, programs.json 5k lines) → split per commit via detached worktrees, 4 parallel reviews, all consent granted by user, all APPROVED and acknowledged: ec407b6 review-c85b8926ba7983bb, 9dafcd3 review-2947ee73d9ab5c3b, 46b67e6 review-f1608e670c9de748, aa92f7e review-cbbcfe280079cab3. fc109d1 docs-only (passive). Reviewed boundary → fc109d1. 21 advisory findings recorded.
 - Engram mirror: PENDING (ambiguous_project from server cwd).
 
+- 2026-12-03: UX redesign accepted by product owner ("Dale"); design in `odd/design/ux-redesign.md`.
+
 ## Next step
-Product owner decision on UX redesign proposal; then F1 + T0 serially, then parallel groups.
+G0: F1 + T0 (one writer, serial).
