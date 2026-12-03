@@ -43,8 +43,8 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - [x] T3 Single-page UI (Progress / Sections / Convalidation tabs) + `scripts/build.mjs` → `index.html`. Route: delegated writer.
 - [x] T1b Generic normalizer (`scripts/normalize.mjs` + `scripts/adapters/`) and browser extractor (`scripts/extractors/uasd-pensum.js`). Done, see evidence.
 - [x] T4 README with data formats (progress, sections, grade record). Route: delegated writer.
-- [ ] F1 Fix the 21 advisory review findings in `odd/reviews/2026-12-03-advisory-findings.md` (priority: invalid grade counted as passed, hub-code double credit, unvalidated localStorage, JSON import replaces instead of merging). Route: delegated writer.
-- [ ] T0 Module split (src/core/*, src/ui/*, app shell; build concatenates) — no behavior change. Route: delegated writer (G0, serial after F1).
+- [x] F1 Fix the 21 advisory review findings (`odd/reviews/2026-12-03-advisory-findings.md`). Route: delegated writer (G0). Commits 566073c, e9189af. 19 fixed, 2 already resolved (see Evidence).
+- [x] T0 Module split (src/core/*, src/ui/*, app shell; build concatenates) — no behavior change. Route: delegated writer (G0). Commit 4102c17. See `docs/ARCHITECTURE.md`.
 - [ ] T1u Pensum import/export in-app (core/normalize shared with CLI, ui/programs). Route: parallel writer G1.
 - [ ] T2u Grade-record importer (core/records, ui/importers). Route: parallel writer G1.
 - [ ] T3u v2 store + migration + corrupt-storage safety (ui/store, core migrate). Route: parallel writer G1.
@@ -79,5 +79,8 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 
 - 2026-12-03: UX redesign accepted by product owner ("Dale"); design in `odd/design/ux-redesign.md`.
 
+- G0 done (2026-12-03): F1 `566073c` fix(scripts) + `e9189af` fix(core,ui); T0 `4102c17` refactor. `npm test` 95/95 (was 53). `node scripts/normalize.mjs data/uasd/raw-extract.json` leaves `git diff data/` empty (idempotent). Real-browser smoke (Playwright over localhost http.server): 3 views render, Data menu has 3 actions, marking IDI-0230 -> 6/192 credits and persisted, 0 console errors from the app. Findings not fixed: R3-normalize-untested-side-effect and R3-build-script-missing were already resolved by T1b/T3 (import guard + inline-fixture tests; scripts/build.mjs exists).
+- Decisions: invalid grade -> entry kept with `invalid:true` + `rawGrade`, never passed; one source credits one course (exact, then credits desc, then code); programStatus keeps both hub courses `passed` for prerequisites but credits only one (`row.credited`, `matchedElsewhere`); `XXX0000` inside an OR group is ignored with a warning; JSON import merges by default with a "Replace" checkbox guarded by confirm; adapters moved to `src/core/adapters/` (scripts/adapters removed).
+
 ## Next step
-G0: F1 + T0 (one writer, serial).
+G1 (parallel writers): T1u core/normalize + ui/programs; T2u core/records + ui/importers; T3u ui/store + migration; T4u core/status. Hand each the registration API in `docs/ARCHITECTURE.md`.
