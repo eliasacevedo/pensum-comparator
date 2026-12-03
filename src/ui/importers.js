@@ -116,6 +116,7 @@
     }
 
     const close = () => { dlg.close(); dlg.remove(); };
+    // TODO(T7u): register this import with the marker's undo/redo history (one undo step per confirmed import).
     function confirmImport() {
       const { entries, counts } = st.entries;
       if (!entries.length) return;

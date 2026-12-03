@@ -23,7 +23,9 @@
       if (!cv.sourceId || !ctx.byId.has(cv.sourceId)) cv.sourceId = store.current;
       if (!cv.targetId || !ctx.byId.has(cv.targetId)) cv.targetId = (PROGRAMS.find((p) => p.id !== cv.sourceId) || PROGRAMS[0]).id;
       const progSel = (value, onchange, label) => h('label', {}, label + ' ', h('select', { onchange }, PROGRAMS.map((p) => h('option', { value: p.id, selected: p.id === value }, p.name + ' (' + p.id + ')'))));
-      const sourceDoc = store.docs[cv.sourceId] || C.emptyProgress(cv.sourceId, 'UASD');
+      // Saved progress of the source program includes the courses granted by passed exams.
+      const savedDoc = store.docs[cv.sourceId] || C.emptyProgress(cv.sourceId, 'UASD');
+      const sourceDoc = { ...savedDoc, completed: C.effectiveCompleted(ctx.byId.get(cv.sourceId), savedDoc, null, ctx) };
       const record = cv.mode === 'import' && cv.record ? cv.record : sourceDoc;
       const passing = cv.passing != null ? cv.passing : (record.passingGrade != null ? record.passingGrade : 70);
       const ta = h('textarea', { placeholder: 'Paste a grade record (progress JSON) or lines: CODE [grade]' });

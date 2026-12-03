@@ -16,6 +16,12 @@
  *   ctx.render()                 re-render without saving.   ctx.navigate(viewId)
  *   ctx.viewState(id, init)      per-view state bag, created from `init` on first use
  *   ctx.doc(programId?) / ctx.program() / ctx.status()    current progress doc / program / status
+ *   ctx.completed(programId?)    doc.completed + the entries granted by passed exams (core/exams.js). Use this,
+ *                                never doc.completed, to build a passed set. Exam entries have no grade.
+ *   ctx.passed(programId?)       Set of passed codes from ctx.completed (grade filtered)
+ *   ctx.creditsByCode(programId?) {CODE: credits} for entries that carry their own credits
+ *   ctx.status(programId?)       programStatus over ctx.passed + ctx.creditsByCode
+ *   ctx.summary(opts?)           progressSummary(program, status, doc, ...) for dashboards (opts.creditCap overrides settings)
  *   ctx.setPrograms(list)        replace the program list (rebuilds ctx.core)
  *   ctx.addBanner({id, kind, text, list?, reset?}) / ctx.removeBanner(id) / ctx.resetSavedData()
  */
@@ -25,9 +31,11 @@
   const UI = root.PensumUI;
   const { h } = UI;
 
-  let programs = root.PENSUM_DATA;
+  // Built-ins plus programs imported in-app (ui/programs.js); falls back to the bare data.
+  let programs = UI.programs ? UI.programs.merged() : root.PENSUM_DATA;
   let core = C.buildContext(programs);
 
+  if (UI.exams) UI.exams.load(); // registers the exam definitions before the first status is computed
   const loaded = UI.store.load(core, programs[0].id);
   const state = {
     store: loaded.store,
@@ -42,14 +50,45 @@
 
   function addBanner(b) { state.banners = [...state.banners.filter((x) => x.id !== b.id), b]; }
   function removeBanner(id) { state.banners = state.banners.filter((x) => x.id !== id); }
+  UI.store.setNotifier(addBanner); // quota errors show a "Storage full" banner
+  if (Array.isArray(root.PENSUM_PROGRAM_PROBLEMS) && root.PENSUM_PROGRAM_PROBLEMS.length) {
+    addBanner({ id: 'programs', kind: 'bad', text: 'Some imported programs could not be loaded and were ignored.', list: root.PENSUM_PROGRAM_PROBLEMS });
+  }
   if (loaded.problems.length) {
     addBanner({ id: 'storage', kind: 'bad', text: 'Some saved data was unreadable or invalid and was ignored or repaired (a raw copy was kept in browser storage).', list: loaded.problems, reset: true });
   }
 
+  /**
+   * The progress doc of a program. A program that was not loaded at boot (e.g. imported during this
+   * session) may already have saved progress: read it from storage before falling back to an empty
+   * doc, so the next save never overwrites it.
+   */
   function doc(programId) {
     const id = programId || state.store.current;
-    if (!state.store.docs[id]) state.store.docs[id] = C.emptyProgress(id, core.byId.get(id).university);
+    if (!state.store.docs[id]) {
+      let d = null;
+      const saved = UI.store.loadProgress(id);
+      if (saved) {
+        const r = C.parseProgress(saved, core);
+        if (r.ok) { d = r.progress; d.programId = id; if (saved.updatedAt) d.updatedAt = saved.updatedAt; }
+      }
+      state.store.docs[id] = d || C.emptyProgress(id, core.byId.get(id).university);
+    }
     return state.store.docs[id];
+  }
+
+  function completed(programId) {
+    const id = programId || state.store.current;
+    return C.effectiveCompleted(core.byId.get(id), doc(id), null, core);
+  }
+  function passed(programId) {
+    const id = programId || state.store.current;
+    return C.passedCodes(completed(id), doc(id).passingGrade);
+  }
+  const creditsByCode = (programId) => C.creditsFromEntries(doc(programId).completed);
+  function status(programId) {
+    const id = programId || state.store.current;
+    return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id) });
   }
 
   const ctx = {
@@ -63,7 +102,12 @@
     },
     doc,
     program: () => core.byId.get(state.store.current),
-    status: () => C.programStatus(core, state.store.current, C.passedCodes(doc().completed, doc().passingGrade)),
+    completed, passed, creditsByCode, status,
+    summary(opts) {
+      const id = state.store.current;
+      const creditCap = (opts && opts.creditCap) || UI.store.loadSettings().creditCap;
+      return C.progressSummary(core.byId.get(id), status(id), doc(id), { ctx: core, creditCap, creditsByCode: creditsByCode(id), ...(opts || {}) });
+    },
     addBanner, removeBanner,
     update(mutator, opts) {
       if (mutator && mutator(state, ctx) === false) return;
@@ -133,15 +177,24 @@
     }
   }
 
+  /** Build a piece of the page; if it throws, show `fallback()` instead so the page never goes blank. */
+  function guarded(build, fallback) {
+    try { return build(); } catch (err) { return fallback(err); }
+  }
+  const resetRow = () => h('div', { class: 'row', style: 'margin-top:.4rem' }, h('button', { class: 'btn danger', onclick: confirmReset }, 'Reset saved data'));
+
   function render() {
     const mountPoint = document.getElementById('app');
     const scroll = root.scrollY;
     const views = UI.getViews();
     const current = views.find((v) => v.id === state.view) || views[0];
     state.view = current ? current.id : null;
-    mountPoint.replaceChildren(header(),
-      h('main', {}, state.banners.map(bannerBox),
-        h('nav', { class: 'tabs', role: 'tablist' }, views.map((v) => h('button', { role: 'tab', 'aria-selected': v.id === state.view ? 'true' : 'false', onclick: () => ctx.navigate(v.id) }, v.label))),
+    const top = guarded(header, () => h('header', { class: 'top' }, h('h1', {}, 'Pensum Comparator')));
+    const banners = guarded(() => state.banners.map(bannerBox), (err) => [h('div', { class: 'msg bad', role: 'alert' }, 'Notices could not be displayed (' + (err && err.message) + ').', resetRow())]);
+    const tabs = guarded(() => h('nav', { class: 'tabs', role: 'tablist' }, views.map((v) => h('button', { role: 'tab', 'aria-selected': v.id === state.view ? 'true' : 'false', onclick: () => ctx.navigate(v.id) }, v.label))),
+      () => h('nav', { class: 'tabs', role: 'tablist' }));
+    mountPoint.replaceChildren(top,
+      h('main', {}, banners, tabs,
         current ? renderView(current) : h('div', { class: 'msg' }, 'No views registered.')));
     root.scrollTo(0, scroll);
     bus.emit('render', { view: state.view });

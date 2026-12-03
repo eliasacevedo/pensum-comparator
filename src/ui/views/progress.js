@@ -23,7 +23,13 @@
     if (vs.programId !== store.current) { vs.programId = store.current; vs.highlight = null; }
 
     function entryOf(code) { return doc().completed.find((e) => e.code === code); }
-    function setPassed(code, on) { C.setPassed(doc(), ctx, code, on); commit(); }
+    const examIdsFor = (code) => ui.completed().filter((x) => x.via === 'exam' && ctx.equivalent(x.code, code)).map((x) => x.examId);
+    function setPassed(code, on) {
+      C.setPassed(doc(), ctx, code, on);
+      const byExam = on ? [] : examIdsFor(code);
+      if (byExam.length) state.message = { kind: '', text: C.displayCode(code) + ' is still credited by exam ' + byExam.join(', ') + '. Unmark the exam in the Exams tab to remove it.' };
+      commit();
+    }
     function setGrade(code, value) {
       const r = C.setGrade(doc(), code, value);
       if (!r.ok) { state.message = { kind: 'bad', text: r.error }; return render(); }
@@ -111,11 +117,13 @@
       const failed = e && (e.invalid || e.grade != null) && r.status !== 'passed';
       // Passed through an equivalent code: the checkbox reflects the status, and unchecking clears that pass.
       const via = r.status === 'passed' && !e ? doc().completed.filter((x) => ctx.equivalent(x.code, c.code)).map((x) => x.code) : [];
+      const byExam = r.status === 'passed' && !e ? examIdsFor(c.code) : [];
       return h('tr', { class: r.status + (vs.highlight === c.code || hlSet.has(c.code) ? ' hl' : '') },
         h('td', {}, h('input', { type: 'checkbox', checked: r.status === 'passed', 'aria-label': 'Passed ' + c.displayCode, onchange: (ev) => setPassed(c.code, ev.target.checked) })),
         h('td', {}, h('b', {}, c.displayCode)),
         h('td', {}, c.name, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null,
           via.length ? h('div', { class: 'muted' }, 'passed via ' + via.map(C.displayCode).join(', ')) : null,
+          byExam.length ? h('div', { class: 'muted' }, 'credited by exam ' + byExam.join(', ')) : null,
           r.status === 'passed' && !r.credited ? h('div', { class: 'muted' }, 'credit counted on another course (shared equivalent)') : null),
         h('td', { class: 'num' }, c.credits),
         h('td', {}, h('input', { type: 'number', class: 'grade', min: 0, max: 100, placeholder: 'grade', value: e && e.grade != null ? e.grade : e && e.invalid && e.rawGrade != null ? e.rawGrade : '', 'aria-label': 'Grade ' + c.displayCode, onchange: (ev) => setGrade(c.code, ev.target.value) }),

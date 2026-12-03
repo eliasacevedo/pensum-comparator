@@ -47,7 +47,7 @@ function boot(initialStorage = {}, opts = {}) {
   const storage = { ...initialStorage };
   const sandbox = {
     document: doc, window: null, console,
-    localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = v; }, removeItem: (k) => { delete storage[k]; } },
+    localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = String(v); }, removeItem: (k) => { delete storage[k]; }, get length() { return Object.keys(storage).length; }, key: (i) => Object.keys(storage)[i] ?? null },
     scrollTo() {}, scrollY: 0, setTimeout, URL, Blob, FileReader: class {},
     confirm: (msg) => { sandbox.confirms.push(msg); return opts.confirm === undefined ? true : opts.confirm; }, confirms: [],
   };
@@ -62,6 +62,7 @@ function boot(initialStorage = {}, opts = {}) {
   return { sandbox, storage, app, doc, ...api, click, change, button };
 }
 const STORE_KEY = 'pensum-comparator/progress@1';
+const PROGRESS_PREFIX = 'pc/v2/progress/';
 
 test('app boots in a fake DOM and renders Progress, Sections and Convalidation tabs', () => {
   const { app, ctx, store: st, render } = boot();
@@ -133,9 +134,13 @@ test('corrupted localStorage never bricks the app: banner with reset, app still 
     assert.match(textOf(b.app), /Available now/, raw);
     assert.match(textOf(b.app), /saved data was unreadable or invalid/, raw);
     assert.ok(b.button(b.app, 'Reset saved data'), raw);
-    assert.equal(b.storage[STORE_KEY + '/corrupt-backup'], raw);
+    // the raw v1 text is never lost: kept as a .corrupt-<ts> copy, or as the .v1-backup of a migrated store
+    const kept = Object.keys(b.storage).filter((k) => k.startsWith(STORE_KEY + '.corrupt-') || k === STORE_KEY + '.v1-backup');
+    assert.ok(kept.some((k) => b.storage[k] === raw), raw);
     b.click(b.button(b.app, 'Reset saved data'));
     assert.equal(b.storage[STORE_KEY], undefined);
+    assert.deepEqual(Object.keys(b.storage).filter((k) => k.startsWith(PROGRESS_PREFIX) || k === 'pc/v2/settings'), [], raw); // v2 data cleared
+    assert.ok(kept.every((k) => b.storage[k] !== undefined), raw); // the safety copies survive a reset
     assert.doesNotMatch(textOf(b.app), /unreadable or invalid/);
   }
   // an unexpected render error shows a recoverable message instead of a blank page
@@ -221,7 +226,7 @@ test('extension points: a module can add a view and a Data action without touchi
   UI.registerDataAction({ id: 'extra-action', label: 'Do extra', order: 5, run: (ctx) => { ran = ctx; } });
   b.render();
   const tabs = find(b.app, (n) => n.attrs && n.attrs.role === 'tab').map((n) => textOf(n).trim());
-  assert.equal(tabs.join(','), 'Extra,Progress,Sections,Convalidation');
+  assert.equal(tabs.join(','), 'Extra,Progress,Sections,Exams,Convalidation');
   assert.ok(b.button(b.app, 'Do extra'));
   assert.equal(find(b.app, (n) => n.tag === 'button' && /^(Do extra|Import progress|Export progress|Reset progress)$/.test(textOf(n).trim())).map((n) => textOf(n).trim()).join(), 'Do extra,Import progress,Export progress,Reset progress');
   b.click(b.button(b.app, 'Do extra'));
@@ -244,12 +249,13 @@ test('ctx.update persists, emits change and renders; returning false aborts; fai
   b.ctx.on('change', () => changes.push(1));
   b.ctx.update((s) => { s.store.docs[s.store.current] = b.ctx.C.emptyProgress(s.store.current); s.store.docs[s.store.current].completed.push({ code: 'IDI0230' }); });
   assert.equal(changes.length, 1);
-  assert.match(b.storage[STORE_KEY], /IDI0230/);
+  const progressKey = PROGRESS_PREFIX + b.store.current;
+  assert.match(b.storage[progressKey], /IDI0230/);
   b.ctx.update(() => false);
   assert.equal(changes.length, 1);
   b.ctx.update(() => { b.ctx.state.store.docs[b.ctx.state.store.current].completed.length = 0; }, { persist: false, render: false });
   assert.equal(changes.length, 2);
-  assert.match(b.storage[STORE_KEY], /IDI0230/); // not persisted
+  assert.match(b.storage[progressKey], /IDI0230/); // not persisted
   b.sandbox.PensumUI.registerView({ id: 'broken', label: 'Broken', order: 1, render() { throw new Error('kaboom'); } });
   b.ctx.navigate('broken');
   assert.match(textOf(b.app), /This view could not be displayed \(kaboom\)/);
@@ -258,4 +264,184 @@ test('ctx.update persists, emits change and renders; returning false aborts; fai
 
 test('committed index.html is up to date with sources', () => {
   assert.equal(readFileSync(new URL('../index.html', import.meta.url), 'utf8'), html);
+});
+
+// ---- integration: exams, store v2 fields, imported programs, banners, render guard ----------------
+
+const J = (x) => JSON.parse(JSON.stringify(x)); // plain objects: the app runs in another vm realm
+const examDef = (over = {}) => ({
+  schema: 'pensum-comparator/exam@1', id: 'ex-en', university: 'UASD', programIds: ['P-LEMI'], name: 'English placement',
+  grants: [{ code: 'IDI0240' }], requirements: 'x', source: { kind: 'user' }, ...over,
+});
+const examsStorage = (...defs) => ({ 'pc/v2/exams': JSON.stringify({ schema: 'pensum-comparator/exams@1', exams: defs }) });
+const progressDoc = (id, over = {}) => ({ schema: 2, programId: id, university: 'UASD', passingGrade: 70, completed: [], plan: { term: null, sections: [] }, interested: [], exams: [], ...over });
+const lemiBoot = (storage = {}) => boot({
+  'pc/v2/settings': JSON.stringify({ schema: 2, currentProgram: 'P-LEMI' }),
+  ...storage,
+});
+const importedRaw = (id) => ({
+  id, number: '1', university: 'UASD', name: 'Licenciatura Importada', school: 'Escuela', plan: '1', sourceUrl: 'https://x', extractedAt: '2026-12-03T10:00:00Z',
+  courses: [
+    { code: 'ZZZ0100', name: 'Course A', ht: 3, hp: 0, credits: 3, semester: 1, prereqRaw: '', equivalents: [], kind: 'required' },
+    { code: 'ZZZ0200', name: 'Course B', ht: 3, hp: 0, credits: 3, semester: 2, prereqRaw: 'ZZZ0100', equivalents: [], kind: 'required' },
+  ],
+});
+const importedStorage = (b, id) => {
+  const C = b.sandbox.PensumCore;
+  return { 'pc/v2/programs': JSON.stringify([C.withSource(C.normalizeProgram(importedRaw(id), C.getAdapter('UASD')), 'imported')]) };
+};
+
+test('exams reach the shell status: a passed exam unlocks dependants and counts credits; exam entries stay out of the average', () => {
+  const none = lemiBoot();
+  none.ctx.update((s) => { s.store.docs['P-LEMI'] = none.ctx.C.emptyProgress('P-LEMI'); s.store.docs['P-LEMI'].completed.push({ code: 'IDI0230', grade: 90 }); });
+  assert.ok(!none.ctx.status().passed.some((r) => r.code === 'IDI0240'));
+  const b = lemiBoot(examsStorage(examDef()));
+  b.ctx.update((s) => {
+    const d = b.ctx.doc('P-LEMI');
+    d.completed.push({ code: 'IDI0230', grade: 90 });
+    b.ctx.C.setExamPassed(d, 'ex-en', { passedAt: '2026-01-01' });
+  });
+  const st = b.ctx.status();
+  assert.ok(st.passed.some((r) => r.code === 'IDI0240'), 'exam course counts as passed');
+  assert.ok(b.ctx.passed().has('IDI0240'));
+  assert.equal(b.ctx.completed().filter((e) => e.via === 'exam').length, 1);
+  assert.equal(b.ctx.doc().completed.length, 1, 'exam entries are never written into doc.completed');
+  assert.ok(st.credits.passed > none.ctx.status().credits.passed);
+  // dependants of IDI0240 become available through the exam
+  const dependants = st.rows.filter((r) => r.course.prereq.groups.some((g) => g.includes('IDI0240')));
+  assert.ok(dependants.length > 0);
+  assert.ok(dependants.some((r) => r.status === 'available' || r.status === 'passed'));
+  // the progress view shows where the pass came from
+  b.ctx.navigate('progress');
+  assert.match(textOf(b.app), /credited by exam ex-en/);
+  // average: only the graded real entry counts
+  const avg = b.ctx.C.averageGrade(b.ctx.program(), { ...b.ctx.doc(), completed: b.ctx.completed() }, { ctx: b.ctx.core });
+  assert.equal(avg.count, 1);
+  assert.equal(avg.simple, 90);
+  assert.deepEqual(J(avg.excluded.via), ['IDI0240']);
+  const conv = b.ctx.C.averageGrade(b.ctx.program(), { ...b.ctx.doc(), completed: [{ code: 'IDI0230', grade: 90 }, { code: 'FIL0110', grade: 20, via: 'convalidated' }] }, { ctx: b.ctx.core });
+  assert.equal(conv.simple, 90);
+  // the summary helper uses the effective set
+  assert.equal(b.ctx.summary().credits.passed, st.credits.passed);
+});
+
+test('unmarking a course credited by an exam says so instead of silently doing nothing', () => {
+  const b = lemiBoot(examsStorage(examDef()));
+  b.ctx.update(() => { b.ctx.C.setExamPassed(b.ctx.doc('P-LEMI'), 'ex-en', {}); });
+  b.ctx.navigate('progress');
+  const box = find(b.app, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Passed IDI-0240')[0];
+  assert.equal(box.checked, true);
+  b.change(box, { checked: false });
+  assert.match(textOf(b.app), /still credited by exam ex-en/);
+});
+
+test('convalidation "saved progress" source includes exam-granted courses', () => {
+  const b = lemiBoot(examsStorage(examDef({ grants: [{ code: 'FIL0110' }] })));
+  b.ctx.update(() => { b.ctx.C.setExamPassed(b.ctx.doc('P-LEMI'), 'ex-en', {}); });
+  b.ctx.navigate('convalidation');
+  const cv = b.ctx.viewState('convalidation');
+  cv.sourceId = 'P-LEMI'; cv.targetId = 'P-PSIC'; cv.mode = 'current';
+  b.render();
+  assert.match(textOf(b.app), /Use saved progress of the source program \(1 courses\)/);
+});
+
+test('reload round trip: exams[] and entry fields (credits, via, source, recordCode, term, rawGrade) survive', () => {
+  const a = lemiBoot(examsStorage(examDef()));
+  a.ctx.update(() => {
+    const d = a.ctx.doc('P-LEMI');
+    d.completed.push(
+      { code: 'ABC1234', grade: 88, credits: 4, via: 'passed', source: 'record', recordCode: 'ABC-1234', term: '2025-1' },
+      { code: 'IDI0230', grade: 91, term: '2024-2' },
+      { code: 'MAT0140', via: 'convalidated', source: 'manual' },
+      { code: 'HIS1130', invalid: true, rawGrade: 'XX' },
+    );
+    a.ctx.C.setExamPassed(d, 'ex-en', { passedAt: '2026-02-03', score: 85 });
+  });
+  const key = PROGRESS_PREFIX + 'P-LEMI';
+  assert.ok(a.storage[key]);
+  const saved = JSON.parse(a.storage[key]);
+  assert.deepEqual(J(saved.exams), [{ examId: 'ex-en', passedAt: '2026-02-03', score: 85 }]);
+  const b = lemiBoot({ ...a.storage }); // a fresh page over the same localStorage
+  const d = b.ctx.doc('P-LEMI');
+  assert.deepEqual(J(d.exams), [{ examId: 'ex-en', passedAt: '2026-02-03', score: 85 }]);
+  const e = (c) => d.completed.find((x) => x.code === c);
+  assert.deepEqual(J(e('ABC1234')), { code: 'ABC1234', grade: 88, credits: 4, via: 'passed', source: 'record', recordCode: 'ABC-1234', term: '2025-1' });
+  assert.equal(e('IDI0230').term, '2024-2');
+  assert.equal(e('MAT0140').via, 'convalidated');
+  assert.equal(e('HIS1130').invalid, true);
+  assert.equal(e('HIS1130').rawGrade, 'XX');
+  assert.ok(b.ctx.passed().has('IDI0240'), 'the exam still grants its course after reload');
+});
+
+test('entry credits for outside-department records feed programStatus: the assumed 3 credits are only a last resort', () => {
+  const b = lemiBoot();
+  b.ctx.update(() => { b.ctx.doc('P-LEMI').completed.push({ code: 'ABC1234', grade: 88, credits: 4 }, { code: 'ABC9999', grade: 80 }); });
+  const st = b.ctx.status();
+  assert.deepEqual(J(st.assumedCredits), ['ABC9999']);
+  const other = b.ctx.C.programStatus(b.ctx.core, 'P-LEMI', new Set(['ABC1234']), {});
+  assert.deepEqual(J(other.assumedCredits), ['ABC1234']); // without the entry credits it would be assumed
+  const slot = (s) => s.slots.find((x) => x.slotType === 'other-department');
+  assert.ok(slot(st).courses.includes('ABC1234') && slot(st).courses.includes('ABC9999'));
+  assert.equal(b.ctx.creditsByCode().ABC1234, 4);
+  assert.equal(b.ctx.creditsByCode().ABC9999, undefined);
+});
+
+test('imported programs: saved progress is hydrated at boot and never overwritten by an empty doc', () => {
+  const probe = boot();
+  const imp = importedStorage(probe, 'P-IMP');
+  const saved = progressDoc('P-IMP', { completed: [{ code: 'ZZZ0100', grade: 95, via: 'passed' }] });
+  const b = boot({ ...imp, 'pc/v2/settings': JSON.stringify({ schema: 2, currentProgram: 'P-IMP' }), [PROGRESS_PREFIX + 'P-IMP']: JSON.stringify(saved) });
+  assert.equal(b.store.current, 'P-IMP'); // the merged program list accepted the imported id
+  assert.ok(b.ctx.core.byId.has('P-IMP'));
+  assert.equal(b.store.docs['P-IMP'].completed[0].grade, 95);
+  assert.deepEqual(J([...b.ctx.passed()]), ['ZZZ0100']);
+  b.ctx.update(() => {});
+  assert.equal(JSON.parse(b.storage[PROGRESS_PREFIX + 'P-IMP']).completed[0].code, 'ZZZ0100');
+});
+
+test('imported program added during the session: its saved progress is read before any save', () => {
+  const b = boot();
+  const imp = importedStorage(b, 'P-LATE');
+  // progress for a program that was not in the list at boot (e.g. imported earlier, then removed and re-added)
+  b.storage[PROGRESS_PREFIX + 'P-LATE'] = JSON.stringify(progressDoc('P-LATE', { completed: [{ code: 'ZZZ0100', grade: 77, via: 'passed' }], exams: [{ examId: 'x1' }] }));
+  const C = b.ctx.C;
+  b.ctx.setPrograms([...b.ctx.core.programs, ...JSON.parse(imp['pc/v2/programs'])]);
+  b.ctx.update((s) => { s.store.current = 'P-LATE'; });
+  assert.equal(b.ctx.doc().completed[0].grade, 77);
+  assert.deepEqual(J(b.ctx.doc().exams), [{ examId: 'x1' }]);
+  b.ctx.update(() => {}); // saves every doc in the store
+  const after = JSON.parse(b.storage[PROGRESS_PREFIX + 'P-LATE']);
+  assert.equal(after.completed.length, 1);
+  assert.equal(after.completed[0].grade, 77);
+  assert.equal(C.parseProgress(b.ctx.doc(), b.ctx.core).ok, true);
+});
+
+test('storage quota: the shell shows the "Storage full" banner through the store notifier', () => {
+  const b = boot();
+  const real = b.sandbox.localStorage.setItem;
+  b.sandbox.localStorage.setItem = () => { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e; };
+  b.ctx.update((s) => { b.ctx.doc().completed.push({ code: 'IDI0230' }); });
+  assert.match(textOf(b.app), /Storage full/);
+  assert.ok(b.state.banners.some((x) => x.id === 'storage-full'));
+  b.sandbox.localStorage.setItem = real;
+});
+
+test('render guard: a throwing header, banner or tab bar never blanks the page', () => {
+  const b = boot();
+  const UI = b.sandbox.PensumUI;
+  const picker = UI.programPicker;
+  UI.programPicker = () => { throw new Error('picker boom'); };
+  b.render();
+  assert.match(textOf(b.app), /Pensum Comparator/);
+  assert.match(textOf(b.app), /Available now/); // the view still renders
+  UI.programPicker = picker;
+  // a malformed banner (list is not an array) must not take the page down either
+  b.ctx.addBanner({ id: 'bad', kind: 'bad', text: 'broken banner', list: { length: 1 } });
+  b.render();
+  assert.match(textOf(b.app), /Notices could not be displayed/);
+  assert.match(textOf(b.app), /Available now/);
+  assert.ok(b.button(b.app, 'Reset saved data'));
+  b.ctx.removeBanner('bad');
+  b.render();
+  assert.doesNotMatch(textOf(b.app), /Notices could not be displayed/);
 });
