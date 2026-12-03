@@ -1,0 +1,56 @@
+# Feature: pensum-comparator
+
+## Objective
+Single-page HTML tool (opens from disk, no backend) for UASD students to:
+1. Track completed courses (JSON import/export + localStorage) and see which courses are available next, ranked by importance.
+2. Plan sections for the next enrollment (import section offerings as JSON, pick sections, detect schedule conflicts).
+3. Compare two programs of the same university: given a grade record, show which courses convalidate when switching careers.
+
+## Problem / Why
+UASD pensums are published as HTML tables behind Cloudflare; there is no tool to compute prerequisite chains, importance, or career-change convalidations.
+
+## Scope (authorized)
+- Programs: UASD P-LEMI (Lenguas Modernas Inglés), P-LEMF (Lenguas Modernas Francés), P-PSIC (Psicología Clínica), plan 000012.
+- Section data format: generic JSON now; converter from the user's real source comes later.
+
+## Constraints
+- One self-contained `index.html` (data + JS + CSS inlined by `scripts/build.mjs`).
+- Pure logic in `src/core.js`, tested with `node --test`.
+- UI copy in English (artifact language default); course names stay as published.
+- Data cannot be fetched live (Cloudflare + CORS + JS-rendered table): extracted via real browser to `data/uasd/raw-extract.json`.
+
+## Domain rules (verified from source data)
+- Prereq string: `,` = AND, `/` = OR (binds tighter). Example `IDI0230 / IDI0210, IDI0240` = (IDI0230 | IDI0210) & IDI0240.
+- Parentheses are noise (`(IDI2240)`); tokens not matching `^[A-Z]{3}\d{4}$` (e.g. `bpLEMI-12`) are ignored and surfaced as warnings.
+- `XXX0000` prereq (thesis `IDI-6000`) = all other required courses + elective-slot credits done. Excluded from importance counting.
+- Codes: displayed `IDI-0230`, referenced `IDI0230`; normalize to no-dash.
+- Elective slots (`IDI-Z120`, `IDI-ZZ90`, `IDI-Z090`, `IDI-Z060`) are credit buckets filled by courses in the "Asignaturas Optativas" table (or another department).
+- Equivalencias column lists equivalent codes → used for prereq satisfaction and convalidation.
+- Passing grade: configurable, default 70 (assumption — confirm with user).
+
+## Importance
+Score = number of distinct transitive descendants (children, grandchildren, ...) in the program's prerequisite graph. Tiers relative to the program distribution; 0 descendants = terminal.
+
+## TDD
+Mode: off (no project/session configuration). Source: default. Runner: `node --test tests/`. Ordinary functional checks still run.
+
+## Delivery
+Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI ~500, build/docs ~100) → exceeds 400; chain strategy to be asked before PR (no PR planned yet; local commits only).
+
+## Tasks
+- [ ] T1 Normalize extracted data → `data/uasd/programs.json` (script `scripts/normalize-uasd.mjs`). Route: delegated (writer, part of 2+ file unit).
+- [ ] T2 Core logic + tests: prereq parser, equivalence closure, availability, importance tiers, elective-slot credits, convalidation, section conflicts. Route: delegated writer.
+- [ ] T3 Single-page UI (Progress / Sections / Convalidation tabs) + `scripts/build.mjs` → `index.html`. Route: delegated writer.
+- [ ] T4 README with data formats (progress, sections, grade record). Route: delegated writer.
+
+## Acceptance criteria
+- `node --test tests/` passes.
+- `node scripts/build.mjs` produces a working `index.html` that opens via file:// with no network.
+- Progress import/export round-trips; available list respects AND/OR prereqs and equivalences.
+- Convalidation LEMI→PSIC credits shared courses (13 shared codes) when passed.
+
+## Progress / Evidence
+- 2026-12-03: data extracted (LEMI 47 req + 33 opt, LEMF 48 + 25, PSIC 53 req + thesis).
+
+## Next step
+T1–T4 via one delegated writer.
