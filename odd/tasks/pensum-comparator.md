@@ -45,10 +45,11 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - [x] T4 README with data formats (progress, sections, grade record). Route: delegated writer.
 - [x] F1 Fix the 21 advisory review findings (`odd/reviews/2026-12-03-advisory-findings.md`). Route: delegated writer (G0). Commits 566073c, e9189af. 19 fixed, 2 already resolved (see Evidence).
 - [x] T0 Module split (src/core/*, src/ui/*, app shell; build concatenates) — no behavior change. Route: delegated writer (G0). Commit 4102c17. See `docs/ARCHITECTURE.md`.
-- [ ] T1u Pensum import/export in-app (core/normalize shared with CLI, ui/programs). Route: parallel writer G1.
-- [ ] T2u Grade-record importer (core/records, ui/importers). Route: parallel writer G1.
-- [ ] T3u v2 store + migration + corrupt-storage safety (ui/store, core migrate). Route: parallel writer G1.
-- [ ] T4u Status metrics: critical path, semesters left, next-term recommendation, average (core/status). Route: parallel writer G1.
+- [x] T1u Pensum import/export in-app (core/normalize shared with CLI, ui/programs). Route: parallel writer G1. Merge 4843f14; integrated in G1 integration commits. Merge 920ca41; integrated in G1 integration commits. Merge be997fe; integrated in G1 integration commits. Merge 431b74a; integrated in G1 integration commits.
+- [x] T2u Grade-record importer (core/records, ui/importers). Route: parallel writer G1.
+- [x] T3u v2 store + migration + corrupt-storage safety (ui/store, core migrate). Route: parallel writer G1.
+- [x] T4u Status metrics: critical path, semesters left, next-term recommendation, average (core/status). Route: parallel writer G1.
+- [x] T9u Convalidation exams (user-defined, empty by default; no official UASD credit-by-exam source found, see docs/exams.md; core/exams, ui/exams). Route: parallel writer G1. Merge c241e1a.
 - [ ] T5u Map visualizer (ui/map). Route: parallel writer G2.
 - [ ] T6u Overview dashboard (ui/dashboard). Route: parallel writer G2.
 - [ ] T7u Marker: click cycle, bulk semester, undo/redo, keyboard (ui/marker). Route: parallel writer G2.
@@ -82,5 +83,9 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - G0 done (2026-12-03): F1 `566073c` fix(scripts) + `e9189af` fix(core,ui); T0 `4102c17` refactor. `npm test` 95/95 (was 53). `node scripts/normalize.mjs data/uasd/raw-extract.json` leaves `git diff data/` empty (idempotent). Real-browser smoke (Playwright over localhost http.server): 3 views render, Data menu has 3 actions, marking IDI-0230 -> 6/192 credits and persisted, 0 console errors from the app. Findings not fixed: R3-normalize-untested-side-effect and R3-build-script-missing were already resolved by T1b/T3 (import guard + inline-fixture tests; scripts/build.mjs exists).
 - Decisions: invalid grade -> entry kept with `invalid:true` + `rawGrade`, never passed; one source credits one course (exact, then credits desc, then code); programStatus keeps both hub courses `passed` for prerequisites but credits only one (`row.credited`, `matchedElsewhere`); `XXX0000` inside an OR group is ignored with a warning; JSON import merges by default with a "Replace" checkbox guarded by confirm; adapters moved to `src/core/adapters/` (scripts/adapters removed).
 
+- G1 done (2026-12-03): merges 431b74a (T1u), be997fe (T2u), 920ca41 (T3u), 4843f14 (T4u), c241e1a (T9u). Integration commits: f49f199 fix(core) (all-token OR fail-closed, maximum-matching assignCredits), 85759fb feat(core) (exams[] and entry fields preserved, entry credits into programStatus), 5a95c72 feat(app) (ctx.completed/passed/status/summary, imported programs hydrate, quota banner, render guard, v2 build tests), 7752fc6 test(normalize), bb575ce build, plus docs commit. `npm test` 210/210 (was 192 pass / 4 fail). `node scripts/normalize.mjs data/uasd/raw-extract.json` leaves `git diff data/` empty. Real-browser smoke (Playwright, localhost): fresh load, IDI-0230 (6 credits), user exam granting IDI0240 -> 12 credits and IDI-1250 available, reload persists exam and progress, Data menu lists all 8 actions, 3-line tab record preview + confirm (+7 credits); no console errors on the scenario (favicon 404 at first load only).
+- G0 review: 566073c and e9189af approved+acknowledged (review-e31709a7439e5bb2, review-2412ab4ad0f2165a); 4102c17 unreviewed (lens_context_budget_exceeded; behavior-preserving refactor; would need history rewrite to split).
+- Decisions (G1): an OR group of XXX0000 plus only unparsable tokens is the `all` rule (fail closed, warned); assignCredits is a maximum bipartite matching (Kuhn) with the old preference as tie-break; `doc()` reads saved progress before creating an empty doc; unmarking an exam-credited course explains how to remove it; T7u undo hook left as a TODO in importers.js.
+
 ## Next step
-G1 (parallel writers): T1u core/normalize + ui/programs; T2u core/records + ui/importers; T3u ui/store + migration; T4u core/status. Hand each the registration API in `docs/ARCHITECTURE.md`.
+G2 (parallel writers): T5u map, T6u dashboard (use ctx.summary()), T7u marker (owns undo for imports; see TODO(T7u) in src/ui/importers.js).

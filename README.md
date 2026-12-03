@@ -6,7 +6,10 @@ Offline, single-file tool for UASD students. Open `index.html` directly (file://
 2. **Sections** - load a sections JSON, pick at most one section per course, see the weekly grid with conflicts highlighted and the total credits.
 3. **Convalidation** - for two programs of the same university, see which target courses a grade record covers.
 
-Progress autosaves to `localStorage` (one document per program id).
+4. **Exams** - define convalidation exams (empty by default, user-defined) and mark the ones you passed; the exempted courses count as passed for credits and prerequisites, never for the grade average.
+5. **Data menu** - Import pensum / Manage programs (add a program from a raw UASD extract or an exported program JSON), Import grade record (paste or load a portal record, preview, then confirm), Import / Export progress, Import / Export exam definitions.
+
+Progress autosaves to `localStorage` (one document per program id, keys `pc/v2/progress/<id>`; see `docs/store.md`).
 
 ## Build and run
 
@@ -45,6 +48,14 @@ All files are JSON; unknown fields are ignored on import and unknown course code
 ```
 
 `grade` and `term` are optional. Quick paste import (Import dialog): one entry per line, `CODE [grade]`, separated by space, tab, comma or semicolon; `#` starts a comment line. Importing a progress JSON file **merges** into the saved progress of its program (the higher grade wins on conflicts; passing beats failing); tick "Replace" in the dialog to overwrite instead (asks for confirmation). Corrupted browser storage never blocks the app: it is ignored, a raw copy is kept under `pensum-comparator/progress@1/corrupt-backup`, and a banner offers a reset.
+
+Entries may also carry `via` (`passed`, `convalidated`, `exam`), `source`, `credits`, `recordCode`, `examId`, `rawGrade`; the document may carry `exams: [{examId, passedAt?, score?}]`. Docs: `docs/store.md`, `docs/exams.md`.
+
+**Exam definitions** (`pensum-comparator/exams@1`): `{"schema":"pensum-comparator/exams@1","exams":[{"schema":"pensum-comparator/exam@1","id":"english-placement","programIds":["P-LEMI"],"name":"English placement","grants":[{"code":"IDI0230"}],"source":{"kind":"user"}}]}`. No official UASD credit-by-exam source was found, so none ship built in; see `docs/exams.md`.
+
+**Grade record import** (Data menu): free text or tab/CSV/HTML lines such as `CODE<TAB>name<TAB>credits<TAB>term<TAB>grade`; parsers are auto-detected, nothing is saved until you confirm. See `docs/records.md`.
+
+**Pensum import** (Data menu): a raw extract (plain or double-encoded JSON, one program or an array) or a normalized program JSON; imported programs are stored under `pc/v2/programs`. See `docs/programs.md`.
 
 **Sections** (`pensum-comparator/sections@1`). Days: `LU MA MI JU VI SA DO`; times `HH:MM`. A meeting ending exactly when another starts is not a conflict. Bad rows are reported and skipped, never fatal.
 

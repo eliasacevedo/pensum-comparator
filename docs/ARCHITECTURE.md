@@ -12,15 +12,18 @@ src/core/                 pure logic, no DOM, no I/O        namespace: globalThi
                           credit assignment, convalidation, sections, progress documents
   normalize.js            raw pensum -> normalized program (+ adapter registry)   [T1u]
   adapters/uasd.js        UASD adapter (registers itself)                          [T1u]
-  status.js               critical path, next term, average (stub)                 [T4u]
-  records.js              grade-record parsers (stub)                              [T2u]
+  migrate.js              v1 -> v2 progress/store migration                        [T3u]
+  status.js               critical path, semesters left, next term, average        [T4u]
+  records.js              grade-record parsers, matching, merge policy             [T2u]
+  exams.js                convalidation exams: validation, effectiveCompleted      [T9u]
 src/ui/                   DOM code                           namespace: globalThis.PensumUI
   dom.js                  h(), append(), download(), readFile(), msgBox(), TIER_LABEL
   registry.js             registerView, registerDataAction, createBus  (extension points)
-  store.js                localStorage persistence + validation                    [T3u]
-  programs.js             program picker (header); pensum import/export later      [T1u]
+  store.js                localStorage persistence, schema v2                      [T3u]
+  programs.js             program picker, Import pensum, Manage programs           [T1u]
+  exams.js                "Exams" view (order 45) + exam definition import/export  [T9u]
   progress-io.js          Data actions: import / export / reset progress           [T3u]
-  importers.js            grade-record importer (stub)                             [T2u]
+  importers.js            grade-record importer dialog                             [T2u]
   map.js                  map visualizer (stub)                                    [T5u]
   dashboard.js            overview dashboard (stub)                                [T6u]
   marker.js               marking interactions, undo/redo (stub)                   [T7u]
@@ -77,8 +80,21 @@ PensumUI.programPicker = (ctx) => element    // optional header slot, owned by u
 | `ctx.on(event, fn)` -> off | events `change`, `render`, `view`; `ctx.emit(event, payload)` for your own |
 | `ctx.render()` / `ctx.navigate(id)` | re-render without saving / switch view |
 | `ctx.viewState(id, init)` | your private per-view state bag |
-| `ctx.doc()` / `ctx.program()` / `ctx.status()` | current progress doc / program / `programStatus` result |
+| `ctx.doc(id?)` / `ctx.program()` | progress doc (hydrated from storage if not loaded at boot) / program |
+| `ctx.completed(id?)` | `doc.completed` plus the entries granted by passed exams (`via:'exam'`). **Use this, never `doc.completed`, to build a passed set** |
+| `ctx.passed(id?)` / `ctx.creditsByCode(id?)` | passed-code Set over `ctx.completed`; `{CODE: credits}` from entries that carry credits |
+| `ctx.status(id?)` / `ctx.summary(opts?)` | `programStatus` over those; `progressSummary` for dashboards (credit cap from settings) |
 | `ctx.addBanner` / `removeBanner` / `resetSavedData` | banners and the reset path |
+
+### Exams hook and store keys
+
+`src/ui/exams.js` loads the exam definitions into `PensumCore.setExamDefs` at boot (`app.js` calls
+`UI.exams.load()` before the first render); `ctx.completed()` then merges the exam-granted entries via
+`PensumCore.effectiveCompleted`. Exam entries are synthetic: never written to `doc.completed`, no grade, and
+`averageGrade` skips `via` `exam`/`convalidated`. Persistence (`docs/store.md`): `pc/v2/settings`,
+`pc/v2/progress/<programId>`, `pc/v2/programs`, `pc/v2/exams`, `pensum-comparator/sections@1`. The shell
+starts from `UI.programs.merged()` (built-ins + imported) and `UI.store.setNotifier(addBanner)` surfaces quota
+errors. The render guard covers header, banners, tabs and the view.
 
 Views must change progress only through `ctx.update` (pure editing helpers live in core:
 `setPassed`, `setGrade`, `toggleInterest`, `mergeProgress`).
