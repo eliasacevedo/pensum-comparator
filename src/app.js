@@ -13,7 +13,7 @@
  *                                opts: { persist = true, render = true }
  *   ctx.on(event, fn) -> off     events: 'change' (after update), 'render' (after each render),
  *                                'view' (view switched). ctx.emit(event, payload) for module events.
- *   ctx.render()                 re-render without saving.   ctx.navigate(viewId)
+ *   ctx.render()                 re-render without saving.   ctx.navigate(viewId) (also remembers it as settings.lastView)
  *   ctx.viewState(id, init)      per-view state bag, created from `init` on first use
  *   ctx.doc(programId?) / ctx.program() / ctx.status()    current progress doc / program / status
  *   ctx.completed(programId?)    doc.completed + the entries granted by passed exams (core/exams.js). Use this,
@@ -128,7 +128,11 @@
       if (!opts || opts.render !== false) render();
     },
     render: () => render(),
-    navigate(id) { state.view = id; bus.emit('view', { id }); render(); },
+    navigate(id) {
+      state.view = id; bus.emit('view', { id });
+      if (UI.store.loadSettings().lastView !== id) UI.store.saveSettings({ lastView: id });
+      render();
+    },
     setPrograms(list) {
       programs = list;
       core = C.buildContext(programs);
@@ -208,6 +212,17 @@
     bus.emit('render', { view: state.view });
   }
 
+  /** Landing view: the last one used if still registered, else Overview, else the first by order. */
+  function initialView() {
+    const views = UI.getViews();
+    const has = (id) => views.some((v) => v.id === id);
+    const last = UI.store.loadSettings().lastView;
+    if (last && has(last)) return last;
+    return has('overview') ? 'overview' : (views[0] ? views[0].id : null);
+  }
+  state.view = initialView();
+
   root.PensumApp = { ctx, state, store: state.store, render };
+  if (UI.marker && UI.marker.attach) UI.marker.attach(ctx); // idempotent; marker also self-attaches
   render();
 })(globalThis);

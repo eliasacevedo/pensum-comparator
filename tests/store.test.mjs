@@ -183,15 +183,19 @@ test('corrupt v2 progress doc and settings: raw copies kept, defaults used, othe
   assert.ok(LS.keys().some((k) => k.startsWith('pc/v2/settings.corrupt-')));
   assert.ok(LS.keys().some((k) => k.startsWith('pc/v2/progress/P1.corrupt-')));
   assert.deepEqual(store().listProgressIds(), ['P2']); // corrupt copies are not listed as programs
-  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null });
+  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null });
 });
 
 test('settings are sanitized field by field', () => {
   reset();
   LS.setItem('pc/v2/settings', JSON.stringify({ schema: 2, passingGrade: 'abc', creditCap: 99, theme: 'neon', currentProgram: 5 }));
-  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null });
+  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null });
   store().saveSettings({ passingGrade: 60, creditCap: 21, theme: 'dark', currentProgram: 'P2' });
-  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 60, creditCap: 21, theme: 'dark', currentProgram: 'P2' });
+  store().saveSettings({ lastView: 'map' });
+  assert.equal(store().loadSettings().lastView, 'map');
+  store().saveSettings({ lastView: '../bad key' });
+  assert.equal(store().loadSettings().lastView, null); // invalid values fall back to the default, like every other field
+  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 60, creditCap: 21, theme: 'dark', currentProgram: 'P2', lastView: null });
 });
 
 test('a newer-schema doc is never destroyed: it is copied aside before being overwritten', () => {

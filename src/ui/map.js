@@ -285,7 +285,8 @@
 .pm-side .done{color:var(--ok)}
 .pm-close{float:right;font:inherit;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:6px;cursor:pointer;padding:0 .45rem}
 @media (max-width:719px){
-.pm{flex-direction:column}
+.pm{flex-direction:column;align-items:stretch}
+.pm-main{width:100%}
 .pm-board{scroll-snap-type:x mandatory;width:100%}
 .pm-col{scroll-snap-align:start;--pm-col:78vw}
 .pm-grid,.pm-strip{--pm-col:78vw}
@@ -313,10 +314,23 @@
   let observer = null;     // ResizeObserver of the current render
   let redrawCurrent = null; // window-resize hook of the current render
   let resizeBound = false;
+  const bound = new WeakSet(); // contexts already listening for map:showCriticalPath
+
+  /** The dashboard navigates to the map and then emits this: switch the critical path on and re-render. */
+  function bindShowCritical(ctx) {
+    if (typeof ctx.on !== 'function' || bound.has(ctx)) return;
+    bound.add(ctx);
+    ctx.on('map:showCriticalPath', () => {
+      const vs = ctx.viewState('map', { programId: null, selected: null, filter: 'all', showCritical: false, focusCode: null, hasFocus: false });
+      vs.showCritical = true; vs.selected = null;
+      if (typeof ctx.render === 'function') ctx.render();
+    });
+  }
 
   function render(rootEl, ctx) {
     const { h } = UI;
     injectStyle();
+    bindShowCritical(ctx);
     const program = ctx.program();
     const vs = ctx.viewState('map', { programId: null, selected: null, filter: 'all', showCritical: false, focusCode: null, hasFocus: false });
     if (vs.programId !== program.id) Object.assign(vs, { programId: program.id, selected: null, focusCode: null, hasFocus: false });

@@ -6,7 +6,7 @@
  *       Top-level view (a tab). `render` appends its DOM to `root` (an empty element) and/or
  *       returns a node or array of nodes (appended for you). Re-registering an id replaces it.
  *       Views are listed by ascending `order` (ties: id). Reserved order slots:
- *       Overview 10, Map 20, Plan 30 (current "Progress"), Sections 40, Convalidation 50.
+ *       Overview 10, Map 20, Plan 30 (view id "progress"), Sections 40, Convalidation 50.
  *
  *   PensumUI.registerDataAction({ id, label, order, danger?, run(ctx) })
  *       Entry of the header "Data" menu, ascending `order`.

@@ -1,5 +1,5 @@
 /*
- * Pensum Comparator UI / views / progress: the "Progress" view (summary, available now, blocked,
+ * Pensum Comparator UI / views / progress: the "Plan" view (id progress) (summary, available now, blocked,
  * elective slots, full pensum with Done checkboxes and grades, data notes).
  * Owner: shared (becomes the "Plan" view later; T7u marker and T5u map link into it via ctx).
  * Registers itself with PensumUI.registerView (order 30).
@@ -165,5 +165,5 @@
     return progressTab();
   }
 
-  UI.registerView({ id: 'progress', label: 'Progress', order: 30, render: (mount, ui) => progressView(ui) });
+  UI.registerView({ id: 'progress', label: 'Plan', order: 30, render: (mount, ui) => progressView(ui) });
 })(globalThis);

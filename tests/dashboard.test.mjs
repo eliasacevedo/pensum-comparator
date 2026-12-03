@@ -128,7 +128,7 @@ test('empty card buttons navigate to the Map (when registered) and run the grade
   b.click(b.button('Import grade record'));
   assert.ok(ran && ran.doc);
   b.click(b.button('Go to the Map'));
-  assert.equal(b.state.view, 'overview'); // no Map registered in this build yet: shell falls back to the first view
+  assert.equal(b.state.view, b.sandbox.PensumUI.getViews().some((v) => v.id === 'map') ? 'map' : 'overview'); // falls back to the first view when no Map is registered
 });
 
 test('non-empty progress: credits, bar labels, critical path, Show on map emits the event', () => {

@@ -17,6 +17,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 sys
 header.top { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .75rem 1rem; background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
 header.top h1 { font-size: 1.1rem; margin: 0 .5rem 0 0; }
 header.top .spacer { flex: 1; }
+header.top > * { max-width: 100%; }
+header.top select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+main select, main label { max-width: 100%; }
+main details { overflow-x: auto; }
 header.top details.menu { position: relative; }
 header.top details.menu > summary { list-style: none; cursor: pointer; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: .35rem .8rem; font-weight: 400; margin: 0; }
 header.top details.menu > summary::-webkit-details-marker { display: none; }

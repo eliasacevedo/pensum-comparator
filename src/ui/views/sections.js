@@ -52,7 +52,7 @@
 
       body.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { style: 'margin:0' }, 'Choose sections'),
         h('label', {}, h('input', { type: 'checkbox', checked: vs.showAllSections, onchange: (e) => { vs.showAllSections = e.target.checked; render(); } }), ' Show all courses (not just interested + available)')),
-        !byCourse.size ? h('p', {}, 'No sections match your interested + available courses. Star courses in the Progress tab, or show all courses.') : null,
+        !byCourse.size ? h('p', {}, 'No sections match your interested + available courses. Star courses in the Plan tab, or show all courses.') : null,
         [...byCourse.entries()].map(([code, list]) => {
           const info = ctx.courseInfo(code);
           return h('div', {}, h('div', { class: 'tier-title' }, C.displayCode(code) + (info ? ' ' + info.name + ' (' + info.credits + ' cr)' : ' (unknown course)')),

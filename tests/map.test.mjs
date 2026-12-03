@@ -326,3 +326,29 @@ test('render: semester menu button emits semester:menu with the semester codes a
   assert.equal(p.anchor, btn);
   assert.deepEqual(p.codes, gridCells(row).map((c) => c.attrs['data-code']));
 });
+
+test('render: map:showCriticalPath switches the critical path on and re-renders (dashboard "Show on map")', () => {
+  const dom = fakeDom();
+  const handlers = {};
+  const views = {};
+  const m = mount('P-LEMI', [], views, dom);
+  let renders = 0;
+  m.ctx.on = (e, fn) => { (handlers[e] = handlers[e] || []).push(fn); return () => {}; };
+  m.ctx.render = () => { renders++; };
+  UI.map.render(m.rootEl, m.ctx);
+  UI.map.render(m.rootEl, m.ctx); // bound once per ctx
+  assert.equal(handlers['map:showCriticalPath'].length, 1);
+  assert.equal(views.map.showCritical, false);
+  views.map.selected = 'X';
+  handlers['map:showCriticalPath'][0]();
+  assert.equal(views.map.showCritical, true);
+  assert.equal(views.map.selected, null);
+  assert.equal(renders, 1);
+});
+
+test('mobile CSS: the board is a width-bound scroller (column layout stretches, so the page never scrolls sideways)', () => {
+  const css = readFileSync(join(root, 'src/ui/map.js'), 'utf8');
+  const mobile = css.slice(css.indexOf('@media (max-width:719px)'));
+  assert.match(mobile, /\.pm\{flex-direction:column;align-items:stretch\}/);
+  assert.match(mobile, /\.pm-main\{width:100%\}/);
+});

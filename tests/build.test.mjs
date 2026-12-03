@@ -56,6 +56,8 @@ function boot(initialStorage = {}, opts = {}) {
   vm.createContext(sandbox);
   scripts.forEach((s) => vm.runInContext(s, sandbox));
   const api = sandbox.PensumApp;
+  // The app lands on Overview; most tests here exercise the Plan view (id 'progress'). Pass { view: null } to keep the landing view.
+  if (opts.view !== null) api.ctx.navigate(opts.view || 'progress');
   const click = (n) => n.listeners.click[0]({ target: n });
   const change = (n, target) => n.listeners.change[0]({ target });
   const button = (root, label) => find(root, (n) => n.tag === 'button' && textOf(n).trim() === label)[0];
@@ -64,8 +66,13 @@ function boot(initialStorage = {}, opts = {}) {
 const STORE_KEY = 'pensum-comparator/progress@1';
 const PROGRESS_PREFIX = 'pc/v2/progress/';
 
-test('app boots in a fake DOM and renders Progress, Sections and Convalidation tabs', () => {
+test('app boots in a fake DOM and renders Overview first, then Plan, Sections and Convalidation tabs', () => {
+  const first = boot({}, { view: null });
+  assert.equal(first.state.view, 'overview'); // default landing view
+  assert.match(textOf(first.app), /Pensum Comparator/);
+  assert.match(textOf(first.app), /Overview/);
   const { app, ctx, store: st, render } = boot();
+  assert.equal(ctx.state.view, 'progress');
   assert.match(textOf(app), /Pensum Comparator/);
   assert.match(textOf(app), /Available now/);
   assert.match(textOf(app), /Full pensum/);
@@ -218,7 +225,7 @@ test('Sections: choose, conflict display, week grid, and an empty-meetings plan 
 });
 
 test('extension points: a module can add a view and a Data action without touching the shell', () => {
-  const b = boot();
+  const b = boot({}, { view: null });
   const UI = b.sandbox.PensumUI;
   let renders = 0;
   UI.registerView({ id: 'extra', label: 'Extra', order: 15, render: (mount, ctx) => { renders++; return b.sandbox.PensumUI.h('p', {}, 'extra view for ' + ctx.state.store.current); } });
@@ -226,7 +233,7 @@ test('extension points: a module can add a view and a Data action without touchi
   UI.registerDataAction({ id: 'extra-action', label: 'Do extra', order: 5, run: (ctx) => { ran = ctx; } });
   b.render();
   const tabs = find(b.app, (n) => n.attrs && n.attrs.role === 'tab').map((n) => textOf(n).trim());
-  assert.equal(tabs.join(','), 'Extra,Progress,Sections,Exams,Convalidation');
+  assert.equal(tabs.join(','), 'Overview,Extra,Map,Plan,Sections,Exams,Convalidation');
   assert.ok(b.button(b.app, 'Do extra'));
   assert.equal(find(b.app, (n) => n.tag === 'button' && /^(Do extra|Import progress|Export progress|Reset progress)$/.test(textOf(n).trim())).map((n) => textOf(n).trim()).join(), 'Do extra,Import progress,Export progress,Reset progress');
   b.click(b.button(b.app, 'Do extra'));
@@ -505,4 +512,36 @@ test('grade-record import: confirming before any progress exists works, and ever
   b.click(importBtn);
   assert.equal(b.store.docs[id].completed.length, names.length - 1);
   assert.match(textOf(b.app), /Imported \d+ course/);
+});
+
+test('landing view: Overview by default; the last view is remembered and restored if still registered', () => {
+  const a = boot({}, { view: null });
+  assert.equal(a.state.view, 'overview');
+  a.ctx.navigate('map');
+  assert.equal(JSON.parse(a.storage['pc/v2/settings']).lastView, 'map');
+  const b = boot({ 'pc/v2/settings': a.storage['pc/v2/settings'] }, { view: null });
+  assert.equal(b.state.view, 'map');
+  const gone = boot({ 'pc/v2/settings': JSON.stringify({ schema: 2, lastView: 'no-such-view' }) }, { view: null });
+  assert.equal(gone.state.view, 'overview'); // unregistered saved view falls back to the default
+  const junk = boot({ 'pc/v2/settings': JSON.stringify({ schema: 2, lastView: { x: 1 } }) }, { view: null });
+  assert.equal(junk.state.view, 'overview');
+});
+
+test('the marker is attached explicitly by the shell before the first render', () => {
+  const b = boot({}, { view: null });
+  assert.equal(b.sandbox.PensumUI.marker.canUndo(), false);
+  assert.ok(b.sandbox.PensumUI.marker.attach(b.ctx) !== false); // idempotent re-attach does not throw
+  const add = (code) => b.ctx.update((s) => { b.ctx.doc().completed.push({ code }); });
+  add('IDI0230'); add('FIL0110');
+  assert.equal(b.sandbox.PensumUI.marker.canUndo(), true);
+  b.sandbox.PensumUI.marker.undo();
+  assert.equal(b.ctx.doc().completed.map((e) => e.code).join(), 'IDI0230');
+});
+
+test('styles: header children and the program picker never exceed the viewport width', () => {
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /header\.top > \* \{ max-width: 100%; \}/);
+  assert.match(css, /header\.top select \{ max-width: 100%;/);
+  assert.match(css, /main select, main label \{ max-width: 100%; \}/);
+  assert.match(css, /main details \{ overflow-x: auto; \}/); // wide tables scroll inside their section
 });
