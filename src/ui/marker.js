@@ -173,7 +173,9 @@
   function undo() {
     const s = current; if (!s) return false;
     const id = currentId(s);
-    const prev = hist(s, id).undo(clone(s.last.get(id) || docs(s)[id]));
+    const now = s.last.get(id) || docs(s)[id];
+    if (!id || !now) return false;
+    const prev = hist(s, id).undo(clone(now));
     if (!prev) return false;
     apply(s, id, prev);
     toast(s, 'Undone', [{ label: 'Redo', run: () => api.redo() }]);
@@ -182,7 +184,9 @@
   function redo() {
     const s = current; if (!s) return false;
     const id = currentId(s);
-    const next = hist(s, id).redo(clone(s.last.get(id) || docs(s)[id]));
+    const now = s.last.get(id) || docs(s)[id];
+    if (!id || !now) return false;
+    const next = hist(s, id).redo(clone(now));
     if (!next) return false;
     apply(s, id, next);
     toast(s, 'Redone', [{ label: 'Undo', run: () => api.undo() }]);
@@ -243,6 +247,8 @@
     return c ? (c.name || '') : '';
   }
   const entryOf = (s, code) => s.ctx.doc().completed.find((e) => e.code === code);
+  /** Entry for the code itself or for any course equivalent to it (a course can show as passed through an equivalent). */
+  const entryOrEquivalent = (s, code) => s.ctx.doc().completed.find((e) => e.code === code || s.ctx.core.equivalent(e.code, code));
   const cardOf = (code) => (typeof document !== 'undefined' && document.querySelector ? document.querySelector('[data-code="' + String(code).replace(/[^A-Za-z0-9_-]/g, '') + '"]') : null);
 
   /** Name of the exam that credits the course when no doc entry does, else null. */
@@ -293,7 +299,7 @@
     const ctx = s.ctx;
     const examName = examCredit(s, code);
     if (examName) { toast(s, 'Credited by exam ' + examName + ' — unmark the exam in Exams'); return; }
-    if (entryOf(s, code)) {
+    if (entryOrEquivalent(s, code)) {
       act(s, 'Unmarked ' + code, () => { C.setPassed(ctx.doc(), ctx.core, code, false); });
       return;
     }
@@ -317,8 +323,8 @@
   function onSemesterMenu(s, e) {
     if (!e || !Array.isArray(e.codes)) return;
     const codes = e.codes.map(normCode);
-    const todo = codes.filter((c) => !entryOf(s, c) && !examCredit(s, c));
-    const marked = codes.filter((c) => entryOf(s, c));
+    const todo = codes.filter((c) => !entryOrEquivalent(s, c) && !examCredit(s, c));
+    const marked = codes.filter((c) => entryOrEquivalent(s, c));
     const title = e.semester != null ? 'Semester ' + e.semester : 'Semester';
     const pop = openPopover(s, e.anchor, title, 'menu', null);
     const body = pop.body;

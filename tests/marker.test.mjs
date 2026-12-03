@@ -378,3 +378,26 @@ test('attach is idempotent per ctx and detach removes listeners', () => {
   assert.equal(ctx.updates, 1);
   assert.equal(M.undo(), false);
 });
+
+test('toggling a course that shows as passed through an equivalent unmarks it (no new entry)', () => {
+  const ctx = fresh();
+  assert.ok(core.equivalent('DOP0100', 'DOP1000'), 'precondition: equivalent codes');
+  ctx.update((s) => { s.store.docs['P-LEMI'].completed.push({ code: 'DOP0100' }); });
+  assert.equal(ctx.status().rows.find((r) => r.code === 'DOP1000').status, 'passed', 'precondition: shown as passed through the equivalent');
+  ctx.emit('course:activate', { code: 'DOP1000', intent: 'toggle' });
+  assert.deepEqual(ctx.doc().completed, []);
+  assert.match(lastToast(), /Unmarked DOP1000/);
+});
+
+test('undo/redo return false (no throw) when the current program has no doc', () => {
+  const ctx = fresh();
+  ctx.state.store.current = null;
+  assert.equal(M.undo(), false);
+  assert.equal(M.redo(), false);
+  ctx.state.store.current = 'P-LEMI';
+  ctx.state.store.docs = {};
+  assert.equal(M.undo(), false);
+  assert.equal(M.redo(), false);
+  const ev = doc.key({ key: 'z', ctrlKey: true });
+  assert.ok(ev);
+});
