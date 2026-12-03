@@ -24,6 +24,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 sys
 header.top { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .75rem 1rem; background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
 header.top h1 { font-size: 1.1rem; margin: 0 .5rem 0 0; }
 header.top .spacer { flex: 1; }
+header.top > * { max-width: 100%; }
+header.top select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+main select, main label { max-width: 100%; }
+main details { overflow-x: auto; }
 header.top details.menu { position: relative; }
 header.top details.menu > summary { list-style: none; cursor: pointer; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: .35rem .8rem; font-weight: 400; margin: 0; }
 header.top details.menu > summary::-webkit-details-marker { display: none; }
@@ -1253,7 +1257,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
   function setExamPassed(doc, examId, info) {
     const id = str(examId);
-    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => r.examId !== id);
+    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => isObj(r) && str(r.examId) !== id);
     const rec = { examId: id };
     if (info && str(info.passedAt)) rec.passedAt = str(info.passedAt);
     if (info && info.score != null && info.score !== '' && Number.isFinite(Number(info.score))) rec.score = Number(info.score);
@@ -1261,7 +1265,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     return doc;
   }
   function clearExamPassed(doc, examId) {
-    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => r.examId !== str(examId));
+    doc.exams = (Array.isArray(doc.exams) ? doc.exams : []).filter((r) => isObj(r) && str(r.examId) !== str(examId));
     return doc;
   }
 
@@ -1965,7 +1969,13 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     const pool = passing.length ? passing : rows.filter((r) => r.grade != null);
     let kept;
     if (passing.length) kept = passing.slice().sort((a, b) => (termKey(b) < termKey(a) ? -1 : termKey(b) > termKey(a) ? 1 : 0) || b.grade - a.grade || b.line - a.line)[0];
-    else if (pool.length) kept = pool.slice().sort((a, b) => b.grade - a.grade || b.line - a.line)[0];
+    else if (pool.length) {
+      kept = pool.slice().sort((a, b) => b.grade - a.grade || b.line - a.line)[0];
+      // A later letter-graded attempt (not an F) supersedes a failing numeric one: keep it so the user can opt in.
+      const later = (r) => (termKey(r) !== termKey(kept) ? termKey(r) > termKey(kept) : r.line > kept.line);
+      const letters = rows.filter((r) => r.grade == null && r.letter && !/^F/i.test(r.letter) && later(r));
+      if (letters.length) kept = letters.sort((a, b) => (termKey(b) < termKey(a) ? -1 : termKey(b) > termKey(a) ? 1 : 0) || b.line - a.line)[0];
+    }
     else kept = rows.slice().sort((a, b) => b.line - a.line)[0]; // letter grades only: latest line
     return { kept, dropped: rows.filter((r) => r !== kept) };
   }
@@ -2098,7 +2108,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     recordParsers, registerRecordParser, detectRecordParser, parseRecord,
     normalizeRecordName, nameSimilarity, analyzeRecord,
     defaultRecordSelection, buildRecordEntries, applyRecordEntries, summarizeRecordImport,
-    RECORD_FUZZY_THRESHOLD: FUZZY_THRESHOLD,
+    RECORD_FUZZY_THRESHOLD: FUZZY_THRESHOLD, RECORD_AUTO_ACCEPT: AUTO_ACCEPT,
   });
 })(globalThis);
 
@@ -2112,7 +2122,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
  *   recommendNextTerm(program, passed|status, opts) greedy next-term plan under a credit cap
  *   averageGrade(program, doc, opts)                credit-weighted average (0-100) or null
  *   progressSummary(program, status, doc, settings) everything the dashboard needs
- *   registerGradeScale({id, toPoints}), getGradeScale(id), listGradeScales(), isIndexPending(),
+ *   registerGradeScale({id, toPoints}), unregisterGradeScale(id), getGradeScale(id), listGradeScales(), isIndexPending(),
  *   indexPending (always true as an export: the 4-point index is not implemented yet)
  * `passed|status` is either a programStatus() result or a Set/Array of passed codes.
  * `opts.ctx` is the PensumCore context; when missing (or lacking the program) a single-program
@@ -2135,6 +2145,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     const n = Number(opts && opts.creditCap);
     return Number.isFinite(n) && n > 0 ? n : DEFAULT_CREDIT_CAP;
   };
+  const safeCredits = (c) => { const n = Number(c && c.credits); return Number.isFinite(n) && n >= 0 ? n : 0; };
   const prereqOf = (c) => c.prereq || parsePrereq(c.prereqRaw);
   const isThesis = (c) => c.kind === 'thesis' || !!prereqOf(c).all;
   const validGrade = (v) => {
@@ -2228,7 +2239,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     const cap = capOf(opts);
     const byChain = criticalPath(program, status, opts).length;
     const remaining = Math.max(0, status.credits.total - status.credits.passed);
-    const byCredits = Math.ceil(remaining / cap);
+    const byCredits = Number.isFinite(remaining) ? Math.ceil(remaining / cap) : 0;
     return { byChain, byCredits, estimate: Math.max(byChain, byCredits) };
   }
 
@@ -2244,7 +2255,8 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
    * credits desc, semester asc, code. Courses that would exceed the cap are skipped and smaller
    * ones are still tried. Unfilled elective slots are appended as placeholder items
    * ({placeholder: true, slotType}) sized min(unfilled credits, remaining cap).
-   * Returns { items: [{code, credits, reason, ...}], credits, cap }.
+   * Courses whose credits are missing or not a non-negative number are never recommended (listed in `skipped`).
+ * Returns { items: [{code, credits, reason, ...}], credits, cap, skipped }.
    */
   function recommendNextTerm(program, passedOrStatus, opts) {
     const status = resolveStatus(program, passedOrStatus, opts);
@@ -2253,16 +2265,19 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
     const rows = status.available.filter((r) => r.course.kind !== 'elective' && !isSlot(r.course));
     const rank = (r) => (r.tier in TIER_RANK ? TIER_RANK[r.tier] : 9);
     rows.sort((a, b) => (rank(a) - rank(b)) || (b.score - a.score) || (Number(interested.has(b.code)) - Number(interested.has(a.code)))
-      || (b.course.credits - a.course.credits) || (semOf(a.course) - semOf(b.course)) || cmp(a.code, b.code));
+      || (safeCredits(b.course) - safeCredits(a.course)) || (semOf(a.course) - semOf(b.course)) || cmp(a.code, b.code));
     const items = [];
     let used = 0;
+    const skipped = [];
     for (const r of rows) {
-      const cr = r.course.credits;
+      const cr = Number(r.course.credits);
+      // malformed credits would turn `used` into NaN and disable the cap for every later course
+      if (!Number.isFinite(cr) || cr < 0) { skipped.push(r.code); continue; }
       if (used + cr > cap) continue;
       used += cr;
       const star = interested.has(r.code) ? ', marked as interested' : '';
       const unlocks = r.score ? 'unlocks ' + r.score + ' course' + (r.score === 1 ? '' : 's') : 'unlocks nothing further';
-      items.push({ code: r.code, name: r.course.name, credits: cr, tier: r.tier, score: r.score, interested: interested.has(r.code), reason: tierLabel[r.tier] + ': ' + unlocks + star });
+      items.push({ code: r.code, name: r.course.name, credits: cr, tier: r.tier, score: r.score, interested: interested.has(r.code), reason: (tierLabel[r.tier] || r.tier || 'other') + ': ' + unlocks + star });
     }
     for (const s of status.slots) {
       const open = s.total - s.filled;
@@ -2272,20 +2287,22 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       used += cr;
       items.push({ code: s.code, name: s.name, credits: cr, placeholder: true, slotType: s.slotType, reason: 'fill elective slot (' + s.slotType + '), ' + open + ' credit' + (open === 1 ? '' : 's') + ' open' });
     }
-    return { items, credits: used, cap };
+    return { items, credits: used, cap, skipped };
   }
 
   // ---------------------------------------------------------------------
   // Average grade
   // ---------------------------------------------------------------------
 
-  const gradeScales = new Map();
+  const gradeScales = new Map(); // module-global: a registered scale affects every later caller (see unregisterGradeScale)
   /** Hook for a future grade-point conversion: { id, toPoints(grade 0..100) -> number }. */
   function registerGradeScale(scale) {
     if (!scale || !scale.id || typeof scale.toPoints !== 'function') throw new Error('Grade scale needs { id, toPoints(grade) }');
     gradeScales.set(String(scale.id), scale);
     return scale;
   }
+  /** Remove a registered scale (tests and hot-swapping UIs). The registry is module-global, shared by every caller. */
+  function unregisterGradeScale(id) { return gradeScales.delete(String(id)); }
   const getGradeScale = (id) => gradeScales.get(String(id)) || null;
   const listGradeScales = () => [...gradeScales.values()];
   const isIndexPending = () => gradeScales.size === 0;
@@ -2338,14 +2355,14 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
       const prog = own.get(code);
       const ci = !prog && by[code] == null && info ? info(code) : null;
       const cr = prog ? prog.credits : by[code] != null ? Number(by[code]) : ci ? ci.credits : null;
-      const known = Number.isFinite(cr) && cr > 0;
+      const known = Number.isFinite(cr) && cr >= 0; // an explicit 0 is a stated value: no weight, not "assumed"
       const w = known ? cr : ASSUMED_OTHER_CREDITS;
       if (!known) assumed.push(code);
       sumW += fin.grade * w; sumG += fin.grade; credits += w; count += 1;
     }
     if (!count) return null;
     return {
-      weighted: sumW / credits, simple: sumG / count, count, credits, assumedCredits: assumed,
+      weighted: credits > 0 ? sumW / credits : sumG / count, simple: sumG / count, count, credits, assumedCredits: assumed,
       excluded: { via: excluded.via.sort(), invalid: excluded.invalid.sort(), ungraded: excluded.ungraded.sort() },
       indexPending: isIndexPending(),
     };
@@ -2412,7 +2429,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 
   Object.assign(Core, {
     criticalPath, semestersLeft, recommendNextTerm, averageGrade, progressSummary,
-    registerGradeScale, getGradeScale, listGradeScales, isIndexPending,
+    registerGradeScale, unregisterGradeScale, getGradeScale, listGradeScales, isIndexPending,
     indexPending: true,
   });
 })(globalThis);
@@ -2506,7 +2523,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
  *       Top-level view (a tab). `render` appends its DOM to `root` (an empty element) and/or
  *       returns a node or array of nodes (appended for you). Re-registering an id replaces it.
  *       Views are listed by ascending `order` (ties: id). Reserved order slots:
- *       Overview 10, Map 20, Plan 30 (current "Progress"), Sections 40, Convalidation 50.
+ *       Overview 10, Map 20, Plan 30 (view id "progress"), Sections 40, Convalidation 50.
  *
  *   PensumUI.registerDataAction({ id, label, order, danger?, run(ctx) })
  *       Entry of the header "Data" menu, ascending `order`.
@@ -2587,15 +2604,16 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
   const SETTINGS_KEY = 'pc/v2/settings';
   const PROGRESS_PREFIX = 'pc/v2/progress/';
   const PROGRAMS_KEY = 'pc/v2/programs';
+  const MIGRATION_PENDING_KEY = 'pc/v2/migration-pending';
   const BACKUP_KIND = 'pensum-comparator/backup';
   const SUFFIX_RE = /\.(corrupt|future)-\d+$/;
-  const DEFAULT_SETTINGS = { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null };
+  const DEFAULT_SETTINGS = { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null };
   const THEMES = ['auto', 'light', 'dark'];
   const FULL_BANNER = { id: 'storage-full', kind: 'bad', text: 'Storage full — export your progress' };
 
   let notifier = null;
   const lastWritten = new Map(); // key -> serialized (sans updatedAt) to skip no-op writes
-  const protectedKeys = new Set(); // keys holding a newer-schema doc: backed up before any overwrite
+  const examsSeen = new Map(); // programId -> serialized exams last loaded/written (detects shell-side exam edits)
   const state = { lastProblems: [] };
   const C = () => root.PensumCore;
   const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -2611,6 +2629,19 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     try { ls().setItem(key, text); return true; } catch (e) { if (isQuota(e)) notify(FULL_BANNER); return false; }
   }
   function keepCopy(key, text, tag) { return rawSet(key + '.' + tag + '-' + Date.now(), text); }
+  const isFutureDoc = (v) => isObj(v) && typeof v.schema === 'number' && v.schema > 2;
+  /**
+   * Before overwriting `key`, keep a copy of whatever is there if it is a newer-schema doc (.future-<ts>)
+   * or unreadable (.corrupt-<ts>). Decided from the stored bytes, not from what this session read, so
+   * every write path (saveProgress, importAll, save, saveSettings) is covered. Returns false when the copy failed.
+   */
+  function backupBeforeOverwrite(key) {
+    const old = rawGet(key);
+    if (old == null) return true;
+    const p = parse(old);
+    if (p.ok && isObj(p.value) && !isFutureDoc(p.value)) return true;
+    return keepCopy(key, old, p.ok && isFutureDoc(p.value) ? 'future' : 'corrupt');
+  }
   function allKeys() {
     const out = [];
     try { const s = ls(); for (let i = 0; i < s.length; i++) out.push(s.key(i)); } catch (_) { /* ignore */ }
@@ -2629,6 +2660,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     if (Number.isInteger(cap) && cap >= 1 && cap <= 60) s.creditCap = cap;
     if (THEMES.includes(raw.theme)) s.theme = raw.theme;
     if (typeof raw.currentProgram === 'string' && raw.currentProgram) s.currentProgram = raw.currentProgram;
+    if (typeof raw.lastView === 'string' && /^[\w-]{1,40}$/.test(raw.lastView)) s.lastView = raw.lastView;
     if (typeof raw.migratedAt === 'string') s.migratedAt = raw.migratedAt;
     return s;
   }
@@ -2640,7 +2672,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
    * invalid) and doc.exams; this fills the v2 defaults (`via`) and the persisted updatedAt.
    */
   function decorate(progress, rawDoc) {
-    progress.completed = progress.completed.map(C().migrateEntry);
+    progress.completed = progress.completed.map((e) => C().migrateEntry(e));
     progress.exams = cleanExams(progress.exams !== undefined ? progress.exams : rawDoc.exams);
     if (typeof rawDoc.updatedAt === 'string') progress.updatedAt = rawDoc.updatedAt;
     return progress;
@@ -2660,7 +2692,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     const out = { ...doc };
     out.schema = 2;
     out.programId = programId || doc.programId || null;
-    out.completed = (doc.completed || []).map(C().migrateEntry);
+    out.completed = (doc.completed || []).map((e) => C().migrateEntry(e));
     out.plan = doc.plan || { term: null, sections: [] };
     out.interested = doc.interested || [];
     out.exams = cleanExams(doc.exams);
@@ -2682,7 +2714,6 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     if (p.ok) {
       const info = C().migrateInfo(p.value);
       if (info.kind === 'unsupported' && isObj(p.value) && typeof p.value.schema === 'number') {
-        protectedKeys.add(key);
         return { progress: null, problems: ['Saved progress for ' + programId + ' was written by a newer version and was left untouched.'] };
       }
       const s = sanitizeDoc(p.value, programId);
@@ -2712,11 +2743,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     const fingerprint = JSON.stringify(rest);
     if (lastWritten.get(key) === fingerprint && rawGet(key) != null) return true;
     v2.updatedAt = nowIso();
-    if (protectedKeys.has(key)) {
-      const old = rawGet(key);
-      if (old != null && !keepCopy(key, old, 'future')) return false;
-      protectedKeys.delete(key);
-    }
+    if (!backupBeforeOverwrite(key)) return false;
     const ok = rawSet(key, JSON.stringify(v2));
     if (ok) { lastWritten.set(key, fingerprint); if (!doc.updatedAt || doc.updatedAt !== v2.updatedAt) doc.updatedAt = v2.updatedAt; }
     return ok;
@@ -2730,7 +2757,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     if (text == null) return { settings: cleanSettings(null), problems: [], present: false };
     const p = parse(text);
     if (p.ok && isObj(p.value)) {
-      if (typeof p.value.schema === 'number' && p.value.schema > 2) { protectedKeys.add(SETTINGS_KEY); return { settings: cleanSettings(p.value), problems: ['Saved settings were written by a newer version and were left untouched.'], present: true }; }
+      if (typeof p.value.schema === 'number' && p.value.schema > 2) { return { settings: cleanSettings(p.value), problems: ['Saved settings were written by a newer version and were left untouched.'], present: true }; }
       return { settings: cleanSettings(p.value), problems: [], present: true };
     }
     keepCopy(SETTINGS_KEY, text, 'corrupt');
@@ -2740,26 +2767,29 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
   function loadSettings() { return readSettings().settings; }
   function saveSettings(patch) {
     const next = cleanSettings({ ...readSettings().settings, ...(isObj(patch) ? patch : {}) });
-    if (protectedKeys.has(SETTINGS_KEY)) {
-      const old = rawGet(SETTINGS_KEY);
-      if (old != null && !keepCopy(SETTINGS_KEY, old, 'future')) return false;
-      protectedKeys.delete(SETTINGS_KEY);
-    }
+    if (!backupBeforeOverwrite(SETTINGS_KEY)) return false;
     return rawSet(SETTINGS_KEY, JSON.stringify(next));
   }
 
   // ---- shell-facing load/save (+ one-time v1 migration) ---------------------------------
 
-  /** Migrate the v1 store key into v2 keys; the old key is kept as <key>.v1-backup. Returns problems. */
+  /**
+   * Migrate the v1 store key into v2 keys; the old key is kept as <key>.v1-backup. Returns problems.
+   * Idempotent and retryable: while the old key exists the migration is unfinished (a successful run
+   * renames it), so a partial run (quota error halfway) is completed on the next load. Docs already
+   * present under a v2 key are never overwritten. A pre-existing v2 install (settings present and no
+   * failed run recorded) leaves the v1 key alone.
+   */
   function migrateV1() {
     const text = rawGet(OLD_KEY);
     if (text == null) return [];
-    if (listProgressIds().length || rawGet(SETTINGS_KEY) != null) return []; // v2 already authoritative
+    if (rawGet(SETTINGS_KEY) != null && rawGet(MIGRATION_PENDING_KEY) == null) return []; // v2 already authoritative
     const p = parse(text);
     const info = p.ok ? C().migrateInfo(p.value, { now: nowIso() }) : null;
     if (!info || info.kind !== 'store') {
       keepCopy(OLD_KEY, text, 'corrupt');
       rawRemove(OLD_KEY);
+      rawRemove(MIGRATION_PENDING_KEY);
       return ['Saved data from an earlier version was unreadable; a raw copy was kept and defaults were used.'];
     }
     const problems = [];
@@ -2768,16 +2798,21 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       if (!(id in info.doc.progress)) problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).');
     }
     for (const [id, d] of Object.entries(info.doc.progress)) {
+      if (rawGet(PROGRESS_PREFIX + id) != null) continue; // already migrated (or newer v2 data): never overwrite
       const s = sanitizeDoc(d, id);
       if (!s) { problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).'); continue; }
       for (const w of s.warnings) problems.push(id + ': ' + w);
       ok = writeProgress(s.progress, id) && ok;
     }
-    ok = rawSet(SETTINGS_KEY, JSON.stringify({ ...cleanSettings(info.doc.settings), migratedAt: nowIso() })) && ok;
+    const existing = rawGet(SETTINGS_KEY) != null ? readSettings().settings : cleanSettings(info.doc.settings);
+    ok = rawSet(SETTINGS_KEY, JSON.stringify({ ...existing, migratedAt: nowIso() })) && ok;
     if (ok) {
       // keep the old key, renamed, for one release
-      if (rawSet(OLD_KEY + '.v1-backup', text)) rawRemove(OLD_KEY);
-    } else problems.push('Could not finish migrating saved data (storage full?). Your earlier data is still stored.');
+      if (rawSet(OLD_KEY + '.v1-backup', text)) { rawRemove(OLD_KEY); rawRemove(MIGRATION_PENDING_KEY); }
+    } else {
+      rawSet(MIGRATION_PENDING_KEY, nowIso()); // best effort: lets the next load finish the job even if settings got written
+      problems.push('Could not finish migrating saved data (storage full?). Your earlier data is still stored and migration will be retried.');
+    }
     return problems;
   }
 
@@ -2800,6 +2835,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       if (sane.store.docs[id]) {
         const doc = sane.store.docs[id];
         doc.exams = r.progress.exams;
+        examsSeen.set(id, JSON.stringify(doc.exams));
         if (r.progress.updatedAt) doc.updatedAt = r.progress.updatedAt;
         doc.completed = doc.completed.map((e) => ({ ...(r.progress.completed.find((x) => x.code === e.code) || {}), ...e }));
         store.docs[id] = doc;
@@ -2816,8 +2852,15 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     if (!store || typeof store !== 'object') return false;
     let ok = true;
     for (const [id, doc] of Object.entries(store.docs || {})) {
-      if (doc.exams === undefined) { const prev = loadProgressExams(id); if (prev) doc.exams = prev; }
-      ok = writeProgress(doc, id) && ok;
+      if (!isObj(doc)) continue; // never throw on a malformed entry
+      // exams the shell has not touched since load/last save must not shadow exams another module persisted meanwhile
+      if (doc.exams === undefined || JSON.stringify(doc.exams) === examsSeen.get(id)) {
+        const prev = loadProgressExams(id);
+        if (prev) doc.exams = prev;
+      }
+      const wrote = writeProgress(doc, id);
+      if (wrote) examsSeen.set(id, JSON.stringify(doc.exams));
+      ok = wrote && ok;
     }
     if (typeof store.current === 'string') {
       const s = readSettings().settings;
@@ -2841,8 +2884,8 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
   /** Removes settings, progress and sections (and v1 leftovers). Backups/corrupt copies are kept. */
   function clear() {
     for (const id of listProgressIds()) rawRemove(PROGRESS_PREFIX + id);
-    for (const k of [SETTINGS_KEY, OLD_KEY, SECTIONS_KEY]) rawRemove(k);
-    lastWritten.clear();
+    for (const k of [SETTINGS_KEY, OLD_KEY, SECTIONS_KEY, MIGRATION_PENDING_KEY]) rawRemove(k);
+    lastWritten.clear(); examsSeen.clear();
   }
 
   // ---- full backup ----------------------------------------------------------------------
@@ -2894,18 +2937,264 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
 })(globalThis);
 
 /*
- * Pensum Comparator UI / dashboard (STUB).
+ * Pensum Comparator UI / dashboard: the Overview view (default landing tab, order 10).
  *
- * Owner: T6u.
- * Future contents: Overview dashboard (credits, segmented bar, average, semesters left, next-term recommendation,
- * elective slot bars, warnings). Registers a view with
- * PensumUI.registerView({ id: 'overview', label: 'Overview', order: 10, render }); metrics come from
- * src/core/status.js.
- * Tests: tests/dashboard.test.mjs (own tests file). Load order: after dom/registry/store, before app.js.
+ * Owner: T6u. Metrics come from ctx.summary() (PensumCore.progressSummary); nothing is recomputed here and
+ * `doc.completed` is never read for pass state (only to detect "no progress yet").
+ * Exports (PensumUI.dashboard, pure view-model helpers used by the tests):
+ *   parseCap(raw) -> {value, valid}      credit cap 1-30, fallback 18
+ *   barSegments(credits) -> [{key,label,credits,pct}]
+ *   addToInterested(doc, codes) -> added codes (de-duplicated, mutates doc.interested)
+ *   warningGroups(summary, limits) -> [{id,title,items[]}] (empty groups dropped)
+ *   sampleCodes(program) -> codes of the first-semester required courses
+ *   indexValue(average, scales) -> {pending, value?, scaleId?}
+ * Registers: PensumUI.registerView({ id: 'overview', label: 'Overview', order: 10 }).
+ * Tests: tests/dashboard.test.mjs. Docs: docs/dashboard.md.
  */
 (function (root) {
   'use strict';
-  const UI = root.PensumUI = root.PensumUI || {}; // eslint-disable-line no-unused-vars
+  const UI = root.PensumUI = root.PensumUI || {};
+  const { h, TIER_LABEL } = UI;
+
+  const DEFAULT_CAP = 18, MIN_CAP = 1, MAX_CAP = 30;
+
+  function parseCap(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    const n = Number(s);
+    if (s !== '' && Number.isInteger(n) && n >= MIN_CAP && n <= MAX_CAP) return { value: n, valid: true };
+    return { value: DEFAULT_CAP, valid: false };
+  }
+
+  function barSegments(credits) {
+    const total = Math.max(0, Number(credits && credits.total) || 0);
+    const passed = Math.min(total, Math.max(0, Number(credits && credits.passed) || 0));
+    const inPlan = Math.min(total - passed, Math.max(0, Number(credits && credits.inPlan) || 0));
+    const remaining = total - passed - inPlan;
+    const pct = (v) => (total ? Math.round((v / total) * 1000) / 10 : 0);
+    return [
+      { key: 'passed', label: 'Passed', credits: passed, pct: pct(passed) },
+      { key: 'plan', label: 'In plan', credits: inPlan, pct: pct(inPlan) },
+      { key: 'remaining', label: 'Remaining', credits: remaining, pct: pct(remaining) },
+    ];
+  }
+
+  function addToInterested(doc, codes) {
+    if (!Array.isArray(doc.interested)) doc.interested = [];
+    const added = [];
+    for (const code of codes) {
+      if (!code || doc.interested.includes(code)) continue;
+      doc.interested.push(code);
+      added.push(code);
+    }
+    return added;
+  }
+
+  function warningGroups(summary, limits) {
+    const w = (summary && summary.warnings) || {};
+    const groups = [
+      { id: 'parse', title: 'Parse warnings', items: (w.parse || []).map(String) },
+      { id: 'assumed', title: 'Assumed credits (3 used; the course has no known credit value)', items: w.assumedCredits || [] },
+      { id: 'invalid', title: 'Invalid grades', items: w.invalidGrades || [] },
+      { id: 'orphaned', title: 'Codes not in this program (kept, not counted)', items: w.orphaned || [] },
+      { id: 'exams', title: 'Exam limits', items: (limits || []).filter((l) => l && l.level === 'warn').map((l) => l.message) },
+    ];
+    return groups.filter((g) => g.items.length);
+  }
+
+  function sampleCodes(program) {
+    const req = ((program && program.courses) || []).filter((c) => c.kind === 'required');
+    if (!req.length) return [];
+    const first = Math.min(...req.map((c) => Number(c.semester) || 1));
+    return req.filter((c) => (Number(c.semester) || 1) === first).map((c) => c.code);
+  }
+
+  function indexValue(average, scales) {
+    const scale = scales && scales[0];
+    if (!average || !scale || typeof scale.toPoints !== 'function') return { pending: true };
+    return { pending: false, value: scale.toPoints(average.weighted), scaleId: scale.id };
+  }
+
+  // ---- DOM ---------------------------------------------------------------------------------
+
+  const CSS = `
+.ov h2 { margin: 0 0 .6rem; font-size: 1.05rem; }
+.ov h3 { margin: .8rem 0 .3rem; font-size: .95rem; }
+.ov .ov-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.ov .ov-grid .card { margin-bottom: 0; }
+.ov .ov-big { font-size: 1.7rem; font-weight: 700; line-height: 1.2; }
+.ov .ov-bar { display: flex; height: 14px; border-radius: 99px; overflow: hidden; border: 1px solid var(--border); background: var(--bg); margin: .5rem 0; }
+.ov .ov-seg-passed { background: var(--ok); }
+.ov .ov-seg-plan { background: var(--accent); }
+.ov .ov-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 0; padding: 0; list-style: none; font-size: .9rem; }
+.ov .ov-sw { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .3rem; border: 1px solid var(--border); }
+.ov .ov-sw.passed { background: var(--ok); } .ov .ov-sw.plan { background: var(--accent); } .ov .ov-sw.remaining { background: var(--bg); }
+.ov ol, .ov ul.ov-list { margin: .3rem 0; padding-left: 1.2rem; }
+.ov .ov-rec { list-style: none; padding: 0; margin: .4rem 0; }
+.ov .ov-rec li { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: baseline; padding: .35rem 0; border-top: 1px solid var(--border); }
+.ov .ov-rec .ov-why { flex-basis: 100%; color: var(--muted); font-size: .85rem; }
+.ov .ov-cap input { width: 4.5rem; }
+.ov .ov-slot { margin: .4rem 0; }
+.ov .ov-slot .ov-bar { height: 10px; margin: .2rem 0; }
+.ov details > summary { cursor: pointer; font-weight: 600; }
+.ov .ov-help { cursor: help; border-bottom: 1px dotted var(--muted); }
+.ov .ov-empty { border-style: dashed; }
+.ov .ov-empty .row { margin-top: .6rem; }
+@media (prefers-reduced-motion: reduce) { .ov * { transition: none !important; animation: none !important; } }
+`;
+  let styled = false;
+  function injectStyle() {
+    if (styled || typeof document === 'undefined') return;
+    const parent = document.head || document.body;
+    if (!parent) return;
+    const el = document.createElement('style');
+    el.setAttribute('data-module', 'dashboard');
+    el.textContent = CSS;
+    parent.appendChild(el);
+    styled = true;
+  }
+
+  const fmt = (n) => String(Math.round(n * 10) / 10);
+
+  function statsCard(sum) {
+    const c = sum.credits;
+    const segs = barSegments(c);
+    const bar = h('div', { class: 'ov-bar', role: 'img', 'aria-label': segs.map((s) => s.label + ' ' + s.credits + ' credits').join(', ') },
+      segs.map((s) => (s.pct > 0 && s.key !== 'remaining' ? h('div', { class: 'ov-seg-' + s.key, style: 'width:' + s.pct + '%' }) : null)));
+    return h('section', { class: 'card', 'aria-labelledby': 'ov-h-credits' },
+      h('h2', { id: 'ov-h-credits' }, 'Credits'),
+      h('div', { class: 'ov-big' }, c.passed + ' / ' + c.total + ' credits passed (' + fmt(c.pct) + '%)'),
+      bar,
+      h('ul', { class: 'ov-legend' }, segs.map((s) => h('li', {}, h('span', { class: 'ov-sw ' + s.key, 'aria-hidden': 'true' }), s.label + ': ' + s.credits + ' credits (' + fmt(s.pct) + '%)'))),
+      h('p', { class: 'muted' }, 'Semesters completed: ' + sum.semesters.completed + ' / ' + sum.semesters.total));
+  }
+
+  function gradeCard(sum) {
+    const a = sum.average;
+    const C = root.PensumCore;
+    const idx = indexValue(a, C && C.listGradeScales ? C.listGradeScales() : []);
+    return h('section', { class: 'card', 'aria-labelledby': 'ov-h-grade' },
+      h('h2', { id: 'ov-h-grade' }, 'Average grade (0-100)'),
+      a ? h('div', { class: 'ov-big' }, fmt(a.weighted), h('span', { class: 'muted' }, ' credit-weighted, ' + a.count + ' graded course' + (a.count === 1 ? '' : 's')))
+        : h('p', { class: 'muted' }, 'No graded courses yet.'),
+      idx.pending
+        ? h('p', { class: 'muted' }, 'Academic index (4-point): pending official UASD conversion table.')
+        : h('p', {}, 'Academic index (4-point): ' + fmt(idx.value) + ' (scale: ' + idx.scaleId + ')'));
+  }
+
+  function pathCard(ctx, sum) {
+    const sl = sum.semestersLeft, cp = sum.criticalPath;
+    const tip = 'Estimate = the larger of two lower bounds. By chain: the longest run of not-yet-passed courses that depend on each other (one semester each). By credits: remaining credits divided by your per-term credit cap.';
+    const names = new Map(((ctx.program() && ctx.program().courses) || []).map((c) => [c.code, c.name]));
+    const showMap = () => { ctx.navigate('map'); ctx.emit('map:showCriticalPath'); };
+    return h('section', { class: 'card', 'aria-labelledby': 'ov-h-left' },
+      h('h2', { id: 'ov-h-left' }, 'Semesters left'),
+      h('div', { class: 'ov-big' }, h('span', { class: 'ov-help', tabindex: '0', title: tip }, String(sl.estimate)), h('span', { class: 'muted' }, ' estimated')),
+      h('p', { class: 'muted' }, 'By chain: ' + sl.byChain + ' / by credits: ' + sl.byCredits + '. ', h('span', { class: 'ov-help', tabindex: '0', title: tip }, 'What is this?')),
+      h('h3', {}, 'Critical path (' + cp.length + ')'),
+      cp.courses.length
+        ? [h('ol', {}, cp.courses.map((c) => { const code = typeof c === 'string' ? c : c.code; return h('li', {}, h('strong', {}, code), ' ' + (names.get(code) || (c && c.name) || '')); })),
+          h('button', { class: 'btn', type: 'button', onclick: showMap }, 'Show on map')]
+        : h('p', { class: 'muted' }, 'Nothing left on the critical path.'));
+  }
+
+  function recCard(ctx, sum, doc) {
+    const nt = sum.nextTerm;
+    const settings = (UI.store && UI.store.loadSettings && UI.store.loadSettings()) || {};
+    const input = h('input', { type: 'number', min: String(MIN_CAP), max: String(MAX_CAP), step: '1', value: String(nt.cap || settings.creditCap || DEFAULT_CAP), id: 'ov-cap' });
+    let capMsg = null;
+    const vs = ctx.viewState('overview', {});
+    if (vs.capMsg) { capMsg = vs.capMsg; vs.capMsg = null; }
+    input.addEventListener('change', (e) => {
+      const r = parseCap((e.target || input).value);
+      if (UI.store && UI.store.saveSettings) UI.store.saveSettings({ creditCap: r.value });
+      vs.capMsg = r.valid ? null : 'Credit cap must be a whole number from ' + MIN_CAP + ' to ' + MAX_CAP + '; using ' + DEFAULT_CAP + '.';
+      ctx.render();
+    });
+    const real = nt.items.filter((i) => !i.placeholder);
+    const addCodes = (codes) => ctx.update(() => { if (!addToInterested(ctx.doc(), codes).length) return false; });
+    const interested = new Set((doc && doc.interested) || []);
+    return h('section', { class: 'card', 'aria-labelledby': 'ov-h-next' },
+      h('h2', { id: 'ov-h-next' }, 'Next term recommendation'),
+      h('div', { class: 'row ov-cap' }, h('label', { for: 'ov-cap' }, 'Credit cap'), input,
+        h('span', { class: 'muted' }, nt.credits + ' of ' + nt.cap + ' credits used')),
+      capMsg ? h('div', { class: 'msg', role: 'alert' }, capMsg) : null,
+      nt.items.length ? h('ul', { class: 'ov-rec' }, nt.items.map((i) => h('li', {},
+        h('strong', {}, i.code), ' ' + (i.name || ''),
+        i.tier ? h('span', { class: 'badge ' + i.tier }, TIER_LABEL[i.tier] || i.tier) : h('span', { class: 'badge' }, 'Elective slot'),
+        h('span', { class: 'muted' }, i.credits + ' cr'),
+        i.placeholder ? null : (interested.has(i.code) ? h('span', { class: 'muted' }, 'Added') : h('button', { class: 'btn', type: 'button', 'aria-label': 'Add ' + i.code + ' to plan', onclick: () => addCodes([i.code]) }, 'Add')),
+        h('span', { class: 'ov-why' }, i.reason || ''))))
+        : h('p', { class: 'muted' }, 'No available courses fit this term.'),
+      real.length ? h('button', { class: 'btn primary', type: 'button', onclick: () => addCodes(real.map((i) => i.code)) }, 'Add all to plan') : null,
+      h('p', { class: 'muted' }, 'Added courses are marked as interested; section planning happens in the Plan tab.'));
+  }
+
+  function slotsCard(ctx) {
+    const slots = ctx.status().slots || [];
+    if (!slots.length) return null;
+    return h('section', { class: 'card', 'aria-labelledby': 'ov-h-slots' },
+      h('h2', { id: 'ov-h-slots' }, 'Elective slots'),
+      slots.map((s) => {
+        const pct = s.total ? Math.round((s.filled / s.total) * 100) : 0;
+        return h('div', { class: 'ov-slot' },
+          h('div', {}, h('strong', {}, s.code), ' ' + (s.name || '') + ': ' + s.filled + ' / ' + s.total + ' credits'),
+          h('div', { class: 'ov-bar', role: 'img', 'aria-label': s.code + ' ' + s.filled + ' of ' + s.total + ' credits filled' }, pct ? h('div', { class: 'ov-seg-passed', style: 'width:' + pct + '%' }) : null));
+      }));
+  }
+
+  function warningsCard(ctx, sum) {
+    let limits = [];
+    try {
+      const C = ctx.C;
+      if (C && typeof C.examLimits === 'function') limits = C.examLimits(ctx.program(), ctx.doc(), undefined, undefined, ctx.core) || [];
+    } catch (err) { limits = []; }
+    const groups = warningGroups(sum, limits);
+    const total = groups.reduce((a, g) => a + g.items.length, 0);
+    if (!total) return null;
+    return h('section', { class: 'card', 'aria-labelledby': 'ov-h-warn' },
+      h('h2', { id: 'ov-h-warn' }, 'Warnings'),
+      h('details', {}, h('summary', {}, total + ' warning' + (total === 1 ? '' : 's')),
+        groups.map((g) => h('div', {}, h('h3', {}, g.title + ' (' + g.items.length + ')'), h('ul', { class: 'ov-list' }, g.items.map((x) => h('li', {}, x)))))));
+  }
+
+  function emptyCard(ctx) {
+    const importAction = UI.getDataActions().find((a) => a.id === 'import-grade-record');
+    const sample = () => {
+      const codes = sampleCodes(ctx.program());
+      if (!codes.length) return;
+      if (!confirm('Mark the first-semester required courses as passed with grade 80? This is sample data; use Reset progress (Data menu) to remove it.')) return;
+      ctx.update(() => {
+        const d = ctx.doc();
+        for (const code of codes) {
+          d.completed = d.completed.filter((e) => e.code !== code);
+          d.completed.push({ code, grade: 80, source: 'manual' });
+        }
+      });
+    };
+    return h('section', { class: 'card ov-empty', 'aria-labelledby': 'ov-h-empty' },
+      h('h2', { id: 'ov-h-empty' }, 'Nothing marked yet'),
+      h('p', {}, 'Pick your program, then mark what you\'ve passed on the Map, or import your grade record.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', type: 'button', onclick: () => ctx.navigate('map') }, 'Go to the Map'),
+        importAction ? h('button', { class: 'btn', type: 'button', onclick: () => importAction.run(ctx) }, 'Import grade record') : null,
+        h('button', { class: 'btn', type: 'button', onclick: sample }, 'Try with sample progress')),
+      h('p', { class: 'muted' }, 'Sample progress marks the first-semester required courses with grade 80 and is saved like real progress. Reset progress (Data menu) clears it.'));
+  }
+
+  function render(rootEl, ctx) {
+    injectStyle();
+    const doc = ctx.doc();
+    const sum = ctx.summary();
+    const empty = sum.credits.passed === 0 && !((doc && doc.completed) || []).length;
+    return h('div', { class: 'ov' },
+      h('h2', { class: 'ov-title' }, 'Overview: ' + ctx.program().name),
+      empty ? emptyCard(ctx) : null,
+      h('div', { class: 'ov-grid' }, statsCard(sum), gradeCard(sum), pathCard(ctx, sum)),
+      h('div', { style: 'margin-top:1rem' }, recCard(ctx, sum, doc), slotsCard(ctx), warningsCard(ctx, sum)));
+  }
+
+  UI.dashboard = { parseCap, barSegments, addToInterested, warningGroups, sampleCodes, indexValue, render, DEFAULT_CAP };
+  UI.registerView({ id: 'overview', label: 'Overview', order: 10, render });
 })(globalThis);
 
 /*
@@ -2928,19 +3217,38 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
   const KEY = 'pc/v2/exams';
 
   let cache = null;
+  let problems = [];
+  const FAIL_BANNER = { id: 'exams-save', kind: 'bad', text: 'Could not save exam definitions to browser storage (full or disabled). They are kept for this session only: export them (Data > Export exam definitions) to keep them.' };
+  /**
+   * Reads the stored definitions. Anything that is dropped (bad JSON, invalid definitions) is reported in
+   * `UI.exams.problems`, and a raw copy of the stored text is kept under <KEY>.invalid-<ts> before a later
+   * save() can overwrite it.
+   */
   function load() {
-    let parsed = null;
-    try { parsed = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) { parsed = null; }
-    const list = parsed && Array.isArray(parsed.exams) ? C.validateExams(parsed.exams).exams : [];
+    problems = [];
+    let text = null;
+    try { text = localStorage.getItem(KEY); } catch (_) { text = null; }
+    let list = [];
+    if (text != null) {
+      let parsed = null;
+      try { parsed = JSON.parse(text); } catch (_) { parsed = undefined; }
+      if (parsed && Array.isArray(parsed.exams)) {
+        const v = C.validateExams(parsed.exams);
+        list = v.exams;
+        if (v.errors.length) problems.push('Some saved exam definitions were invalid and ignored.', ...v.errors);
+      } else if (parsed !== null) problems.push('Saved exam definitions were unreadable and ignored.');
+      if (problems.length) { try { localStorage.setItem(KEY + '.invalid-' + Date.now(), text); } catch (_) { /* best effort */ } }
+    }
     cache = list; C.setExamDefs(list);
     return list;
   }
+  /** Returns false when storage refused the write (the definitions stay active in memory). */
   function save(list) {
     cache = C.validateExams(list).exams; C.setExamDefs(cache);
     try { localStorage.setItem(KEY, JSON.stringify(C.serializeExams(cache))); return true; } catch (_) { return false; }
   }
   const list = () => (cache || load());
-  UI.exams = { KEY, load, save, list, set: save };
+  UI.exams = { KEY, load, save, list, set: save, get problems() { return problems; }, FAIL_BANNER };
 
   const SOURCE_LABEL = { official: 'Official', 'student-reported': 'Student-reported', user: 'Mine' };
   const SOURCE_CLASS = { official: 'ok', 'student-reported': 'high', user: 'medium' };
@@ -2953,6 +3261,8 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     const defs = list();
     const st = ui.viewState('exams', { editing: null, draft: null, msg: null });
     const refresh = () => ui.update(() => {}, { persist: false });
+    // save + tell the user when storage refused (otherwise the definition silently vanishes on reload)
+    const persist = (next) => { const ok = save(next); if (ok) ui.removeBanner('exams-save'); else ui.addBanner(FAIL_BANNER); return ok; };
     const applicable = defs.filter((e) => C.examAppliesTo(e, program.id));
     const others = defs.filter((e) => !C.examAppliesTo(e, program.id));
     const passedRec = (id) => (doc.exams || []).find((r) => r.examId === id);
@@ -3015,7 +3325,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
           h('button', { class: 'btn', onclick: () => { st.editing = e.id; st.draft = draftFrom(e); st.msg = null; ui.render(); } }, 'Edit'),
           h('button', { class: 'btn danger', onclick: () => {
             if (!confirm('Delete the exam definition "' + e.name + '"? Passed records that reference it stop granting courses.')) return;
-            save(defs.filter((x) => x.id !== e.id)); refresh();
+            persist(defs.filter((x) => x.id !== e.id)); refresh();
           } }, 'Delete')));
     }
 
@@ -3062,9 +3372,10 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
         const r = C.validateExam(def, ctx);
         const errs = [...bandsParsed.errors, ...r.errors];
         if (errs.length) { st.msg = { kind: 'bad', text: 'Cannot save this exam.', list: errs }; return ui.render(); }
-        save(defs.some((x) => x.id === id) ? defs.map((x) => (x.id === id ? r.exam : x)) : [...defs, r.exam]);
+        const saved = persist(defs.some((x) => x.id === id) ? defs.map((x) => (x.id === id ? r.exam : x)) : [...defs, r.exam]);
         st.editing = null; st.draft = null;
-        st.msg = { kind: r.warnings.length ? '' : 'ok', text: 'Saved "' + name + '".', list: r.warnings };
+        st.msg = saved ? { kind: r.warnings.length ? '' : 'ok', text: 'Saved "' + name + '".', list: r.warnings }
+          : { kind: 'bad', text: '"' + name + '" is active for this session but could not be saved to browser storage; it will be gone after a reload.', list: r.warnings };
         refresh();
       };
       return h('div', { class: 'card' }, h('h3', {}, st.editing === 'new' ? 'Add exam' : 'Edit exam'),
@@ -3121,11 +3432,14 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       const f = input.files[0];
       input.remove();
       if (!f) return;
-      const r = C.parseExamsFile(await readFile(f), ctx.core);
+      let content;
+      try { content = await readFile(f); } catch (e) { ctx.state.message = { kind: 'bad', text: 'Could not read the file: ' + (e && e.message ? e.message : e) }; return ctx.render(); }
+      const r = C.parseExamsFile(content, ctx.core);
       if (!r.ok || !r.exams.length) { ctx.state.message = { kind: 'bad', text: r.errors[0] || 'No valid exam definitions found.', list: r.errors.slice(1) }; return ctx.render(); }
       const m = C.mergeExams(list(), r.exams);
-      save(m.exams);
-      ctx.state.message = { kind: r.errors.length || r.warnings.length ? '' : 'ok', text: 'Imported ' + r.exams.length + ' exam definition(s)' + (m.replaced.length ? ' (replaced: ' + m.replaced.join(', ') + ')' : '') + '. Review their sources before relying on them.', list: [...r.errors, ...r.warnings] };
+      const saved = save(m.exams);
+      if (saved) ctx.removeBanner('exams-save'); else ctx.addBanner(FAIL_BANNER);
+      ctx.state.message = { kind: !saved ? 'bad' : r.errors.length || r.warnings.length ? '' : 'ok', text: 'Imported ' + r.exams.length + ' exam definition(s)' + (m.replaced.length ? ' (replaced: ' + m.replaced.join(', ') + ')' : '') + '. Review their sources before relying on them.' + (saved ? '' : ' They could not be saved to browser storage and will be gone after a reload.'), list: [...r.errors, ...r.warnings] };
       ctx.update(() => {});
     });
     document.body.appendChild(input);
@@ -3155,7 +3469,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
   function htmlToText(html) {
     const doc = new DOMParser().parseFromString(String(html), 'text/html');
     doc.querySelectorAll('script,style').forEach((n) => n.remove());
-    const rows = [...doc.querySelectorAll('tr')];
+    const rows = [...doc.querySelectorAll('tr')].filter((tr) => !tr.querySelector('tr')); // innermost rows only: nested tables must not repeat their text
     if (rows.length) {
       return rows.map((tr) => [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()).join('\t')).filter((l) => l.replace(/\t/g, '').trim()).join('\n');
     }
@@ -3241,8 +3555,10 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       if (!st.text.trim()) { preview.replaceChildren(h('p', { class: 'muted' }, 'Nothing to preview yet.')); confirmBtn.disabled = true; return; }
       const info = h('p', { class: 'muted' }, 'Parser: ' + st.parsed.parser.label + (st.parserId ? '' : ' (detected, ' + Math.round(st.parsed.confidence * 100) + '% confidence)') + ' · passing grade ' + a.passingGrade + (st.parsed.skipped.length ? ' · ' + st.parsed.skipped.length + ' header line(s) skipped' : ''));
       const groups = BUCKETS.map(([k, label, hint]) => h('details', { open: k !== 'failed' && a.counts[k] > 0 },
-        h('summary', {}, h('strong', {}, label), ' (' + a.counts[k] + ') ', h('span', { class: 'muted' }, hint)),
-        a.counts[k] ? h('ul', {}, a.buckets[k].slice(0, 200).map((it) => itemView(k, it))) : null));
+        h('summary', {}, h('strong', {}, label), ' (' + a.counts[k] + ') ', h('span', { class: 'muted' }, hint + (k === 'fuzzy' && a.counts[k] ? ' Matches of ' + Math.round(C.RECORD_AUTO_ACCEPT * 100) + '% or more are pre-accepted: untick any that are wrong.' : ''))),
+        // every fuzzy row stays visible and toggleable (auto-accepted ones are imported); other buckets are capped for speed
+        a.counts[k] ? h('ul', {}, (k === 'fuzzy' ? a.buckets[k] : a.buckets[k].slice(0, 200)).map((it) => itemView(k, it))) : null,
+        k !== 'fuzzy' && a.counts[k] > 200 ? h('p', { class: 'muted' }, 'Showing the first 200 of ' + a.counts[k] + '; the rest are treated the same way.') : null));
       preview.replaceChildren(info, ...groups);
       update();
     }
@@ -3262,7 +3578,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       let stats = null;
       ctx.update((s) => {
         const id = s.store.current;
-        const res = C.applyRecordEntries(s.store.docs[id], entries, st.policy);
+        const res = C.applyRecordEntries(ctx.doc(id), entries, st.policy); // ctx.doc hydrates/creates a missing doc
         s.store.docs[id] = res.doc; stats = res.stats;
         const list = [];
         if (counts.needsMappingSkipped) list.push(counts.needsMappingSkipped + ' letter-graded course(s) skipped (needs mapping).');
@@ -3310,30 +3626,1064 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
 })(globalThis);
 
 /*
- * Pensum Comparator UI / map (STUB).
+ * Pensum Comparator UI / map: the "Map" view (order 20), the visual pensum.
  *
- * Owner: T5u.
- * Future contents: Map visualizer (semester columns of course cards, state colors + icons, prerequisite links,
- * critical path, credits-by-semester strip). Registers a view with
- * PensumUI.registerView({ id: 'map', label: 'Map', order: 20, render }).
- * Tests: tests/map.test.mjs (own tests file). Load order: after dom/registry/store, before app.js.
+ * Owner: T5u. Docs: docs/map.md. Tests: tests/map.test.mjs. Load order: after dom/registry/store, before app.js.
+ * Registers PensumUI.registerView({ id: 'map', label: 'Map', order: 20 }).
+ * Exports PensumUI.map: the DOM-free logic (buildModel, linkSets, navigate, filterMatch, panelInfo,
+ * creditsStrip, stateOf, ...) so it can be tested in Node, plus `render`.
+ *
+ * Contract with the marker (T7u): the map never changes pass state. It emits on ctx:
+ *   'course:activate' {code, shiftKey, altKey, source:'map', intent:'select'|'toggle'|'details', key?}
+ *   'semester:menu'   {semester, codes, anchor}
+ * Cards: [data-code] [data-state] role="gridcell", inside [data-semester] role="row", inside
+ * [data-map-grid] role="grid". Roving tabindex (one card has tabindex 0).
  */
 (function (root) {
   'use strict';
-  const UI = root.PensumUI = root.PensumUI || {}; // eslint-disable-line no-unused-vars
+  const UI = root.PensumUI = root.PensumUI || {};
+
+  // ---------------------------------------------------------------------------------------------
+  // Pure logic (no DOM)
+  // ---------------------------------------------------------------------------------------------
+
+  const STATE_LABEL = {
+    passed: 'Passed', convalidated: 'Convalidated', exam: 'Passed by exam', available: 'Available',
+    blocked: 'Blocked', 'in-plan': 'In plan', failed: 'Failed',
+  };
+  const STATE_ICON = { passed: '✓', convalidated: '⇄', exam: '✎', available: '▶', blocked: '⊘', 'in-plan': '◆', failed: '!' };
+  const STATES = Object.keys(STATE_LABEL);
+  const DONE_STATES = ['passed', 'convalidated', 'exam'];
+  const isDone = (s) => DONE_STATES.includes(s);
+  const TIER_LETTER = { critical: 'C', high: 'H', medium: 'M', terminal: 'T' };
+  const TIER_NAME = { critical: 'Critical', high: 'High', medium: 'Medium', terminal: 'Terminal' };
+  const FILTERS = [['all', 'All'], ['available', 'Available'], ['blocked', 'Blocked'], ['remaining', 'Remaining']];
+
+  const isSlot = (c) => c.kind === 'elective-slot';
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+  /** All|Available|Blocked|Remaining filter. Slots count as remaining while open. */
+  function filterMatch(card, filter) {
+    if (!filter || filter === 'all') return true;
+    if (filter === 'available') return !isDone(card.state) && !!card.available;
+    if (filter === 'blocked') return card.state === 'blocked';
+    if (filter === 'remaining') return !isDone(card.state);
+    return true;
+  }
+
+  /**
+   * Visible state of a course. Priority: done (passed / convalidated / exam) > failed > in-plan > available > blocked.
+   * `entries` must be the effective completed list (ctx.completed(), exam grants included).
+   */
+  function stateOf(row, ctx) {
+    const { C, coreCtx, entries, passingGrade, planned } = ctx;
+    const code = row.code;
+    const equiv = (e) => coreCtx.equivalent(e.code, code);
+    if (row.status === 'passed') {
+      const own = entries.filter((e) => equiv(e) && C.passingEntries([e], passingGrade).size > 0);
+      const via = new Set(own.map((e) => e.via || 'passed'));
+      if (via.has('passed')) return 'passed';
+      if (via.has('convalidated')) return 'convalidated';
+      if (via.has('exam')) return 'exam';
+      return 'passed';
+    }
+    const attempted = entries.some((e) => equiv(e) && e.via !== 'exam' && e.via !== 'convalidated' && (e.invalid || (e.grade !== null && e.grade !== undefined && e.grade !== '')));
+    if (attempted) return 'failed';
+    if (planned.has(code)) return 'in-plan';
+    return row.status === 'available' ? 'available' : 'blocked';
+  }
+
+  function prereqGroups(C, course) {
+    if (course.prereq) return course.prereq;
+    return C.parsePrereq(course.prereqRaw);
+  }
+
+  /**
+   * Builds everything the view needs from the program and its status.
+   * input: { C, coreCtx, program, status, entries, plan, interested, passingGrade, critical? }
+   * Returns { columns, cards (Map code -> card), edges, parents, children, critical:{courses,length}, strip }.
+   */
+  function buildModel(input) {
+    const { C, coreCtx, program, status } = input;
+    const entries = input.entries || [];
+    const passingGrade = input.passingGrade;
+    const planned = new Set();
+    for (const s of (input.plan && input.plan.sections) || []) if (s && s.courseCode) planned.add(C.normCode(s.courseCode));
+    if (!planned.size) for (const c of input.interested || []) planned.add(C.normCode(c));
+    const sctx = { C, coreCtx, entries, passingGrade, planned };
+
+    const rowByCode = new Map(status.rows.map((r) => [r.code, r]));
+    const cards = new Map();
+    for (const r of status.rows) {
+      const c = r.course;
+      cards.set(r.code, {
+        code: r.code, displayCode: c.displayCode || C.displayCode(r.code), name: c.name, credits: c.credits,
+        kind: c.kind, semester: c.semester, tier: r.tier, state: stateOf(r, sctx), available: r.status === 'available',
+        slot: false, row: r,
+      });
+    }
+
+    // Edges: prerequisite token -> course (through equivalence, same program).
+    const parents = new Map(), children = new Map();
+    for (const code of rowByCode.keys()) { parents.set(code, new Set()); children.set(code, new Set()); }
+    const edges = [];
+    for (const r of status.rows) {
+      for (const group of prereqGroups(C, r.course).groups) {
+        for (const tok of group) {
+          for (const p of coreCtx.eqOf(tok)) {
+            if (p === r.code || !rowByCode.has(p) || parents.get(r.code).has(p)) continue;
+            parents.get(r.code).add(p); children.get(p).add(r.code);
+            edges.push({ from: p, to: r.code });
+          }
+        }
+      }
+    }
+
+    // Columns: numeric semesters, then electives (slots + touched electives), thesis, other.
+    const numeric = new Map(), electives = [], thesis = [], other = [];
+    for (const card of cards.values()) {
+      if (card.kind === 'thesis' || card.semester === 'thesis') thesis.push(card);
+      else if (card.kind === 'elective') { if (card.state !== 'available' && card.state !== 'blocked') electives.push(card); }
+      else if (typeof card.semester === 'number') { if (!numeric.has(card.semester)) numeric.set(card.semester, []); numeric.get(card.semester).push(card); }
+      else other.push(card);
+    }
+    const order = (a, b) => cmp(a.code, b.code);
+    const columns = [...numeric.keys()].sort((a, b) => a - b).map((n) => ({
+      key: 's' + n, semester: n, label: 'Semester ' + n, cards: numeric.get(n).sort(order),
+    }));
+    const slotCards = (status.slots || []).map((s) => ({
+      code: s.code, displayCode: C.displayCode(s.code), name: s.name, credits: s.total, kind: 'elective-slot', semester: 'electives',
+      tier: null, state: s.filled >= s.total ? 'passed' : 'available', available: s.filled < s.total, slot: true,
+      filled: s.filled, slotType: s.slotType, courses: s.courses, row: null,
+    }));
+    for (const s of slotCards) cards.set(s.code, s);
+    const elective = [...slotCards, ...electives.sort(order)];
+    if (elective.length) columns.push({ key: 'electives', semester: 'electives', label: 'Electives', cards: elective });
+    if (other.length) columns.push({ key: 'other', semester: 'other', label: 'Other', cards: other.sort(order) });
+    if (thesis.length) columns.push({ key: 'thesis', semester: 'thesis', label: 'Thesis', cards: thesis.sort(order) });
+
+    let critical = input.critical;
+    if (!critical && C.criticalPath) critical = C.criticalPath(program, status, { ctx: coreCtx });
+    critical = critical || { length: 0, courses: [] };
+
+    return { columns, cards, edges, parents, children, critical, strip: creditsStrip(columns) };
+  }
+
+  /** Credits per column: passed-ish vs total. Slots contribute their filled credits. */
+  function creditsStrip(columns) {
+    return columns.map((col) => {
+      let total = 0, passed = 0;
+      for (const c of col.cards) {
+        total += c.credits || 0;
+        if (c.slot) passed += Math.min(c.filled || 0, c.credits || 0);
+        else if (isDone(c.state)) passed += c.credits || 0;
+      }
+      return { key: col.key, label: col.label, passed, total, remaining: total - passed };
+    });
+  }
+
+  /** Ancestors (transitive prerequisites), descendants (transitive unlocks) and the edges between them. */
+  function linkSets(model, code) {
+    const walk = (map) => {
+      const seen = new Set(), stack = [...(map.get(code) || [])];
+      while (stack.length) {
+        const n = stack.pop();
+        if (seen.has(n) || n === code) continue;
+        seen.add(n);
+        for (const m of map.get(n) || []) stack.push(m);
+      }
+      return seen;
+    };
+    const ancestors = walk(model.parents), descendants = walk(model.children);
+    const edges = [];
+    for (const e of model.edges) {
+      if (ancestors.has(e.from) && (ancestors.has(e.to) || e.to === code)) edges.push({ ...e, kind: 'anc' });
+      else if (descendants.has(e.to) && (descendants.has(e.from) || e.from === code)) edges.push({ ...e, kind: 'desc' });
+    }
+    return { ancestors, descendants, edges };
+  }
+
+  /** Consecutive pairs of the critical path as edges. */
+  function criticalEdges(model) {
+    const cs = model.critical.courses || [];
+    const out = [];
+    for (let i = 1; i < cs.length; i++) out.push({ from: cs[i - 1], to: cs[i], kind: 'crit' });
+    return out;
+  }
+
+  /**
+   * Keyboard navigation over visible columns. `grid` is an array of arrays of codes (visible cards only).
+   * Left/Right change column (row index clamped), Up/Down move inside it, Home/End jump in the column.
+   */
+  function navigate(grid, from, key) {
+    const cols = grid.filter((c) => c.length);
+    let ci = cols.findIndex((c) => c.includes(from));
+    if (ci < 0) return cols.length ? cols[0][0] : null;
+    let ri = cols[ci].indexOf(from);
+    if (key === 'ArrowLeft') ci = Math.max(0, ci - 1);
+    else if (key === 'ArrowRight') ci = Math.min(cols.length - 1, ci + 1);
+    else if (key === 'ArrowUp') ri = Math.max(0, ri - 1);
+    else if (key === 'ArrowDown') ri = Math.min(cols[ci].length - 1, ri + 1);
+    else if (key === 'Home') ri = 0;
+    else if (key === 'End') ri = cols[ci].length - 1;
+    else return from;
+    return cols[ci][Math.min(ri, cols[ci].length - 1)];
+  }
+
+  /** Human-readable data for the info panel of one card. */
+  function panelInfo(model, code, ctx) {
+    const { C, coreCtx, passed } = ctx;
+    const card = model.cards.get(code);
+    if (!card) return null;
+    const nameOf = (c) => { const i = coreCtx.courseInfo(c); return i ? i.name : ''; };
+    const info = { code, displayCode: card.displayCode, name: card.name, state: card.state, credits: card.credits, tier: card.tier, slot: card.slot, prereqs: [], all: false, missing: '', unlocks: [], unlocksTotal: 0 };
+    if (card.slot) {
+      info.slotText = card.filled + ' / ' + card.credits + ' credits' + (card.courses && card.courses.length ? ' (' + card.courses.join(', ') + ')' : '');
+      return info;
+    }
+    const row = card.row;
+    const course = row.course;
+    const p = prereqGroups(C, course);
+    info.all = !!p.all;
+    info.prereqs = p.groups.map((g) => g.map((tok) => ({ code: tok, name: nameOf(tok), done: coreCtx.anyIn(tok, passed) })));
+    info.missing = C.formatMissing(row.missingGroups, row.missingAll);
+    info.unlocks = [...(model.children.get(code) || [])].sort().map((c) => ({ code: c, name: (model.cards.get(c) || {}).name || '' }));
+    info.unlocksTotal = linkSets(model, code).descendants.size;
+    return info;
+  }
+
+  const cardLabel = (card) => card.displayCode + ' ' + card.name + ', ' + STATE_LABEL[card.state] + ', ' + card.credits + ' credits';
+
+  // ---------------------------------------------------------------------------------------------
+  // Styles (injected once, scoped under .pm)
+  // ---------------------------------------------------------------------------------------------
+
+  const CSS = `
+.pm{--pm-col:11.5rem;--pm-gap:.7rem;--pm-sel:var(--accent);--pm-crit:var(--accent);display:flex;gap:1rem;align-items:flex-start}
+.pm-main{flex:1;min-width:0}
+.pm-bar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin:0 0 .6rem}
+.pm-chips{display:flex;gap:.3rem;flex-wrap:wrap}
+.pm-chip,.pm-toggle{font:inherit;font-size:.85rem;padding:.25rem .65rem;border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;cursor:pointer}
+.pm-chip[aria-pressed=true],.pm-toggle[aria-pressed=true]{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.pm-chip:focus-visible,.pm-toggle:focus-visible,.pm-card:focus-visible,.pm-menu:focus-visible,.pm-close:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.pm-legend{display:flex;flex-wrap:wrap;gap:.25rem .9rem;font-size:.8rem;color:var(--muted);margin:0 0 .6rem;padding:0;list-style:none}
+.pm-legend .pm-ico{margin-right:.25rem}
+.pm-board{overflow-x:auto;padding:.25rem .25rem .5rem;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.pm-canvas{position:relative;display:inline-block;min-width:100%}
+.pm-grid{display:flex;gap:var(--pm-gap);align-items:flex-start;position:relative;z-index:1}
+.pm-col{width:var(--pm-col);flex:0 0 var(--pm-col);display:flex;flex-direction:column;gap:.5rem}
+.pm-head{display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:.85rem;padding:.1rem .2rem}
+.pm-menu{font:inherit;border:1px solid transparent;background:transparent;color:var(--muted);border-radius:6px;cursor:pointer;padding:.05rem .4rem;line-height:1.2}
+.pm-menu:hover{border-color:var(--border);color:var(--text)}
+.pm-card{position:relative;display:block;text-align:left;padding:.4rem .5rem .4rem .55rem;border:1px solid var(--border);border-left-width:5px;border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer;min-height:4.4rem;transition:opacity .15s,box-shadow .15s}
+.pm-top{display:flex;align-items:center;gap:.35rem;font-size:.78rem}
+.pm-code{font-weight:700;font-size:.85rem;letter-spacing:.01em}
+.pm-cr{margin-left:auto;color:var(--muted)}
+.pm-badge{display:inline-block;min-width:1.3rem;text-align:center;font-size:.7rem;font-weight:700;border-radius:4px;border:1px solid currentColor;padding:0 .2rem}
+.pm-badge.critical{color:var(--critical)}.pm-badge.high{color:var(--high)}.pm-badge.medium{color:var(--medium)}.pm-badge.terminal{color:var(--terminal)}
+.pm-name{font-size:.8rem;line-height:1.25;margin:.2rem 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pm-st{display:flex;align-items:center;gap:.3rem;font-size:.74rem;color:var(--muted)}
+.pm-ico{display:inline-flex;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border-radius:50%;border:1.5px solid currentColor;font-size:.7rem;font-weight:700;line-height:1}
+.pm-sbtn{cursor:pointer}
+.pm-card[data-state=passed]{border-left-color:var(--ok);background:var(--ok-bg)}.pm-card[data-state=passed] .pm-st{color:var(--ok)}
+.pm-card[data-state=convalidated]{border-left-color:var(--ok);background:var(--ok-bg);border-style:solid dashed solid solid}.pm-card[data-state=convalidated] .pm-st{color:var(--ok)}
+.pm-card[data-state=exam]{border-left-color:var(--ok);background:var(--ok-bg);border-style:solid double solid solid;border-right-width:4px}.pm-card[data-state=exam] .pm-st{color:var(--ok)}
+.pm-card[data-state=available]{border-left-color:var(--accent)}.pm-card[data-state=available] .pm-st{color:var(--accent)}
+.pm-card[data-state=blocked]{border-left-color:var(--muted);background:repeating-linear-gradient(135deg,transparent 0 6px,var(--border) 6px 7px),var(--panel);color:var(--muted)}
+.pm-card[data-state=in-plan]{border-left-color:var(--warn);background:var(--warn-bg)}.pm-card[data-state=in-plan] .pm-st{color:var(--warn)}
+.pm-card[data-state=failed]{border-left-color:var(--bad);background:var(--bad-bg)}.pm-card[data-state=failed] .pm-st{color:var(--bad)}
+.pm-card.pm-dim,.pm-card.pm-off{opacity:.3}
+.pm-card.pm-anc{box-shadow:0 0 0 2px var(--accent)}
+.pm-card.pm-desc{outline:2px dashed var(--accent);outline-offset:1px}
+.pm-card.pm-sel{box-shadow:0 0 0 3px var(--pm-sel)}
+.pm-card.pm-crit{box-shadow:0 0 0 2px var(--pm-crit)}
+.pm-strip{display:flex;gap:var(--pm-gap);margin-top:.6rem;font-size:.72rem;color:var(--muted)}
+.pm-strip>div{width:var(--pm-col);flex:0 0 var(--pm-col)}
+.pm-meter{height:.5rem;border-radius:4px;background:var(--border);overflow:hidden;margin-bottom:.15rem}
+.pm-meter>span{display:block;height:100%;background:var(--ok)}
+.pm-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}
+.pm-links path{fill:none;stroke-width:2;stroke:var(--accent)}
+.pm-links path.desc{stroke-dasharray:6 4;opacity:.85}
+.pm-links path.crit{stroke:var(--pm-crit);stroke-width:3}
+.pm-side{flex:0 0 17rem;position:sticky;top:.5rem;border:1px solid var(--border);border-radius:10px;background:var(--panel);padding:.7rem .8rem;font-size:.85rem}
+.pm-side h3{margin:0 0 .3rem;font-size:1rem}
+.pm-side ul{margin:.2rem 0 .5rem;padding-left:1.1rem}
+.pm-side .pm-hint{color:var(--muted)}
+.pm-side .done{color:var(--ok)}
+.pm-close{float:right;font:inherit;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:6px;cursor:pointer;padding:0 .45rem}
+@media (max-width:719px){
+.pm{flex-direction:column;align-items:stretch}
+.pm-main{width:100%}
+.pm-board{scroll-snap-type:x mandatory;width:100%}
+.pm-col{scroll-snap-align:start;--pm-col:78vw}
+.pm-grid,.pm-strip{--pm-col:78vw}
+.pm-links{display:none}
+.pm-side{position:fixed;left:0;right:0;bottom:0;top:auto;flex:none;border-radius:12px 12px 0 0;max-height:45vh;overflow:auto;z-index:20;box-shadow:0 -4px 16px rgba(0,0,0,.25)}
+.pm-side.pm-empty{display:none}
+}
+@media (prefers-reduced-motion:reduce){.pm-card{transition:none}}
+`;
+
+  function injectStyle() {
+    if (typeof document === 'undefined' || !document.head || !document.head.appendChild) return;
+    if (document.querySelector && document.querySelector('style[data-module="map"]')) return;
+    const st = document.createElement('style');
+    st.setAttribute('data-module', 'map');
+    st.textContent = CSS;
+    document.head.appendChild(st);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // View
+  // ---------------------------------------------------------------------------------------------
+
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  let observer = null;     // ResizeObserver of the current render
+  let redrawCurrent = null; // window-resize hook of the current render
+  let resizeBound = false;
+  const bound = new WeakSet(); // contexts already listening for map:showCriticalPath
+
+  /** The dashboard navigates to the map and then emits this: switch the critical path on and re-render. */
+  function bindShowCritical(ctx) {
+    if (typeof ctx.on !== 'function' || bound.has(ctx)) return;
+    bound.add(ctx);
+    ctx.on('map:showCriticalPath', () => {
+      const vs = ctx.viewState('map', { programId: null, selected: null, filter: 'all', showCritical: false, focusCode: null, hasFocus: false });
+      vs.showCritical = true; vs.selected = null;
+      if (typeof ctx.render === 'function') ctx.render();
+    });
+  }
+
+  function render(rootEl, ctx) {
+    const { h } = UI;
+    injectStyle();
+    bindShowCritical(ctx);
+    const program = ctx.program();
+    const vs = ctx.viewState('map', { programId: null, selected: null, filter: 'all', showCritical: false, focusCode: null, hasFocus: false });
+    if (vs.programId !== program.id) Object.assign(vs, { programId: program.id, selected: null, focusCode: null, hasFocus: false });
+
+    const C = ctx.C, coreCtx = ctx.core;
+    const status = ctx.status();
+    const doc = ctx.doc();
+    const passed = ctx.passed();
+    const model = buildModel({
+      C, coreCtx, program, status, entries: ctx.completed(), plan: doc.plan, interested: doc.interested, passingGrade: doc.passingGrade,
+    });
+    const pinfo = { C, coreCtx, passed };
+    if (vs.selected && !model.cards.has(vs.selected)) vs.selected = null;
+
+    const els = new Map();   // code -> card element
+    let hover = null;
+    let focusInside = false;
+    const emit = (code, intent, e) => {
+      const card = model.cards.get(code);
+      if (!card || card.slot) return;
+      const p = { code, shiftKey: !!(e && e.shiftKey), altKey: !!(e && e.altKey), source: 'map', intent };
+      if (e && e.key) p.key = e.key;
+      ctx.emit('course:activate', p);
+    };
+
+    const visibleGrid = () => model.columns.map((col) => col.cards.filter((c) => filterMatch(c, vs.filter)).map((c) => c.code));
+    const activeCode = () => hover || (focusInside ? vs.focusCode : null) || vs.selected;
+
+    // ---- card ----
+    function cardEl(card) {
+      const slot = card.slot;
+      const stateBtn = h('span', { class: 'pm-ico pm-sbtn', 'data-action': 'toggle-state', 'aria-hidden': 'true', title: slot ? '' : 'Toggle passed' }, STATE_ICON[card.state]);
+      const stateText = slot ? (card.state === 'passed' ? 'Complete' : 'Open') + ' ' + card.filled + '/' + card.credits : STATE_LABEL[card.state];
+      const el = h('div', {
+        class: 'pm-card', role: 'gridcell', tabindex: '-1', 'data-code': card.code, 'data-state': card.state,
+        'aria-label': cardLabel(card), 'aria-selected': 'false',
+        onclick: (e) => {
+          if (e.target && e.target.closest && e.target.closest('[data-action="toggle-state"]') && !slot) { select(card.code); emit(card.code, 'toggle', e); return; }
+          vs.focusCode = card.code;
+          select(card.code);
+          emit(card.code, e.shiftKey ? 'details' : 'select', e);
+        },
+        ondblclick: (e) => emit(card.code, 'toggle', e),
+        onmouseenter: () => { hover = card.code; refresh(); },
+        onmouseleave: () => { if (hover === card.code) { hover = null; refresh(); } },
+        onfocus: () => { focusInside = true; vs.hasFocus = true; vs.focusCode = card.code; refresh(); },
+        onblur: () => {
+          // Re-rendering removes the focused node; keep the flag then so focus can be restored.
+          const g = gridEl;
+          if (typeof setTimeout === 'function') setTimeout(() => { if (g.isConnected !== false && !(g.contains && g.contains(document.activeElement))) { focusInside = false; vs.hasFocus = false; refresh(); } }, 0);
+        },
+        onkeydown: (e) => onKey(card, e),
+      },
+        h('div', { class: 'pm-top' },
+          h('span', { class: 'pm-code' }, card.displayCode),
+          card.tier ? h('span', { class: 'pm-badge ' + card.tier, title: TIER_NAME[card.tier] + ' importance', 'aria-hidden': 'true' }, TIER_LETTER[card.tier]) : null,
+          h('span', { class: 'pm-cr' }, card.credits + ' cr')),
+        h('div', { class: 'pm-name', title: card.name }, card.name),
+        h('div', { class: 'pm-st' }, stateBtn, h('span', { class: 'pm-stt' }, stateText)));
+      els.set(card.code, el);
+      return el;
+    }
+
+    function onKey(card, e) {
+      const k = e.key;
+      if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown' || k === 'Home' || k === 'End') {
+        e.preventDefault && e.preventDefault();
+        const next = navigate(visibleGrid(), card.code, k);
+        if (next && next !== card.code) focusCard(next);
+      } else if (k === ' ' || k === 'Spacebar' || k === 'Enter') {
+        e.preventDefault && e.preventDefault();
+        select(card.code);
+        emit(card.code, 'toggle', { key: k === 'Spacebar' ? ' ' : k, shiftKey: e.shiftKey, altKey: e.altKey });
+      } else if (k === 'Escape' || k === 'Esc') {
+        select(null);
+      }
+    }
+
+    function focusCard(code) {
+      vs.focusCode = code;
+      const el = els.get(code);
+      if (!el) return;
+      refresh();
+      if (el.focus) el.focus({ preventScroll: false });
+    }
+
+    function select(code) {
+      vs.selected = code;
+      refresh();
+      renderPanel();
+    }
+
+    // ---- structure ----
+    const columnEls = model.columns.map((col) => {
+      const numeric = typeof col.semester === 'number';
+      const head = h('div', { class: 'pm-head', role: 'rowheader' },
+        h('span', {}, col.label),
+        numeric ? h('button', {
+          type: 'button', class: 'pm-menu', 'data-action': 'semester-menu', 'aria-label': col.label + ' actions', 'aria-haspopup': 'menu', title: 'Semester actions',
+          onclick: (e) => ctx.emit('semester:menu', { semester: col.semester, codes: col.cards.filter((c) => !c.slot).map((c) => c.code), anchor: e.currentTarget || e.target }),
+        }, '⋯') : null);
+      return h('div', { class: 'pm-col', role: 'row', 'data-semester': String(col.semester), 'aria-label': col.label }, head, col.cards.map(cardEl));
+    });
+    const gridEl = h('div', { class: 'pm-grid', role: 'grid', 'data-map-grid': '', 'aria-label': 'Pensum map, ' + program.name }, columnEls);
+    const svg = typeof document.createElementNS === 'function' ? document.createElementNS(SVGNS, 'svg') : h('svg', {});
+    svg.setAttribute('class', 'pm-links'); svg.setAttribute('aria-hidden', 'true');
+    const canvas = h('div', { class: 'pm-canvas' }, svg, gridEl,
+      h('div', { class: 'pm-strip', 'aria-label': 'Credits by semester' }, model.strip.map((s) => h('div', { title: s.label + ': ' + s.passed + ' of ' + s.total + ' credits passed' },
+        h('div', { class: 'pm-meter' }, h('span', { style: 'width:' + (s.total ? Math.round((s.passed / s.total) * 100) : 0) + '%' })),
+        s.passed + ' / ' + s.total + ' cr'))));
+    const board = h('div', { class: 'pm-board', onclick: (e) => { if (e.target === board || e.target === canvas || e.target === gridEl) select(null); } }, canvas);
+
+    // ---- toolbar ----
+    const chips = FILTERS.map(([id, label]) => h('button', {
+      type: 'button', class: 'pm-chip', 'data-filter': id, 'aria-pressed': String(vs.filter === id),
+      onclick: () => { vs.filter = id; syncChips(); refresh(); },
+    }, label));
+    const syncChips = () => FILTERS.forEach(([id], i) => chips[i].setAttribute('aria-pressed', String(vs.filter === id)));
+    const critLabel = 'Show critical path' + (model.critical.length ? ' (' + model.critical.length + ' semester' + (model.critical.length === 1 ? '' : 's') + ')' : '');
+    const critBtn = h('button', {
+      type: 'button', class: 'pm-toggle', 'data-action': 'critical-path', 'aria-pressed': String(vs.showCritical),
+      title: 'Longest chain of prerequisites still to pass: the minimum number of semesters left',
+      onclick: () => { vs.showCritical = !vs.showCritical; critBtn.setAttribute('aria-pressed', String(vs.showCritical)); refresh(); },
+    }, critLabel);
+    const legend = h('ul', { class: 'pm-legend', 'aria-label': 'Legend' },
+      STATES.map((s) => h('li', {}, h('span', { class: 'pm-ico' }, STATE_ICON[s]), STATE_LABEL[s])),
+      Object.keys(TIER_LETTER).map((t) => h('li', {}, h('span', { class: 'pm-badge ' + t }, TIER_LETTER[t]), ' ' + TIER_NAME[t])));
+    const side = h('aside', { class: 'pm-side pm-empty', 'aria-live': 'polite', 'aria-label': 'Course details' });
+    const main = h('div', { class: 'pm-main' },
+      h('div', { class: 'pm-bar' }, h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Filter courses' }, chips), critBtn),
+      legend, board);
+    const wrap = h('div', { class: 'pm' }, main, side);
+
+    // ---- info panel ----
+    function renderPanel() {
+      const info = vs.selected ? panelInfo(model, vs.selected, pinfo) : null;
+      side.className = 'pm-side' + (info ? '' : ' pm-empty');
+      if (!info) { side.replaceChildren(h('p', { class: 'pm-hint' }, 'Select a course to see its prerequisites and what it unlocks. Hover or focus a course to draw its links.')); return; }
+      const parts = [
+        h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Close details', onclick: () => select(null) }, '×'),
+        h('h3', {}, info.displayCode + ' ' + info.name),
+        h('p', {}, STATE_LABEL[info.state] + ' · ' + info.credits + ' credits' + (info.tier ? ' · ' + TIER_NAME[info.tier] + ' importance' : '')),
+      ];
+      if (info.slot) parts.push(h('p', {}, 'Elective slot: ' + info.slotText));
+      else {
+        if (info.state === 'blocked' && info.missing) parts.push(h('p', { class: 'pm-miss' }, 'Blocked: ' + info.missing + '.'));
+        parts.push(h('b', {}, 'Prerequisites'));
+        parts.push(info.prereqs.length || info.all
+          ? h('ul', {}, info.prereqs.map((g) => h('li', {}, g.map((t, i) => [i ? ' or ' : '', h('span', { class: t.done ? 'done' : '' }, (t.done ? '✓ ' : '') + t.code + (t.name ? ' ' + t.name : ''))]))),
+            info.all ? h('li', {}, 'All required courses and elective slots') : null)
+          : h('p', { class: 'pm-hint' }, 'None'));
+        parts.push(h('b', {}, 'Unlocks' + (info.unlocksTotal ? ' (' + info.unlocks.length + ' direct, ' + info.unlocksTotal + ' in total)' : '')));
+        parts.push(info.unlocks.length ? h('ul', {}, info.unlocks.map((u) => h('li', {}, u.code + ' ' + u.name))) : h('p', { class: 'pm-hint' }, 'Nothing depends on it'));
+      }
+      side.replaceChildren(...parts);
+    }
+
+    // ---- highlight, filter, roving tabindex, links ----
+    function refresh() {
+      const code = activeCode();
+      const sets = code && model.cards.has(code) && !model.cards.get(code).slot ? linkSets(model, code) : null;
+      const crit = vs.showCritical && !sets ? new Set(model.critical.courses) : null;
+      const visible = visibleGrid();
+      const visSet = new Set([].concat(...visible));
+      let rove = vs.focusCode && visSet.has(vs.focusCode) ? vs.focusCode : (vs.selected && visSet.has(vs.selected) ? vs.selected : (visible.find((c) => c.length) || [])[0]);
+      for (const [c, el] of els) {
+        const off = !visSet.has(c);
+        const cls = ['pm-card'];
+        if (off) cls.push('pm-off');
+        if (sets) {
+          if (c === code) cls.push('pm-focus');
+          else if (sets.ancestors.has(c)) cls.push('pm-anc');
+          else if (sets.descendants.has(c)) cls.push('pm-desc');
+          else cls.push('pm-dim');
+        } else if (crit && crit.has(c)) cls.push('pm-crit');
+        if (c === vs.selected) cls.push('pm-sel');
+        el.className = cls.join(' ');
+        el.setAttribute('tabindex', c === rove && !off ? '0' : '-1');
+        el.setAttribute('aria-selected', String(c === vs.selected));
+      }
+      vs.rove = rove;
+      const edges = sets ? sets.edges : vs.showCritical ? criticalEdges(model) : [];
+      scheduleDraw(edges);
+    }
+
+    // Measure everything first, then write the paths (no interleaved reads/writes).
+    let pendingEdges = [];
+    let frame = 0;
+    function scheduleDraw(edges) {
+      pendingEdges = edges;
+      if (typeof requestAnimationFrame !== 'function') return;
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; draw(pendingEdges); });
+    }
+    function draw(edges) {
+      if (!canvas.getBoundingClientRect || canvas.isConnected === false) return;
+      const base = canvas.getBoundingClientRect();
+      const rects = new Map();
+      const need = new Set();
+      edges.forEach((e) => { need.add(e.from); need.add(e.to); });
+      for (const c of need) {
+        const el = els.get(c);
+        if (el && !String(el.className).includes('pm-off')) { const r = el.getBoundingClientRect(); rects.set(c, { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top, b: r.bottom - base.top }); }
+      }
+      const paths = [];
+      for (const e of edges) {
+        const a = rects.get(e.from), b = rects.get(e.to);
+        if (!a || !b) continue;
+        paths.push({ d: linkPath(a, b), kind: e.kind });
+      }
+      svg.replaceChildren(...paths.map((p) => {
+        const el = document.createElementNS(SVGNS, 'path');
+        el.setAttribute('d', p.d); el.setAttribute('class', p.kind);
+        return el;
+      }));
+    }
+    const redraw = () => scheduleDraw(pendingEdges);
+
+    // ---- mount ----
+    rootEl.appendChild(wrap);
+    refresh();
+    renderPanel();
+    if (observer) { observer.disconnect(); observer = null; }
+    if (typeof ResizeObserver === 'function') { observer = new ResizeObserver(redraw); observer.observe(canvas); }
+    redrawCurrent = redraw;
+    if (!resizeBound && typeof window !== 'undefined' && window.addEventListener) {
+      resizeBound = true;
+      window.addEventListener('resize', () => { if (redrawCurrent) redrawCurrent(); });
+    }
+    if (vs.hasFocus && vs.rove && els.get(vs.rove) && els.get(vs.rove).focus) {
+      const el = els.get(vs.rove);
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => el.focus({ preventScroll: true }));
+      else el.focus({ preventScroll: true });
+    }
+    return null;
+  }
+
+  /** Cubic path between two card rects: right edge -> left edge, or bottom -> top when not left-to-right. */
+  function linkPath(a, b) {
+    const f = (n) => Math.round(n * 10) / 10;
+    if (b.l > a.r + 4) {
+      const x1 = a.r, y1 = (a.t + a.b) / 2, x2 = b.l, y2 = (b.t + b.b) / 2;
+      const dx = Math.max(30, (x2 - x1) / 2);
+      return 'M' + f(x1) + ' ' + f(y1) + ' C' + f(x1 + dx) + ' ' + f(y1) + ' ' + f(x2 - dx) + ' ' + f(y2) + ' ' + f(x2) + ' ' + f(y2);
+    }
+    const down = b.t >= a.t;
+    const x1 = (a.l + a.r) / 2, y1 = down ? a.b : a.t, x2 = (b.l + b.r) / 2, y2 = down ? b.t : b.b;
+    const dy = Math.max(30, Math.abs(y2 - y1) / 2) * (down ? 1 : -1);
+    return 'M' + f(x1) + ' ' + f(y1) + ' C' + f(x1) + ' ' + f(y1 + dy) + ' ' + f(x2) + ' ' + f(y2 - dy) + ' ' + f(x2) + ' ' + f(y2);
+  }
+
+  Object.assign(UI.map = UI.map || {}, {
+    STATE_LABEL, STATE_ICON, STATES, FILTERS, isDone,
+    stateOf, buildModel, creditsStrip, linkSets, criticalEdges, navigate, filterMatch, panelInfo, linkPath, cardLabel, render,
+  });
+
+  if (typeof UI.registerView === 'function') UI.registerView({ id: 'map', label: 'Map', order: 20, render });
 })(globalThis);
 
 /*
- * Pensum Comparator UI / marker (STUB).
+ * Pensum Comparator UI / marker: marking interactions, undo/redo, toasts.
  *
- * Owner: T7u.
- * Future contents: Marker (click cycle none -> passed -> none, shift-click popover, bulk semester, undo/redo,
- * keyboard grid). Edits state only through ctx.update.
- * Tests: tests/marker.test.mjs (own tests file). Load order: after dom/registry/store, before app.js.
+ * Owner: T7u. Docs: docs/marker.md. Tests: tests/marker.test.mjs.
+ * Edits progress ONLY through ctx.update. Reacts to events emitted by the map:
+ *   'course:activate' {code, intent:'toggle'|'details'|..., anchor?}  -> toggle passed / details popover
+ *   'semester:menu'   {semester, codes, anchor?}                       -> mark / unmark a whole semester
+ * History: snapshots of every progress doc per program, taken from ctx.on('change') (so imports are undoable too).
+ *
+ * Exports: PensumUI.marker = { attach(ctx), detach(), undo(), redo(), canUndo(), canRedo(),
+ *   createHistory(limit), formatMissing(groups, missingAll, nameOf), docFingerprint(doc), changedCodes(a, b) }
+ * attach() is idempotent; the module attaches itself to PensumApp.ctx right after app.js has booted
+ * (see docs/marker.md), or the shell may call PensumUI.marker.attach(ctx) explicitly.
  */
 (function (root) {
   'use strict';
-  const UI = root.PensumUI = root.PensumUI || {}; // eslint-disable-line no-unused-vars
+  const UI = root.PensumUI = root.PensumUI || {};
+  const C = root.PensumCore || {};
+
+  const LIMIT = 50;
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+
+  // ---- pure helpers (tested without a DOM) -----------------------------------------------------
+
+  /** Stable string for a progress doc, ignoring the persistence timestamp. */
+  function docFingerprint(doc) {
+    if (!doc) return '';
+    const { updatedAt: _u, ...rest } = doc;
+    return JSON.stringify(rest);
+  }
+
+  /** Codes whose completed entry was added, removed or modified between two docs. */
+  function changedCodes(a, b) {
+    const map = (d) => new Map(((d && d.completed) || []).map((e) => [e.code, JSON.stringify(e)]));
+    const ma = map(a), mb = map(b);
+    const out = [];
+    for (const [k, v] of ma) if (mb.get(k) !== v) out.push(k);
+    for (const k of mb.keys()) if (!ma.has(k)) out.push(k);
+    return out;
+  }
+
+  /**
+   * Bounded undo/redo stacks of immutable values. push(prev) records the state BEFORE a change and clears
+   * redo. undo(current) -> previous (current goes to redo); redo(current) -> next (current goes to undo).
+   */
+  function createHistory(limit) {
+    const max = limit || LIMIT;
+    const undoS = [], redoS = [];
+    return {
+      push(prev) { undoS.push(prev); if (undoS.length > max) undoS.shift(); redoS.length = 0; },
+      undo(current) { if (!undoS.length) return null; redoS.push(current); return undoS.pop(); },
+      redo(current) { if (!redoS.length) return null; undoS.push(current); if (undoS.length > max) undoS.shift(); return redoS.pop(); },
+      canUndo: () => undoS.length > 0,
+      canRedo: () => redoS.length > 0,
+      sizes: () => ({ undo: undoS.length, redo: redoS.length }),
+    };
+  }
+
+  /** "Inglés II (IDI0240) and (A or B)" from missing OR-groups; nameOf(code) -> name or ''. */
+  function formatMissing(groups, missingAll, nameOf) {
+    const label = (c) => { const n = nameOf ? nameOf(c) : ''; return n ? n + ' (' + c + ')' : c; };
+    const parts = (groups || []).map((g) => (g.length > 1 ? '(' + g.map(label).join(' or ') + ')' : label(g[0])));
+    if (missingAll) parts.push('all required courses and elective slots');
+    return parts.join(' and ');
+  }
+
+  // ---- CSS --------------------------------------------------------------------------------------
+
+  const CSS = [
+    '.pc-toasts{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:.4rem;align-items:center;max-width:min(32rem,calc(100vw - 1.5rem));pointer-events:none}',
+    '.pc-toast{pointer-events:auto;display:flex;gap:.75rem;align-items:center;background:var(--text,#1c2330);color:var(--bg,#f6f7f9);border-radius:8px;padding:.5rem .8rem;box-shadow:0 6px 20px rgba(0,0,0,.3);font-size:.9rem;animation:pc-toast-in .18s ease-out}',
+    '.pc-toast button{background:none;border:0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:.1rem .25rem;border-radius:4px}',
+    '.pc-toast button:focus-visible{outline:2px solid currentColor;outline-offset:2px}',
+    '.pc-pop{position:fixed;z-index:55;width:min(19rem,calc(100vw - 1rem));background:var(--panel,#fff);color:var(--text,#1c2330);border:1px solid var(--border,#d9dee7);border-radius:10px;padding:.8rem;box-shadow:0 8px 28px rgba(0,0,0,.3)}',
+    '.pc-pop h3{margin:0 0 .5rem;font-size:.95rem}',
+    '.pc-pop label{display:block;font-size:.8rem;color:var(--muted,#5d6778);margin:.45rem 0 .15rem}',
+    '.pc-pop input[type=text]{width:100%;padding:.35rem .5rem;border:1px solid var(--border,#d9dee7);border-radius:6px;background:var(--bg,#f6f7f9);color:inherit;font:inherit}',
+    '.pc-pop label.pc-check{display:flex;gap:.5rem;align-items:center;color:var(--text,#1c2330);font-size:.9rem;margin:.6rem 0 0}',
+    '.pc-pop .pc-err{color:var(--bad,#b3261e);font-size:.8rem;margin:.25rem 0 0;min-height:1em}',
+    '.pc-pop .pc-note{color:var(--muted,#5d6778);font-size:.78rem;margin:.4rem 0 0}',
+    '.pc-pop .pc-actions{display:flex;gap:.5rem;justify-content:flex-end;margin-top:.7rem}',
+    '.pc-pop button{font:inherit;padding:.3rem .8rem;border-radius:6px;border:1px solid var(--border,#d9dee7);background:var(--panel,#fff);color:inherit;cursor:pointer}',
+    '.pc-pop button.pc-primary{background:var(--accent,#2456d6);color:var(--accent-text,#fff);border-color:var(--accent,#2456d6)}',
+    '.pc-pop button:focus-visible,.pc-pop input:focus-visible{outline:2px solid var(--accent,#2456d6);outline-offset:2px}',
+    '.pc-pop .pc-items{display:flex;flex-direction:column;gap:.3rem}',
+    '.pc-pop .pc-items button{text-align:left}',
+    '.pc-shake{animation:pc-shake .4s linear}',
+    '@keyframes pc-shake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(2px)}30%,50%,70%{transform:translateX(-4px)}40%,60%{transform:translateX(4px)}}',
+    '@keyframes pc-toast-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
+    '@media (prefers-reduced-motion:reduce){.pc-toast{animation:none}.pc-shake{animation:none}}',
+  ].join('\n');
+
+  function ensureStyle() {
+    if (typeof document === 'undefined') return;
+    const head = document.head || document.body;
+    if (!head) return;
+    if (document.querySelector && document.querySelector('style[data-module="marker"]')) return;
+    if (head.__pcMarkerStyle) return;
+    const st = document.createElement('style');
+    st.setAttribute('data-module', 'marker');
+    st.textContent = CSS;
+    head.appendChild(st);
+    head.__pcMarkerStyle = true;
+  }
+
+  // ---- controller -------------------------------------------------------------------------------
+
+  let current = null; // { ctx, offs, histories, last, suppress, pending, toasts, ... }
+
+  const reducedMotion = () => !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  const isTyping = (t) => !!t && (/^(input|textarea|select)$/i.test(t.tagName || t.tag || '') || t.isContentEditable === true);
+
+  function attach(ctx) {
+    if (current && current.ctx === ctx) return api;
+    detach();
+    ensureStyle();
+    const s = current = { ctx, offs: [], histories: new Map(), last: new Map(), suppress: false, pending: null, region: null, toastCount: 0, popover: null, token: 0 };
+    snapshotAll(s);
+    s.offs.push(ctx.on('change', () => onChange(s)));
+    s.offs.push(ctx.on('course:activate', (e) => onActivate(s, e)));
+    s.offs.push(ctx.on('semester:menu', (e) => onSemesterMenu(s, e)));
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      const onKey = (e) => onKeydown(e);
+      document.addEventListener('keydown', onKey);
+      s.offs.push(() => document.removeEventListener && document.removeEventListener('keydown', onKey));
+    }
+    return api;
+  }
+
+  function detach() {
+    if (!current) return;
+    closePopover(current, false);
+    current.offs.forEach((off) => { try { off(); } catch (e) { /* ignore */ } });
+    if (current.region && current.region.remove) current.region.remove();
+    current = null;
+  }
+
+  const hist = (s, id) => { if (!s.histories.has(id)) s.histories.set(id, createHistory(LIMIT)); return s.histories.get(id); };
+  const docs = (s) => s.ctx.state.store.docs;
+  const currentId = (s) => s.ctx.state.store.current;
+
+  function snapshotAll(s) {
+    for (const [id, d] of Object.entries(docs(s))) s.last.set(id, clone(d));
+  }
+
+  /** Record the previous snapshot of every doc that changed since the last 'change'. */
+  function onChange(s) {
+    let changed = [];
+    let docChanged = false;
+    for (const [id, d] of Object.entries(docs(s))) {
+      const prev = s.last.get(id);
+      if (!prev) { s.last.set(id, clone(d)); continue; } // first sight of this doc: baseline only
+      if (docFingerprint(prev) === docFingerprint(d)) continue;
+      if (!s.suppress) hist(s, id).push(prev);
+      if (id === currentId(s)) { changed = changedCodes(prev, d); docChanged = true; }
+      s.last.set(id, clone(d));
+    }
+    if (s.suppress) return;
+    const pending = s.pending; s.pending = null;
+    if (pending && docChanged) toast(s, pending, [{ label: 'Undo', run: () => api.undo() }]);
+    else if (!pending && changed.length >= 2) toast(s, 'Changed ' + plural(changed.length, 'course'), [{ label: 'Undo', run: () => api.undo() }]);
+  }
+
+  function apply(s, id, snapshot) {
+    s.suppress = true;
+    try {
+      s.ctx.update((state) => { state.store.docs[id] = clone(snapshot); });
+    } finally { s.suppress = false; }
+    s.last.set(id, clone(snapshot));
+  }
+
+  function undo() {
+    const s = current; if (!s) return false;
+    const id = currentId(s);
+    const prev = hist(s, id).undo(clone(s.last.get(id) || docs(s)[id]));
+    if (!prev) return false;
+    apply(s, id, prev);
+    toast(s, 'Undone', [{ label: 'Redo', run: () => api.redo() }]);
+    return true;
+  }
+  function redo() {
+    const s = current; if (!s) return false;
+    const id = currentId(s);
+    const next = hist(s, id).redo(clone(s.last.get(id) || docs(s)[id]));
+    if (!next) return false;
+    apply(s, id, next);
+    toast(s, 'Redone', [{ label: 'Undo', run: () => api.undo() }]);
+    return true;
+  }
+  const canUndo = () => !!current && hist(current, currentId(current)).canUndo();
+  const canRedo = () => !!current && hist(current, currentId(current)).canRedo();
+
+  function onKeydown(e) {
+    if (!current || !e || e.defaultPrevented) return;
+    if (isTyping(e.target)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod || e.altKey) return;
+    const k = String(e.key || '').toLowerCase();
+    let done = null;
+    if (k === 'z') done = e.shiftKey ? redo() : undo();
+    else if (k === 'y' && e.ctrlKey && !e.shiftKey) done = redo();
+    else return;
+    if (e.preventDefault) e.preventDefault();
+    return done;
+  }
+
+  // ---- toasts -----------------------------------------------------------------------------------
+
+  function toastRegion(s) {
+    if (typeof document === 'undefined' || !document.body) return null;
+    if (!s.region) {
+      s.region = UI.h('div', { class: 'pc-toasts', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'false' });
+      document.body.appendChild(s.region);
+    }
+    return s.region;
+  }
+
+  function toast(s, text, actions) {
+    const region = toastRegion(s);
+    if (!region) return null;
+    const el = UI.h('div', { class: 'pc-toast' }, UI.h('span', {}, text));
+    const close = () => { if (el.remove) el.remove(); s.toastCount = Math.max(0, s.toastCount - 1); };
+    for (const a of actions || []) {
+      el.appendChild(UI.h('button', { type: 'button', onclick: () => { close(); a.run(); } }, a.label));
+    }
+    region.appendChild(el);
+    s.toastCount++;
+    while (region.children && region.children.length > 3 && region.children[0] !== el) { region.children[0].remove(); s.toastCount--; }
+    if (typeof setTimeout === 'function') {
+      const t = setTimeout(close, actions && actions.length ? 8000 : 5000);
+      if (t && t.unref) t.unref();
+    }
+    return el;
+  }
+
+  // ---- course helpers ---------------------------------------------------------------------------
+
+  const normCode = (c) => (C.normCode ? C.normCode(c) : String(c || '').toUpperCase());
+  function nameOf(s, code) {
+    const p = s.ctx.program();
+    const c = p && p.courses.find((x) => x.code === code);
+    return c ? (c.name || '') : '';
+  }
+  const entryOf = (s, code) => s.ctx.doc().completed.find((e) => e.code === code);
+  const cardOf = (code) => (typeof document !== 'undefined' && document.querySelector ? document.querySelector('[data-code="' + String(code).replace(/[^A-Za-z0-9_-]/g, '') + '"]') : null);
+
+  /** Name of the exam that credits the course when no doc entry does, else null. */
+  function examCredit(s, code) {
+    const ctx = s.ctx;
+    const d = ctx.doc();
+    if (d.completed.some((e) => e.code === code || ctx.core.equivalent(e.code, code))) return null;
+    if (!ctx.passed().has(code)) return null;
+    const entries = C.examEntries ? C.examEntries(ctx.program(), d, null, ctx.core) : [];
+    const ent = entries.find((e) => e.code === code || ctx.core.equivalent(e.code, code));
+    if (!ent) return null;
+    const def = C.getExamDefs ? C.getExamDefs().find((x) => x.id === ent.examId) : null;
+    return (def && def.name) || ent.examId || 'an exam';
+  }
+
+  function addPassed(s, doc, code) {
+    C.setPassed(doc, s.ctx.core, code, true);
+    const e = doc.completed.find((x) => x.code === code);
+    if (e) { e.via = 'passed'; e.source = 'manual'; }
+  }
+
+  /** Run a progress edit through ctx.update; `msg` becomes the Undo toast of the resulting change. */
+  function act(s, msg, mutator) {
+    s.pending = msg;
+    try { s.ctx.update(mutator); } finally { s.pending = null; }
+  }
+
+  function shake(code) {
+    if (reducedMotion()) return;
+    const card = cardOf(code);
+    if (!card || !card.classList) return;
+    card.classList.remove('pc-shake');
+    void card.offsetWidth; // restart the animation
+    card.classList.add('pc-shake');
+    if (typeof setTimeout === 'function') { const t = setTimeout(() => card.classList.remove('pc-shake'), 450); if (t && t.unref) t.unref(); }
+  }
+
+  // ---- toggle -----------------------------------------------------------------------------------
+
+  function onActivate(s, e) {
+    if (!e || !e.code) return;
+    const code = normCode(e.code);
+    if (e.intent === 'toggle') toggle(s, code);
+    else if (e.intent === 'details') openDetails(s, code, e.anchor);
+  }
+
+  function toggle(s, code) {
+    const ctx = s.ctx;
+    const examName = examCredit(s, code);
+    if (examName) { toast(s, 'Credited by exam ' + examName + ' — unmark the exam in Exams'); return; }
+    if (entryOf(s, code)) {
+      act(s, 'Unmarked ' + code, () => { C.setPassed(ctx.doc(), ctx.core, code, false); });
+      return;
+    }
+    const row = ctx.status().rows.find((r) => r.code === code);
+    if (row && row.status === 'blocked') {
+      shake(code);
+      const need = formatMissing(row.missingGroups, row.missingAll, (c) => nameOf(s, c));
+      toast(s, code + ' is blocked: needs ' + need, [{ label: 'Mark anyway', run: () => markNow(s, code) }]);
+      return;
+    }
+    markNow(s, code);
+  }
+
+  function markNow(s, code) {
+    const ctx = s.ctx;
+    act(s, 'Marked ' + code + ' as passed', () => { if (!entryOf(s, code)) addPassed(s, ctx.doc(), code); });
+  }
+
+  // ---- semester menu ----------------------------------------------------------------------------
+
+  function onSemesterMenu(s, e) {
+    if (!e || !Array.isArray(e.codes)) return;
+    const codes = e.codes.map(normCode);
+    const todo = codes.filter((c) => !entryOf(s, c) && !examCredit(s, c));
+    const marked = codes.filter((c) => entryOf(s, c));
+    const title = e.semester != null ? 'Semester ' + e.semester : 'Semester';
+    const pop = openPopover(s, e.anchor, title, 'menu', null);
+    const body = pop.body;
+    const items = UI.h('div', { class: 'pc-items' });
+    body.appendChild(items);
+    const showMenu = () => {
+      items.replaceChildren(
+        UI.h('button', { type: 'button', disabled: !todo.length, onclick: showConfirm }, 'Mark semester passed'),
+        UI.h('button', { type: 'button', disabled: !marked.length, onclick: unmark }, 'Unmark semester'));
+      pop.focusFirst();
+    };
+    const showConfirm = () => {
+      items.replaceChildren(
+        UI.h('div', { class: 'pc-note' }, 'Mark ' + plural(todo.length, 'course') + ' as passed?'),
+        UI.h('div', { class: 'pc-actions' },
+          UI.h('button', { type: 'button', onclick: () => closePopover(s, true) }, 'Cancel'),
+          UI.h('button', { type: 'button', class: 'pc-primary', onclick: markAll }, 'Mark ' + plural(todo.length, 'course'))));
+      pop.focusFirst();
+    };
+    const markAll = () => {
+      closePopover(s, true);
+      act(s, 'Marked ' + plural(todo.length, 'course') + ' as passed', () => { for (const c of todo) if (!entryOf(s, c)) addPassed(s, s.ctx.doc(), c); });
+    };
+    const unmark = () => {
+      closePopover(s, true);
+      act(s, 'Unmarked ' + plural(marked.length, 'course'), () => { for (const c of marked) C.setPassed(s.ctx.doc(), s.ctx.core, c, false); });
+    };
+    showMenu();
+  }
+
+  // ---- popover (shared by details and semester menu) --------------------------------------------
+
+  const FOCUSABLE = 'button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])';
+
+  function placeAt(el, anchor) {
+    let r = null;
+    if (anchor && typeof anchor.getBoundingClientRect === 'function') r = anchor.getBoundingClientRect();
+    else if (anchor && typeof anchor === 'object' && (anchor.left != null || anchor.x != null)) {
+      const l = anchor.left != null ? anchor.left : anchor.x, t = anchor.top != null ? anchor.top : anchor.y;
+      r = { left: l, top: t, bottom: anchor.bottom != null ? anchor.bottom : t, right: anchor.right != null ? anchor.right : l };
+    }
+    const vw = root.innerWidth || 800, vh = root.innerHeight || 600;
+    if (!r) { el.style.left = Math.max(8, vw / 2 - 152) + 'px'; el.style.top = Math.max(8, vh / 3) + 'px'; return; }
+    el.style.left = Math.max(8, Math.min(r.left, vw - 312)) + 'px';
+    const below = (r.bottom || 0) + 6;
+    el.style.top = (below + 260 > vh ? Math.max(8, (r.top || 0) - 260) : below) + 'px';
+  }
+
+  /** Create + show the popover shell. Returns { el, body, focusFirst }. Focus returns to `returnTo` on close. */
+  function openPopover(s, anchor, title, kind, code) {
+    closePopover(s, false);
+    const returnTo = (anchor && anchor.focus && anchor.tagName ? anchor : null) || (code ? cardOf(code) : null)
+      || (typeof document !== 'undefined' ? document.activeElement : null);
+    const body = UI.h('div', {});
+    const el = UI.h('div', { class: 'pc-pop', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1', 'data-pc-kind': kind },
+      UI.h('h3', {}, title), body);
+    const focusables = () => (el.querySelectorAll ? [...el.querySelectorAll(FOCUSABLE)] : []);
+    const focusFirst = () => { const f = focusables()[0]; if (f && f.focus) f.focus(); else if (el.focus) el.focus(); };
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { if (e.stopPropagation) e.stopPropagation(); if (e.preventDefault) e.preventDefault(); closePopover(s, true); return; }
+      if (e.key !== 'Tab') return;
+      const f = focusables();
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1], active = document.activeElement;
+      if (e.shiftKey && (active === first || active === el)) { if (e.preventDefault) e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { if (e.preventDefault) e.preventDefault(); first.focus(); }
+    });
+    const outside = (e) => { if (el.contains && e.target && !el.contains(e.target)) closePopover(s, false); };
+    placeAt(el, anchor);
+    document.body.appendChild(el);
+    if (document.addEventListener) setTimeout(() => { if (s.popover && s.popover.el === el) document.addEventListener('pointerdown', outside, true); }, 0);
+    s.popover = { el, returnTo, outside };
+    return { el, body, focusFirst };
+  }
+
+  function closePopover(s, restoreFocus) {
+    const p = s.popover;
+    if (!p) return;
+    s.popover = null;
+    if (p.el.remove) p.el.remove();
+    if (document.removeEventListener) document.removeEventListener('pointerdown', p.outside, true);
+    if (restoreFocus && p.returnTo && p.returnTo.focus) p.returnTo.focus();
+  }
+
+  // ---- details popover --------------------------------------------------------------------------
+
+  function openDetails(s, code, anchor) {
+    const ctx = s.ctx;
+    const examName = examCredit(s, code);
+    if (examName) { toast(s, 'Credited by exam ' + examName + ' — unmark the exam in Exams'); return; }
+    const entry = entryOf(s, code) || null;
+    const nm = nameOf(s, code);
+    const pop = openPopover(s, anchor || cardOf(code), code + (nm ? ' · ' + nm : ''), 'details', code);
+    const idp = 'pc-' + (++s.token);
+    const grade = UI.h('input', { type: 'text', id: idp + '-g', inputmode: 'numeric', autocomplete: 'off', value: entry && entry.grade != null ? String(entry.grade) : '', 'aria-describedby': idp + '-e' });
+    const term = UI.h('input', { type: 'text', id: idp + '-t', autocomplete: 'off', placeholder: 'e.g. 2025-1', value: (entry && entry.term) || '' });
+    const conv = UI.h('input', { type: 'checkbox', id: idp + '-c', checked: !!(entry && entry.via === 'convalidated') });
+    const err = UI.h('div', { class: 'pc-err', id: idp + '-e', role: 'alert' });
+    const sync = () => { grade.disabled = !!conv.checked; };
+    conv.addEventListener('change', sync);
+    sync();
+    const save = () => {
+      const raw = String(grade.value == null ? '' : grade.value).trim();
+      const isConv = !!conv.checked;
+      let g = null;
+      if (!isConv && raw !== '') {
+        g = C.parsePassingGrade ? C.parsePassingGrade(raw) : null;
+        if (g === null) { err.textContent = 'Grade must be a number from 0 to 100.'; if (grade.setAttribute) grade.setAttribute('aria-invalid', 'true'); if (grade.focus) grade.focus(); return; }
+      }
+      const t = String(term.value == null ? '' : term.value).trim();
+      closePopover(s, true);
+      act(s, 'Saved ' + code, () => {
+        const d = ctx.doc();
+        let e = entryOf(s, code);
+        if (!e) { addPassed(s, d, code); e = entryOf(s, code); }
+        delete e.invalid; delete e.rawGrade;
+        e.via = isConv ? 'convalidated' : 'passed';
+        if (!e.source) e.source = 'manual';
+        if (isConv || g === null) delete e.grade; else e.grade = g;
+        if (t) e.term = t; else delete e.term;
+      });
+    };
+    pop.body.appendChild(UI.h('label', { for: idp + '-g' }, 'Grade (0–100, optional)'));
+    pop.body.appendChild(grade);
+    pop.body.appendChild(err);
+    pop.body.appendChild(UI.h('label', { for: idp + '-t' }, 'Term'));
+    pop.body.appendChild(term);
+    pop.body.appendChild(UI.h('label', { class: 'pc-check', for: idp + '-c' }, conv, 'Convalidated'));
+    pop.body.appendChild(UI.h('div', { class: 'pc-note' }, entry ? 'Convalidated courses count for credits but not for the average.' : 'Saving marks the course as passed.'));
+    pop.body.appendChild(UI.h('div', { class: 'pc-actions' },
+      UI.h('button', { type: 'button', onclick: () => closePopover(s, true) }, 'Cancel'),
+      UI.h('button', { type: 'button', class: 'pc-primary', onclick: save }, 'Save')));
+    pop.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT' && e.target.type === 'text') { if (e.preventDefault) e.preventDefault(); save(); } });
+    pop.focusFirst();
+  }
+
+  const api = { attach, detach, undo, redo, canUndo, canRedo, createHistory, formatMissing, docFingerprint, changedCodes, LIMIT };
+  UI.marker = api;
+
+  // Self-attach once the shell has booted (app.js loads last and publishes PensumApp). Explicit
+  // PensumUI.marker.attach(ctx) from the shell is equivalent and idempotent.
+  if (typeof setTimeout === 'function') {
+    setTimeout(() => {
+      try { if (root.PensumApp && root.PensumApp.ctx) attach(root.PensumApp.ctx); } catch (err) { if (root.console) console.error('marker attach failed:', err); }
+    }, 0);
+  }
 })(globalThis);
 
 /*
@@ -3582,25 +4932,42 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
   const builtins = () => builtinList;
   const isBuiltinId = (id) => builtinList.some((p) => p.id === id);
 
-  /** Imported programs, re-validated through the shared normalizer. Never throws. */
+  function readRaw() {
+    try { const s = ls(); return { ok: true, text: s ? s.getItem(KEY) : null }; } catch (_) { return { ok: false, text: null }; }
+  }
+  /**
+   * Imported programs, each re-validated on its own through the shared normalizer, so one entry that
+   * no longer validates is reported (problems) without taking the others down. Never throws.
+   * `invalid` counts the saved entries that were left out; saveImported keeps a raw copy of the stored
+   * text before overwriting it whenever that count is not zero.
+   */
   function loadImported() {
     const C = root.PensumCore;
     const problems = [];
-    let text = null;
-    try { const s = ls(); text = s ? s.getItem(KEY) : null; } catch (_) { return { programs: [], problems: ['Browser storage is unavailable: imported programs cannot be read.'] }; }
-    if (text == null) return { programs: [], problems };
-    const r = C.parseProgramsInput(text);
-    if (!r.ok) return { programs: [], problems: ['Saved imported programs were invalid and ignored: ' + r.errors.slice(0, 3).join('; ')] };
-    // Keep the saved source metadata (extractedAt etc.) rather than restamping.
-    let saved = [];
-    try { saved = C.toProgramList(C.decode(text)); } catch (_) { /* parsed above */ }
-    const programs = r.programs.map((p, i) => (saved[i] && saved[i].source ? { ...p, source: { ...p.source, ...saved[i].source, kind: 'imported' } } : p));
-    return { programs, problems };
+    const raw = readRaw();
+    if (!raw.ok) return { programs: [], problems: ['Browser storage is unavailable: imported programs cannot be read.'], invalid: 0 };
+    if (raw.text == null) return { programs: [], problems, invalid: 0 };
+    const d = C.detectInput(raw.text);
+    if (!d.ok) return { programs: [], problems: ['Saved imported programs were invalid and ignored: ' + d.error], invalid: 1 };
+    const programs = [];
+    let invalid = 0;
+    for (const saved of d.programs) {
+      const r = C.parseProgramsInput(JSON.stringify(saved));
+      if (!r.ok) { invalid++; problems.push('A saved imported program was invalid and ignored: ' + r.errors.slice(0, 3).join('; ')); continue; }
+      const p = r.programs[0];
+      if (programs.some((x) => x.id === p.id)) { invalid++; problems.push('Saved imported program "' + p.id + '" appears twice; the later copy was ignored.'); continue; }
+      // Keep the saved source metadata (extractedAt etc.) rather than restamping; matched per program, not by position.
+      programs.push(saved.source ? { ...p, source: { ...p.source, ...saved.source, kind: 'imported' } } : p);
+    }
+    return { programs, problems, invalid };
   }
+  /** Persist the imported list. Keeps a raw copy (<KEY>.invalid-<ts>) of stored entries that would be lost. */
   function saveImported(list) {
     try {
       const s = ls();
       if (!s) return false;
+      const raw = readRaw();
+      if (raw.ok && raw.text != null && loadImported().invalid) s.setItem(KEY + '.invalid-' + Date.now(), raw.text);
       if (!list.length) s.removeItem(KEY); else s.setItem(KEY, JSON.stringify(list));
       return true;
     } catch (_) { return false; }
@@ -3722,7 +5089,10 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     drop.addEventListener('dragover', (e) => { e.preventDefault(); });
     drop.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) load(f); });
 
-    async function load(file) { ta.value = await UI.readFile(file); run(); }
+    async function load(file) {
+      try { ta.value = await UI.readFile(file); run(); }
+      catch (e) { parsed = null; confirmBtn.disabled = true; preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not read the file: ' + (e && e.message ? e.message : e) })); }
+    }
 
     function conflictBlock(p, existing) {
       const d = C.diffPrograms(existing, p);
@@ -3762,14 +5132,15 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     function confirm() {
       if (!parsed) return;
       const taken = Object.keys(ctx.state.store.docs);
-      const r = P.applyImport(P.loadImported().programs, parsed.programs, decisions, taken);
+      const cur = P.loadImported();
+      const r = P.applyImport(cur.programs, parsed.programs, decisions, taken);
       if (!r.applied.length) { dlg.close(); return; }
       if (!P.saveImported(r.imported)) { preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not save to browser storage (full or disabled); nothing was imported.' })); return; }
       ctx.setPrograms(P.merged(r.imported));
       ctx.update((s) => {
         const first = r.applied[0].id;
         if (ctx.core.byId.has(first)) s.store.current = first;
-        s.message = { kind: 'ok', text: 'Imported ' + r.applied.map((a) => a.id + (a.mode === 'replace' ? ' (replaced)' : a.from !== a.id ? ' (kept both, from ' + a.from + ')' : '')).join(', ') + '.' };
+        s.message = { kind: cur.invalid ? '' : 'ok', text: 'Imported ' + r.applied.map((a) => a.id + (a.mode === 'replace' ? ' (replaced)' : a.from !== a.id ? ' (kept both, from ' + a.from + ')' : '')).join(', ') + '.', list: cur.problems };
       });
       dlg.close();
     }
@@ -3813,11 +5184,12 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     function confirmRemove(p, restore) {
       const del = h('input', { type: 'checkbox' });
       const doIt = () => {
-        const next = P.removeImported(P.loadImported().programs, p.id);
+        const cur = P.loadImported();
+        const next = P.removeImported(cur.programs, p.id);
         if (!P.saveImported(next)) { body.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not save to browser storage; nothing was changed.' })); return; }
         ctx.setPrograms(P.merged(next));
         if (del.checked && !restore) ctx.update((s) => { delete s.store.docs[p.id]; });
-        ctx.update((s) => { s.message = { kind: 'ok', text: restore ? 'Restored the built-in ' + p.id + '.' : 'Removed ' + p.id + '.' }; });
+        ctx.update((s) => { s.message = { kind: cur.invalid ? '' : 'ok', text: (restore ? 'Restored the built-in ' + p.id + '.' : 'Removed ' + p.id + '.'), list: cur.problems }; });
         list();
       };
       body.replaceChildren(h('div', { class: 'msg' },
@@ -3895,7 +5267,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     const dlg = h('dialog', {},
       h('h3', {}, 'Import progress'),
       h('p', { class: 'muted' }, 'Choose a progress JSON file, or paste JSON / a list of courses. A progress file is merged into the saved progress of its program (the higher grade wins on conflicts).'),
-      h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (e.target.files[0]) ta.value = await readFile(e.target.files[0]); } }),
+      h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (!e.target.files[0]) return; try { ta.value = await readFile(e.target.files[0]); out.replaceChildren(); } catch (err) { out.replaceChildren(msgBox({ kind: 'bad', text: 'Could not read the file: ' + (err && err.message ? err.message : err) })); } } }),
       ta,
       h('label', { class: 'muted', style: 'display:block;margin-top:.5rem' }, replace, ' Replace the saved progress of that program instead of merging (asks for confirmation)'),
       out,
@@ -4029,7 +5401,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
 })(globalThis);
 
 /*
- * Pensum Comparator UI / views / progress: the "Progress" view (summary, available now, blocked,
+ * Pensum Comparator UI / views / progress: the "Plan" view (id progress) (summary, available now, blocked,
  * elective slots, full pensum with Done checkboxes and grades, data notes).
  * Owner: shared (becomes the "Plan" view later; T7u marker and T5u map link into it via ctx).
  * Registers itself with PensumUI.registerView (order 30).
@@ -4195,7 +5567,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     return progressTab();
   }
 
-  UI.registerView({ id: 'progress', label: 'Progress', order: 30, render: (mount, ui) => progressView(ui) });
+  UI.registerView({ id: 'progress', label: 'Plan', order: 30, render: (mount, ui) => progressView(ui) });
 })(globalThis);
 
 /*
@@ -4252,7 +5624,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
 
       body.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { style: 'margin:0' }, 'Choose sections'),
         h('label', {}, h('input', { type: 'checkbox', checked: vs.showAllSections, onchange: (e) => { vs.showAllSections = e.target.checked; render(); } }), ' Show all courses (not just interested + available)')),
-        !byCourse.size ? h('p', {}, 'No sections match your interested + available courses. Star courses in the Progress tab, or show all courses.') : null,
+        !byCourse.size ? h('p', {}, 'No sections match your interested + available courses. Star courses in the Plan tab, or show all courses.') : null,
         [...byCourse.entries()].map(([code, list]) => {
           const info = ctx.courseInfo(code);
           return h('div', {}, h('div', { class: 'tier-title' }, C.displayCode(code) + (info ? ' ' + info.name + ' (' + info.credits + ' cr)' : ' (unknown course)')),
@@ -4345,7 +5717,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
  *                                opts: { persist = true, render = true }
  *   ctx.on(event, fn) -> off     events: 'change' (after update), 'render' (after each render),
  *                                'view' (view switched). ctx.emit(event, payload) for module events.
- *   ctx.render()                 re-render without saving.   ctx.navigate(viewId)
+ *   ctx.render()                 re-render without saving.   ctx.navigate(viewId) (also remembers it as settings.lastView)
  *   ctx.viewState(id, init)      per-view state bag, created from `init` on first use
  *   ctx.doc(programId?) / ctx.program() / ctx.status()    current progress doc / program / status
  *   ctx.completed(programId?)    doc.completed + the entries granted by passed exams (core/exams.js). Use this,
@@ -4386,6 +5758,9 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
   if (Array.isArray(root.PENSUM_PROGRAM_PROBLEMS) && root.PENSUM_PROGRAM_PROBLEMS.length) {
     addBanner({ id: 'programs', kind: 'bad', text: 'Some imported programs could not be loaded and were ignored.', list: root.PENSUM_PROGRAM_PROBLEMS });
   }
+  if (UI.exams && UI.exams.problems.length) {
+    addBanner({ id: 'exams-load', kind: 'bad', text: 'Some saved exam definitions were invalid and ignored (a raw copy was kept in browser storage).', list: UI.exams.problems });
+  }
   if (loaded.problems.length) {
     addBanner({ id: 'storage', kind: 'bad', text: 'Some saved data was unreadable or invalid and was ignored or repaired (a raw copy was kept in browser storage).', list: loaded.problems, reset: true });
   }
@@ -4403,6 +5778,11 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       if (saved) {
         const r = C.parseProgress(saved, core);
         if (r.ok) { d = r.progress; d.programId = id; if (saved.updatedAt) d.updatedAt = saved.updatedAt; }
+        else {
+          // never let the empty fallback silently replace saved progress: keep a raw copy and say so
+          UI.store.backupCorrupt(JSON.stringify(saved));
+          addBanner({ id: 'progress-' + id, kind: 'bad', text: 'Saved progress for ' + id + ' could not be read; a raw copy was kept in browser storage and an empty progress was started.', list: r.error ? [r.error] : [] });
+        }
       }
       state.store.docs[id] = d || C.emptyProgress(id, core.byId.get(id).university);
     }
@@ -4437,7 +5817,7 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     completed, passed, creditsByCode, status,
     summary(opts) {
       const id = state.store.current;
-      const creditCap = (opts && opts.creditCap) || UI.store.loadSettings().creditCap;
+      const creditCap = opts && opts.creditCap != null ? opts.creditCap : UI.store.loadSettings().creditCap;
       return C.progressSummary(core.byId.get(id), status(id), doc(id), { ctx: core, creditCap, creditsByCode: creditsByCode(id), ...(opts || {}) });
     },
     addBanner, removeBanner,
@@ -4452,7 +5832,11 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
       if (!opts || opts.render !== false) render();
     },
     render: () => render(),
-    navigate(id) { state.view = id; bus.emit('view', { id }); render(); },
+    navigate(id) {
+      state.view = id; bus.emit('view', { id });
+      if (UI.store.loadSettings().lastView !== id) UI.store.saveSettings({ lastView: id });
+      render();
+    },
     setPrograms(list) {
       programs = list;
       core = C.buildContext(programs);
@@ -4532,7 +5916,18 @@ window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name"
     bus.emit('render', { view: state.view });
   }
 
+  /** Landing view: the last one used if still registered, else Overview, else the first by order. */
+  function initialView() {
+    const views = UI.getViews();
+    const has = (id) => views.some((v) => v.id === id);
+    const last = UI.store.loadSettings().lastView;
+    if (last && has(last)) return last;
+    return has('overview') ? 'overview' : (views[0] ? views[0].id : null);
+  }
+  state.view = initialView();
+
   root.PensumApp = { ctx, state, store: state.store, render };
+  if (UI.marker && UI.marker.attach) UI.marker.attach(ctx); // idempotent; marker also self-attaches
   render();
 })(globalThis);
 
