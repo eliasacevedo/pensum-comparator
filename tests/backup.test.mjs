@@ -243,6 +243,114 @@ test('apply rejects an invalid file before touching storage', () => {
   assert.deepEqual(managed(b.storage), managed(before));
 });
 
+// ---- R3 safety fixes: partial wipe, hostile ids, Replace preview ----------------------------
+
+/** Fake quota by size: a write throws when keys+values would exceed `cap` characters. */
+function capStorage(b, cap) {
+  const ls = b.sandbox.localStorage, set = ls.setItem;
+  const total = () => Object.entries(b.storage).reduce((n, [k, v]) => n + k.length + v.length, 0);
+  ls.setItem = (k, v) => { if (total() - (k in b.storage ? k.length + b.storage[k].length : 0) + k.length + String(v).length > cap) throw quota(); return set(k, v); };
+  return total;
+}
+const totalOf = (storage) => Object.entries(storage).reduce((n, [k, v]) => n + k.length + v.length, 0);
+
+test('restore: a write failure halfway never leaves data partly wiped (state equals the state before)', () => {
+  const a = app({ 'pc/v2/settings': JSON.stringify({ schema: 2, creditCap: 21, onboardingDone: true }), 'pc/v2/progress/P-LEMF': JSON.stringify(doc('P-LEMF', { completed: [{ code: 'FIL0110' }] })), 'pensum-comparator/sections@1': '{"old":1}' });
+  const res = a.B.apply(backupOf(seeded()), { mode: 'replace' });
+  assert.equal(res.ok, true);
+  const b = app(a.storage);
+  const before = { ...b.storage };
+  failOn(b, (k) => k === 'pc/v2/progress/P-LEMF'); // the last-written key of the snapshot refuses
+  const r = b.B.restore(res.snapshotKey);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /nothing was restored and your current data is unchanged/);
+  assert.deepEqual(managed(b.storage), managed(before));
+  assert.equal(b.storage['pc/v2/backup.notice'], before['pc/v2/backup.notice'], 'the notice stays so the user can retry');
+  assert.deepEqual(plain(b.B.snapshots()), [res.snapshotKey], 'the failed attempt leaves no extra copy; the source copy is kept');
+});
+
+test('restore: when the safety copy of the current data does not fit, nothing is removed and the banner offers the download', () => {
+  const a = app({ 'pc/v2/settings': JSON.stringify({ schema: 2, creditCap: 21, onboardingDone: true }), 'pc/v2/progress/P-LEMF': JSON.stringify(doc('P-LEMF', { completed: [{ code: 'FIL0110' }] })) });
+  const res = a.B.apply(backupOf(seeded()), { mode: 'replace' });
+  const r1 = app(a.storage);
+  const before = { ...r1.storage };
+  capStorage(r1, totalOf(r1.storage) + 10);
+  const out = r1.B.restore(res.snapshotKey);
+  assert.equal(out.ok, false);
+  assert.equal(out.needsDownload, true);
+  assert.match(out.error, /Not enough space to keep a safety copy .* Download your current data first/);
+  assert.deepEqual(r1.storage, before, 'nothing was removed or written');
+  // the same through the banner button
+  const r2 = app(a.storage);
+  capStorage(r2, totalOf(r2.storage) + 10);
+  r2.click(btn(r2.app, 'Restore previous data'));
+  assert.match(textOf(r2.app), /Not enough space to keep a safety copy/);
+  assert.ok(btn(r2.app, 'Download current data'), 'the download button is offered');
+  assert.equal(r2.reloads, 0);
+  assert.deepEqual(managed(r2.storage), managed(before));
+});
+
+test('Replace all that does not fit storage (size cap): refused or rolled back, state equals the state before', () => {
+  const before = { 'pc/v2/settings': JSON.stringify({ schema: 2, creditCap: 21 }), 'pc/v2/progress/P-LEMF': JSON.stringify(doc('P-LEMF', { completed: [{ code: 'FIL0110' }] })), 'pensum-comparator/sections@1': '{"old":1}' };
+  const fat = JSON.parse(backupOf(seeded()));
+  fat.programs = [{ ...imported('x'), name: 'N'.repeat(5000) }];
+  const b = app(before);
+  capStorage(b, totalOf(b.storage) * 2 + 600);
+  const snapshotBefore = { ...b.storage };
+  const res = b.B.apply(JSON.stringify(fat), { mode: 'replace' });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /nothing was imported and your previous data is unchanged/);
+  assert.deepEqual(b.storage, snapshotBefore);
+});
+
+const hostile = ['ok-1', 'x.corrupt-5', 'P-A.future-9', 'y.invalid-3', 'z.v1-backup', 'backup.pre-import-1', '../evil', 'a b', '.hidden', 'L'.repeat(65)];
+
+test('progress ids from a backup are validated: reserved suffixes and odd shapes are skipped, listed as rejected, never written', () => {
+  const file = JSON.parse(backupOf({}));
+  file.progress = Object.fromEntries(hostile.map((id) => [id, doc(id, { completed: [{ code: 'IDI0230' }] })]));
+  const b = app({ 'pc/v2/progress/x.corrupt-5': 'keep me', 'pc/v2/settings': JSON.stringify({ schema: 2, onboardingDone: true }) });
+  const parsed = b.B.parse(JSON.stringify(file));
+  assert.deepEqual(plain(parsed.backup.rejected), hostile.slice(1));
+  assert.deepEqual(Object.keys(parsed.backup.progress), ['ok-1']);
+  for (const mode of ['merge', 'replace']) {
+    const plan = b.B.plan(JSON.stringify(file), { mode });
+    assert.deepEqual([...plan.target.keys()].filter((k) => k.startsWith('pc/v2/progress/')), ['pc/v2/progress/ok-1']);
+  }
+  assert.equal(b.B.apply(JSON.stringify(file), { mode: 'merge' }).ok, true);
+  assert.deepEqual(Object.keys(b.storage).filter((k) => k.startsWith('pc/v2/progress/')).sort(), ['pc/v2/progress/ok-1', 'pc/v2/progress/x.corrupt-5']);
+  assert.equal(b.storage['pc/v2/progress/x.corrupt-5'], 'keep me');
+});
+
+test('dialog preview lists rejected ids', () => {
+  const file = JSON.parse(backupOf({}));
+  file.progress = { 'ok-1': doc('ok-1'), 'x.corrupt-5': doc('x.corrupt-5') };
+  const b = app({ 'pc/v2/settings': JSON.stringify({ schema: 2, onboardingDone: true }) });
+  const dlg = open(b);
+  preview(dlg, JSON.stringify(file));
+  assert.match(textOf(dlg), /Rejected \(not a valid program id, not imported\)/);
+  assert.match(textOf(dlg), /"x\.corrupt-5"/);
+});
+
+test('Replace preview names newer-schema (locked) docs and every other managed key that will be deleted', () => {
+  const file = backupOf({ 'pc/v2/progress/P-LEMI': JSON.stringify(doc('P-LEMI')) });
+  const future = JSON.stringify({ schema: 9, programId: 'P-NEW', completed: [], stuff: 'newer' });
+  const b = app({ 'pc/v2/progress/P-NEW': future, 'pc/v2/progress/P-OLD': JSON.stringify(doc('P-OLD')), 'pensum-comparator/sections@1': '{"old":1}', 'pc/v2/settings': JSON.stringify({ schema: 2, onboardingDone: true }) });
+  const merge = b.B.plan(file, { mode: 'merge' });
+  assert.deepEqual(plain(merge.removedLocked), []);
+  const plan = b.B.plan(file, { mode: 'replace' });
+  assert.deepEqual(plain(plan.removed), ['P-OLD']);
+  assert.deepEqual(plain(plan.removedLocked), ['P-NEW']);
+  assert.ok(plan.removedOther.includes('saved sections'));
+  const dlg = open(b);
+  preview(dlg, file);
+  pick(radio(dlg, 'replace'));
+  assert.match(textOf(dlg), /written by a newer version of the app will also be removed \(kept in the safety copy\): P-NEW/);
+  assert.match(textOf(dlg), /Also removed \(the backup has none\): .*saved sections/);
+  // and it really is kept in the safety copy
+  const res = b.B.apply(file, { mode: 'replace' });
+  assert.equal(JSON.parse(b.storage[res.snapshotKey]).keys['pc/v2/progress/P-NEW'], future);
+});
+
 // ---- dialog ----------------------------------------------------------------------------------
 
 const open = (b) => { b.sandbox.PensumUI.getDataActions().find((x) => x.id === 'import-everything').run(b.ctx); return find(b.body, (n) => n.tag === 'dialog').pop(); };

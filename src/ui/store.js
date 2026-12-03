@@ -13,7 +13,7 @@
  *   loadSettings() / saveSettings(patch) -> boolean
  *   loadProgress(programId) -> doc | null   saveProgress(doc) -> boolean   listProgressIds() -> string[]
  *   exportAll() -> object                   importAll(obj) -> { ok, imported, problems }
- *   managedKeys() / sanitizeProgress(raw, id) / cleanSettings(raw)   used by ui/backup.js (docs/backup.md)
+ *   managedKeys() / isValidProgramId(id) / sanitizeProgress(raw, id) / cleanSettings(raw)   used by ui/backup.js (docs/backup.md)
  *   setNotifier(fn)   fn(banner {id, kind, text}) is called on quota errors / corrupt data
  *   lastProblems      problems found by the latest load()
  */
@@ -322,6 +322,13 @@
    * official exams, sections) and is present in storage. Safety copies (.corrupt/.future/.v1-backup, pc/v2/backup.*)
    * and the migration marker are NOT managed: they are never exported, snapshotted or wiped.
    */
+  const PROGRESS_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/;
+  const RESERVED_ID_RE = /\.(corrupt|future|invalid)-|\.v1-backup|backup\.pre-import-/;
+  /** True when `id` is a program id that is safe to turn into a progress key (never collides with a safety copy). */
+  function isValidProgramId(id) {
+    return typeof id === 'string' && PROGRESS_ID_RE.test(id) && !RESERVED_ID_RE.test(id) && !SUFFIX_RE.test(PROGRESS_PREFIX + id);
+  }
+
   function managedKeys() {
     const keys = listProgressIds().map((id) => PROGRESS_PREFIX + id);
     for (const k of [SETTINGS_KEY, PROGRAMS_KEY, EXAMS_KEY, EXAMS_HIDDEN_KEY, SECTIONS_KEY]) if (rawGet(k) != null) keys.push(k);
@@ -375,7 +382,7 @@
 
   UI.store = {
     KEY: OLD_KEY, SECTIONS_KEY, SETTINGS_KEY, PROGRESS_PREFIX, PROGRAMS_KEY, EXAMS_KEY, EXAMS_HIDDEN_KEY, BACKUP_KIND,
-    managedKeys, sanitizeProgress, cleanSettings,
+    managedKeys, isValidProgramId, sanitizeProgress, cleanSettings,
     load, save, backupCorrupt, loadSections, saveSections, clear,
     loadSettings, saveSettings, loadProgress, saveProgress, listProgressIds, exportAll, importAll,
     setNotifier(fn) { notifier = typeof fn === 'function' ? fn : null; },

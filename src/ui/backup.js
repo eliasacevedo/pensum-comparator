@@ -76,8 +76,13 @@
     const warnings = [];
     const unknown = Object.keys(src).filter((k) => !KNOWN.includes(k));
     if (unknown.length) warnings.push('Unknown keys were ignored: ' + unknown.join(', ') + '.');
-    const backup = { exportedAt: typeof src.exportedAt === 'string' ? src.exportedAt : null, progress: {}, settings: null, programs: null, exams: null, examsHidden: null, sections: null };
+    const backup = { exportedAt: typeof src.exportedAt === 'string' ? src.exportedAt : null, progress: {}, rejected: [], settings: null, programs: null, exams: null, examsHidden: null, sections: null };
     for (const [id, raw] of Object.entries(src.progress || {})) {
+      if (!S().isValidProgramId(id)) {
+        backup.rejected.push(id);
+        warnings.push('Progress for "' + (id.length > 40 ? id.slice(0, 40) + '...' : id) + '" was rejected: not a valid program id.');
+        continue;
+      }
       const r = S().sanitizeProgress(raw, id);
       if (!r) { warnings.push('Progress for ' + id + ' was unreadable or from a newer version and was skipped.'); continue; }
       for (const w of r.warnings) warnings.push(id + ': ' + w);
@@ -143,7 +148,7 @@
     cur = cur || readCurrent();
     const target = new Map(replace ? [] : Object.entries(cur.raw));
     const put = (k, v) => target.set(k, typeof v === 'string' ? v : JSON.stringify(v));
-    const plan = { replace, target, programs: [], conflicts: [], notes: [], removed: [], cur };
+    const plan = { replace, target, programs: [], conflicts: [], notes: [], removed: [], removedLocked: [], removedOther: [], rejected: bk.rejected || [], cur };
     const now = nowIso();
 
     for (const [id, b] of Object.entries(bk.progress)) {
@@ -170,7 +175,10 @@
       line.result = doc.completed.length;
       plan.programs.push(line);
     }
-    if (replace) plan.removed = Object.keys(cur.progress).filter((id) => !bk.progress[id]);
+    if (replace) {
+      plan.removed = Object.keys(cur.progress).filter((id) => !bk.progress[id]);
+      plan.removedLocked = [...cur.locked]; // newer-schema docs: deleted too, but kept in the safety copy
+    }
 
     if (bk.settings) {
       const cleaned = S().cleanSettings(bk.settings);
@@ -199,6 +207,10 @@
       if (replace || cur.sections == null || prefer) put(SECTIONS_KEY, bk.sections);
       else if (JSON.stringify(cur.sections) !== JSON.stringify(bk.sections)) plan.notes.push('Saved sections differ: kept the current sections.');
     }
+    if (replace) {
+      const label = { [S().SETTINGS_KEY]: 'settings', [S().PROGRAMS_KEY]: 'imported pensums', [S().EXAMS_KEY]: 'your exams', [S().EXAMS_HIDDEN_KEY]: 'hidden official exams', [SECTIONS_KEY]: 'saved sections' };
+      plan.removedOther = cur.keys.filter((k) => !target.has(k) && label[k]).map((k) => label[k]);
+    }
     return plan;
   }
 
@@ -222,29 +234,58 @@
     try { const s = ls(); for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k && k.startsWith(SNAP_PREFIX)) out.push(k); } } catch (_) { /* ignore */ }
     return out.sort((a, b) => Number(a.slice(SNAP_PREFIX.length)) - Number(b.slice(SNAP_PREFIX.length)));
   }
-  function pruneSnapshots(keep) {
-    const keys = snapshotKeys();
+  function pruneSnapshots(keep, protect) {
+    const keys = snapshotKeys().filter((k) => k !== protect);
     for (const k of keys.slice(0, Math.max(0, keys.length - keep))) { try { ls().removeItem(k); } catch (_) { /* ignore */ } }
   }
   /** Stores the raw managed state. Room is made first (keeps KEEP-1 old ones) so the new one fits when possible. */
-  function takeSnapshot(raw) {
-    pruneSnapshots(KEEP - 1);
+  function takeSnapshot(raw, protect) {
+    pruneSnapshots(KEEP - 1, protect);
     const last = snapshotKeys().pop();
     const ts = Math.max(Date.now(), last ? Number(last.slice(SNAP_PREFIX.length)) + 1 : 0); // strictly newer than every kept copy
     const key = SNAP_PREFIX + ts;
     try { ls().setItem(key, JSON.stringify({ schema: SNAP_SCHEMA, at: nowIso(), keys: raw })); } catch (_) { return { ok: false }; }
-    pruneSnapshots(KEEP);
+    pruneSnapshots(KEEP, protect);
     return { ok: true, key };
   }
   const snapshots = () => snapshotKeys();
 
-  /** Wipes every managed key and writes `raw` back. Returns false when storage refused. */
-  function restoreRaw(raw) {
+  const PROBE_KEY = 'pc/v2/backup.probe';
+  const bytes = (v) => (typeof v === 'string' ? v.length : 0);
+
+  /** Puts every touched key back from the in-memory `prior` map (removals first, to free room). Returns true when all went back. */
+  function rollback(prior, touched) {
+    let ok = true;
+    const keys = [...new Set(touched)];
+    for (const k of keys) if (prior[k] == null) { try { ls().removeItem(k); } catch (_) { ok = false; } }
+    for (const k of keys) if (prior[k] != null) { try { if (ls().getItem(k) !== prior[k]) ls().setItem(k, prior[k]); } catch (_) { ok = false; } }
+    return ok;
+  }
+
+  /**
+   * Makes the managed keys equal `target` (Map key -> text), starting from `prior` (object key -> text|null, the state
+   * held in memory). Pre-flight first: every value must be text and a probe write as large as the net growth must fit,
+   * so a hopeless commit is refused before anything is removed. Then removals, then writes; any throw rolls every
+   * touched key back from `prior`. -> { ok, quota?, rolledBack? }
+   */
+  function commit(target, prior) {
+    const removeKeys = Object.keys(prior).filter((k) => prior[k] != null && !target.has(k));
+    for (const v of target.values()) if (typeof v !== 'string') return { ok: false, rolledBack: true };
+    let growth = 0;
+    for (const [k, v] of target) if (prior[k] !== v) growth += bytes(v) + k.length - bytes(prior[k]);
+    for (const k of removeKeys) growth -= bytes(prior[k]) + k.length;
+    if (growth > 0) {
+      try { ls().setItem(PROBE_KEY, 'x'.repeat(growth)); } catch (e) { try { ls().removeItem(PROBE_KEY); } catch (_) { /* ignore */ } return { ok: false, quota: isQuota(e), rolledBack: true }; }
+      try { ls().removeItem(PROBE_KEY); } catch (_) { /* ignore */ }
+    }
+    const touched = [];
     try {
-      for (const k of S().managedKeys()) ls().removeItem(k);
-      for (const [k, v] of Object.entries(raw)) if (v != null) ls().setItem(k, v);
-      return true;
-    } catch (_) { return false; }
+      for (const k of removeKeys) { touched.push(k); ls().removeItem(k); }
+      for (const [k, v] of target) if (prior[k] !== v) { touched.push(k); ls().setItem(k, v); }
+    } catch (e) {
+      return { ok: false, quota: isQuota(e), rolledBack: rollback(prior, touched) };
+    }
+    return { ok: true };
   }
 
   // ---- apply / restore ---------------------------------------------------------------------
@@ -260,26 +301,34 @@
     const plan = buildPlan(parsed.backup, opts, cur);
     const snap = takeSnapshot(cur.raw);
     if (!snap.ok) return { ok: false, error: 'Browser storage is full: a safety copy of your current data could not be saved, so nothing was imported. Use "Download current data first", then free some space.' };
-    try {
-      for (const k of cur.keys) if (!plan.target.has(k)) ls().removeItem(k);
-      for (const [k, v] of plan.target) if (cur.raw[k] !== v) ls().setItem(k, v);
-    } catch (e) {
-      const back = restoreRaw(cur.raw);
+    const res = commit(plan.target, cur.raw);
+    if (!res.ok) {
       try { ls().removeItem(snap.key); } catch (_) { /* ignore */ }
-      return { ok: false, error: (isQuota(e) ? 'Browser storage is full: nothing was imported' : 'Could not write to browser storage: nothing was imported') + (back ? ' and your previous data is unchanged.' : '. Restoring your previous data also failed; download a backup from another tab if you can.') };
+      return { ok: false, error: (res.quota ? 'Browser storage is full: nothing was imported' : 'Could not write to browser storage: nothing was imported') + (res.rolledBack ? ' and your previous data is unchanged.' : '. Restoring your previous data also failed; download a backup from another tab if you can.') };
     }
     try { ls().setItem(NOTICE_KEY, JSON.stringify({ at: nowIso(), backupExportedAt: parsed.backup.exportedAt, snapshot: snap.key, mode: plan.replace ? 'replace' : 'merge' })); } catch (_) { /* the banner is a convenience */ }
     return { ok: true, snapshotKey: snap.key, plan, warnings: parsed.warnings };
   }
 
-  /** Puts a snapshot back (the data from before an import). The current state is snapshotted first, best effort. */
+  /**
+   * Puts a snapshot back (the data from before an import). The current state is snapshotted first and that copy is a
+   * precondition: if it cannot be stored nothing is removed. The snapshot's own contents are held in memory, and any
+   * write failure rolls back to the in-memory copy of the current state.
+   */
   function restore(snapshotKey) {
     const text = rawGet(snapshotKey);
     let snap = null;
     try { snap = text == null ? null : JSON.parse(text); } catch (_) { snap = null; }
     if (!snap || snap.schema !== SNAP_SCHEMA || !isObj(snap.keys)) return { ok: false, error: 'The safety copy is missing or unreadable.' };
-    takeSnapshot(readCurrent().raw);
-    if (!restoreRaw(snap.keys)) return { ok: false, error: 'Browser storage refused the restore.' };
+    const target = new Map(Object.entries(snap.keys).filter(([, v]) => typeof v === 'string'));
+    const cur = readCurrent();
+    const kept = takeSnapshot(cur.raw, snapshotKey);
+    if (!kept.ok) return { ok: false, needsDownload: true, error: 'Not enough space to keep a safety copy of your current data, so nothing was restored. Download your current data first, then free some space.' };
+    const res = commit(target, cur.raw);
+    if (!res.ok) {
+      try { ls().removeItem(kept.key); } catch (_) { /* ignore */ }
+      return { ok: false, needsDownload: true, error: (res.quota ? 'Browser storage is full: nothing was restored' : 'Could not write to browser storage: nothing was restored') + (res.rolledBack ? ' and your current data is unchanged.' : '. Putting your current data back also failed; download a backup from another tab if you can.') };
+    }
     try { ls().removeItem(NOTICE_KEY); } catch (_) { /* ignore */ }
     return { ok: true };
   }
@@ -296,7 +345,7 @@
       actions: canRestore ? [{ label: 'Restore previous data', run: () => {
         if (!confirm('Restore the data from before the import? Changes made since then will be lost.')) return;
         const r = restore(n.snapshot);
-        if (r.ok) reload(); else { ctx.addBanner({ id: 'backup-restore', kind: 'bad', text: r.error }); ctx.render(); }
+        if (r.ok) reload(); else { ctx.addBanner({ id: 'backup-restore', kind: 'bad', text: r.error, actions: [{ label: 'Download current data', run: () => UI.download(fileName(), build()) }] }); ctx.render(); }
       } }] : [],
       onDismiss: () => { try { ls().removeItem(NOTICE_KEY); } catch (_) { /* ignore */ } },
     });
@@ -323,7 +372,10 @@
       cmp.replaceChildren(...kids(
         h('p', {}, 'Compared with the data in this browser:'),
         lines.length ? h('ul', {}, lines) : h('p', { class: 'muted' }, 'The backup has no progress.'),
+        plan.rejected.length ? msgBox({ kind: 'bad', text: 'Rejected (not a valid program id, not imported): ', list: plan.rejected.map((id) => JSON.stringify(id.length > 80 ? id.slice(0, 80) + '...' : id)) }) : null,
         plan.replace && plan.removed.length ? msgBox({ kind: '', text: 'Progress that is only in this browser and will be removed: ' + plan.removed.join(', ') + '.' }) : null,
+        plan.replace && plan.removedLocked.length ? msgBox({ kind: '', text: 'Progress written by a newer version of the app will also be removed (kept in the safety copy): ' + plan.removedLocked.join(', ') + '.' }) : null,
+        plan.replace && plan.removedOther.length ? msgBox({ kind: '', text: 'Also removed (the backup has none): ' + plan.removedOther.join(', ') + '.' }) : null,
         !plan.replace && plan.conflicts.length ? msgBox({ kind: '', text: plural(plan.conflicts.length, 'conflict') + ' (the better result is kept):', list: plan.conflicts }) : null,
         !plan.replace && plan.notes.length ? msgBox({ kind: '', text: 'Notes', list: plan.notes }) : null));
     }
