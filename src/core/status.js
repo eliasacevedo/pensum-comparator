@@ -156,9 +156,10 @@
     let used = 0;
     const skipped = [];
     for (const r of rows) {
-      const cr = Number(r.course.credits);
-      // malformed credits would turn `used` into NaN and disable the cap for every later course
-      if (!Number.isFinite(cr) || cr < 0) { skipped.push(r.code); continue; }
+      const raw = r.course.credits;
+      const cr = Number(raw);
+      // missing (null/empty) or malformed credits are never recommended: Number(null) and Number('') are 0, and NaN would disable the cap
+      if (raw == null || (typeof raw === 'string' && raw.trim() === '') || typeof raw === 'boolean' || !Number.isFinite(cr) || cr < 0) { skipped.push(r.code); continue; }
       if (used + cr > cap) continue;
       used += cr;
       const star = interested.has(r.code) ? ', marked as interested' : '';

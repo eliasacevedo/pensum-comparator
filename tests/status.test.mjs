@@ -364,3 +364,11 @@ test('averageGrade: a zero-credit program course carries no weight and is not re
   const by = C.averageGrade(p, { completed: [{ code: 'ZZZ9999', grade: 80 }] }, { creditsByCode: { ZZZ9999: 0 } });
   assert.deepEqual(by.assumedCredits, []);
 });
+
+test('recommendNextTerm: null and empty-string credits are skipped, never recommended as 0-credit items', () => {
+  const p = { id: 'T', courses: [mkC('AAA0001', null), mkC('BBB0001', ''), mkC('CCC0001', '  '), mkC('DDD0001', 0), mkC('EEE0001', 4)] };
+  const st = C.programStatus(C.buildContext([p]), 'T', new Set());
+  const r = C.recommendNextTerm(p, st, { creditCap: 10 });
+  assert.deepEqual(r.skipped.sort(), ['AAA0001', 'BBB0001', 'CCC0001']);
+  assert.deepEqual(r.items.map((i) => i.code).sort(), ['DDD0001', 'EEE0001']); // a real 0-credit course is still fine
+});

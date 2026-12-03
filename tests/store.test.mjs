@@ -183,19 +183,30 @@ test('corrupt v2 progress doc and settings: raw copies kept, defaults used, othe
   assert.ok(LS.keys().some((k) => k.startsWith('pc/v2/settings.corrupt-')));
   assert.ok(LS.keys().some((k) => k.startsWith('pc/v2/progress/P1.corrupt-')));
   assert.deepEqual(store().listProgressIds(), ['P2']); // corrupt copies are not listed as programs
-  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null });
+  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null, onboardingDone: false });
+});
+
+test('onboardingDone is a strict boolean setting that persists', () => {
+  reset();
+  assert.equal(store().loadSettings().onboardingDone, false);
+  store().saveSettings({ onboardingDone: true });
+  assert.equal(store().loadSettings().onboardingDone, true);
+  store().saveSettings({ onboardingDone: 'yes' });
+  assert.equal(store().loadSettings().onboardingDone, false); // anything but true falls back to the default
+  store().saveSettings({ onboardingDone: true, lastView: 'map' });
+  assert.deepEqual([store().loadSettings().onboardingDone, store().loadSettings().lastView], [true, 'map']);
 });
 
 test('settings are sanitized field by field', () => {
   reset();
   LS.setItem('pc/v2/settings', JSON.stringify({ schema: 2, passingGrade: 'abc', creditCap: 99, theme: 'neon', currentProgram: 5 }));
-  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null });
+  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null, onboardingDone: false });
   store().saveSettings({ passingGrade: 60, creditCap: 21, theme: 'dark', currentProgram: 'P2' });
   store().saveSettings({ lastView: 'map' });
   assert.equal(store().loadSettings().lastView, 'map');
   store().saveSettings({ lastView: '../bad key' });
   assert.equal(store().loadSettings().lastView, null); // invalid values fall back to the default, like every other field
-  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 60, creditCap: 21, theme: 'dark', currentProgram: 'P2', lastView: null });
+  assert.deepEqual(store().loadSettings(), { schema: 2, passingGrade: 60, creditCap: 21, theme: 'dark', currentProgram: 'P2', lastView: null, onboardingDone: false });
 });
 
 test('a newer-schema doc is never destroyed: it is copied aside before being overwritten', () => {

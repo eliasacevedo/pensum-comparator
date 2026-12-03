@@ -283,3 +283,46 @@ test('build inlines data/*/exams.json as window.PENSUM_EXAMS', () => {
   assert.ok(!/<\/script/i.test(m[1]), 'cannot close the script element');
   assert.ok(html.length < 1_500_000, 'the source image is not inlined');
 });
+
+// ---- 49% rule exemption for internal (official, same-university) exams ------
+
+test('limits: official internal exams skip the 49% cap and show only the info note', () => {
+  const lemi = ctx.byId.get('P-LEMI');
+  const w = C.examLimits(lemi, docWith(ids('en-1-2'), 90), defs, undefined, ctx);
+  assert.ok(!w.some((x) => x.kind === 'cap' || x.kind === 'cap-usage'), JSON.stringify(w));
+  const note = w.filter((x) => x.kind === 'internal-exempt');
+  assert.equal(note.length, 1);
+  assert.equal(note[0].level, 'info');
+  assert.match(note[0].message, /Internal UASD exams; the 49% external-convalidation cap does not apply/);
+});
+
+test('limits: internal exams never trip the cap warning even with every official exam passed', () => {
+  const lemi = ctx.byId.get('P-LEMI');
+  const w = C.examLimits(lemi, docWith(ids('en-1-2', 'en-3-4', 'en-5-6', 'fr-1-2', 'fr-3-4', 'fr-5-6'), 95), defs, undefined, ctx);
+  assert.ok(!w.some((x) => x.kind === 'cap'));
+});
+
+test('limits: a user-defined exam still counts toward the 49% cap, and mixed lists keep both messages', () => {
+  const lemi = ctx.byId.get('P-LEMI');
+  const user = C.validateExams([{ schema: C.EXAM_SCHEMA, id: 'mine', university: 'UASD', programIds: ['P-LEMI'], name: 'Mine', grants: [{ code: 'FIL0110' }], source: { kind: 'user' } }]).exams;
+  const doc = { ...docWith(ids('en-1-2'), 90), exams: [{ examId: 'uasd-lm-en-1-2', score: 90 }, { examId: 'mine' }] };
+  const w = C.examLimits(lemi, doc, [...defs, ...user], undefined, ctx);
+  assert.ok(w.some((x) => x.kind === 'internal-exempt'));
+  assert.match(w.find((x) => x.kind === 'cap-usage').message, /^3 of /); // only the user exam's 3 credits count
+  assert.ok(C.isInternalExam(defs[0], lemi));
+  assert.ok(!C.isInternalExam(user[0], lemi));
+  assert.ok(!C.isInternalExam({ ...defs[0], university: 'PUCMM' }, lemi), 'an official exam of another university is external');
+});
+
+test('maxScore: defaults to 100, validates, and must not be below minScore', () => {
+  const base = { schema: C.EXAM_SCHEMA, id: 'x', programIds: ['P-LEMI'], name: 'X', grants: [{ code: 'FIL0110' }], source: { kind: 'user' } };
+  assert.equal(C.examMaxScore(C.validateExam(base).exam), 100);
+  const ok = C.validateExam({ ...base, maxScore: 20, minScore: 14 });
+  assert.ok(ok.ok);
+  assert.equal(ok.exam.maxScore, 20);
+  assert.equal(C.examMaxScore(ok.exam), 20);
+  assert.ok(!C.validateExam({ ...base, maxScore: 10, minScore: 14 }).ok);
+  assert.ok(!C.validateExam({ ...base, maxScore: 0 }).ok);
+  assert.ok(!C.validateExam({ ...base, maxScore: 'abc' }).ok);
+  assert.equal(C.validateExam(base).exam.maxScore, undefined);
+});

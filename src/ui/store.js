@@ -27,7 +27,7 @@
   const MIGRATION_PENDING_KEY = 'pc/v2/migration-pending';
   const BACKUP_KIND = 'pensum-comparator/backup';
   const SUFFIX_RE = /\.(corrupt|future)-\d+$/;
-  const DEFAULT_SETTINGS = { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null };
+  const DEFAULT_SETTINGS = { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null, onboardingDone: false };
   const THEMES = ['auto', 'light', 'dark'];
   const FULL_BANNER = { id: 'storage-full', kind: 'bad', text: 'Storage full — export your progress' };
 
@@ -81,6 +81,7 @@
     if (THEMES.includes(raw.theme)) s.theme = raw.theme;
     if (typeof raw.currentProgram === 'string' && raw.currentProgram) s.currentProgram = raw.currentProgram;
     if (typeof raw.lastView === 'string' && /^[\w-]{1,40}$/.test(raw.lastView)) s.lastView = raw.lastView;
+    if (raw.onboardingDone === true) s.onboardingDone = true;
     if (typeof raw.migratedAt === 'string') s.migratedAt = raw.migratedAt;
     return s;
   }

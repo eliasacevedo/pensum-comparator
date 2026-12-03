@@ -15,6 +15,7 @@
  *     levelRule?: { type: 'score-bands', bands: [{ min, max?, grants: [code] }] },
  *     requirements?, maxAttempts?,
  *     minScore?,                                    // recorded score below it = attempted, grants nothing
+ *     maxScore?,                                    // top of the score scale (default 100); recorded scores must stay within 0..maxScore
  *     requiresExams?: [examId],                     // sequential chain: those must be passed first
  *     eligibility?: { notes?: [text], blockedIfEnrolledIn?: [code] },   // advisory (see enrollmentConflicts)
  *     sessions?: [{ date: 'YYYY-MM-DD', time?: 'HH:MM', place?, note? }],
@@ -34,6 +35,9 @@
  *   effectiveCompleted(program, doc, examDefs?, ctx?) -> doc.completed + exam entries (hook for base)
  *   statusWithExams(ctx, programId, doc, examDefs?) -> { status, base, entries, newlyAvailable }
  *   examLimits(program, doc, examDefs?, entries?, ctx?) -> [{ level, kind, message }]
+ *       official exams of the program's own university are internal (isInternalExam): they skip the 49% cap
+ *       and produce one 'internal-exempt' info note instead
+ *   examMaxScore(exam) -> number (maxScore or 100); isInternalExam(exam, program) -> boolean
  *   examState(exam, doc, examDefs?) -> { state: 'none'|'passed'|'attempted'|'locked', scoreMissing?, missing? }
  *   examStates(doc, examDefs?) -> Map(examId -> state object)       (chain + minScore gating)
  *   enrollmentConflicts(exam, doc) -> [code]                         (advisory, from plan/interested)
@@ -143,6 +147,9 @@
     if (def.schema != null && def.schema !== '' && !EXAM_SCHEMAS.includes(def.schema)) errors.push(label + ': unsupported schema "' + str(def.schema) + '".');
     const minScore = def.minScore == null || def.minScore === '' ? null : num(def.minScore);
     if (minScore !== null && !(Number.isFinite(minScore) && minScore >= 0)) errors.push(label + ': minScore must be a number of at least 0.');
+    const maxScore = def.maxScore == null || def.maxScore === '' ? null : num(def.maxScore);
+    if (maxScore !== null && !(Number.isFinite(maxScore) && maxScore > 0)) errors.push(label + ': maxScore must be a number greater than 0.');
+    else if (maxScore !== null && minScore !== null && Number.isFinite(minScore) && minScore > maxScore) errors.push(label + ': minScore cannot be higher than maxScore.');
     let requiresExams = [];
     if (def.requiresExams != null) {
       if (!Array.isArray(def.requiresExams)) errors.push(label + ': requiresExams must be a list of exam ids.');
@@ -217,6 +224,7 @@
     if (str(def.requirements)) exam.requirements = str(def.requirements);
     if (maxAttempts !== null) exam.maxAttempts = maxAttempts;
     if (minScore !== null) exam.minScore = minScore;
+    if (maxScore !== null) exam.maxScore = maxScore;
     if (requiresExams.length) exam.requiresExams = requiresExams;
     if (Object.keys(eligibility).length) exam.eligibility = eligibility;
     if (sessions.length) exam.sessions = sessions;
@@ -263,6 +271,10 @@
     }
     return { exams, errors, warnings };
   }
+
+  const DEFAULT_MAX_SCORE = 100;
+  /** Top of the exam's score scale (default 100): the bound for recorded scores. */
+  const examMaxScore = (exam) => (exam && Number.isFinite(Number(exam.maxScore)) && Number(exam.maxScore) > 0 ? Number(exam.maxScore) : DEFAULT_MAX_SCORE);
 
   const examAppliesTo = (exam, programId) => !!exam && (exam.programIds.includes('*') || exam.programIds.includes(programId));
 
@@ -396,6 +408,11 @@
 
   // ---- limits ----
 
+  const INTERNAL_EXEMPT_NOTE = 'Internal UASD exams; the 49% external-convalidation cap does not apply.';
+  /** Official exam of the program's own university: an internal exam, outside the external-convalidation cap. */
+  const isInternalExam = (exam, program) => !!exam && !!program && !!exam.source && exam.source.kind === 'official'
+    && str(exam.university).toLowerCase() === str(program.university).toLowerCase() && str(program.university) !== '';
+
   const programCreditTotal = (program) => program.courses.reduce((a, c) => a + (c.kind === 'elective' ? 0 : Number(c.credits) || 0), 0);
 
   /**
@@ -440,12 +457,20 @@
     }
 
     const isConv = (e) => e && (e.via === 'convalidation' || e.source === 'convalidation');
-    const examCredits = all.filter((e) => e.via === 'exam' || e.source === 'exam').reduce((a, e) => a + credits(e.code), 0);
+    // Official exams of the program's own university are internal: the external-convalidation cap does not apply to them.
+    const internalNote = [];
+    const countsTowardCap = (e) => {
+      const ex = byId.get(e.examId);
+      if (ex && isInternalExam(ex, program)) { if (!internalNote.includes(ex.id)) internalNote.push(ex.id); return false; }
+      return true;
+    };
+    const examCredits = all.filter((e) => e.via === 'exam' || e.source === 'exam').filter(countsTowardCap).reduce((a, e) => a + credits(e.code), 0);
     const otherCredits = [...(doc.completed || []), ...all].filter(isConv).reduce((a, e) => a + credits(e.code), 0);
     const total = programCreditTotal(program);
     const cap = Math.floor(total * EXTERNAL_CAP);
     const used = examCredits + otherCredits;
     const pct = Math.round(EXTERNAL_CAP * 100);
+    if (internalNote.length) out.push({ level: 'info', kind: 'internal-exempt', message: INTERNAL_EXEMPT_NOTE });
     if (total && used > cap) {
       out.push({ level: 'warn', kind: 'cap', message: used + ' credits by exam/convalidation exceed ' + pct + '% of the pensum (' + cap + ' of ' + total + '). External convalidation rule (UASD DVET, ' + DVET_URL + ') - may not apply to internal exams.' });
     } else if (total && used > 0) {
@@ -509,6 +534,7 @@
   Object.assign(C, {
     parseBandsText, formatBandsText,
     EXAM_SCHEMA, EXAM_SCHEMAS, EXAMS_FILE_SCHEMA, EXAMS_FILE_SCHEMAS, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP,
+    DEFAULT_MAX_SCORE, examMaxScore, isInternalExam, INTERNAL_EXEMPT_NOTE,
     examState, examStates, enrollmentConflicts, upcomingSessions, isPast,
     validateExam, validateExams, examAppliesTo, grantedCodes, setExamDefs, getExamDefs,
     examEntries, effectiveCompleted, statusWithExams, examLimits,

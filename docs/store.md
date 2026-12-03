@@ -5,7 +5,7 @@ Files: `src/ui/store.js` (`PensumUI.store`), `src/core/migrate.js` (`PensumCore.
 ## Keys
 | Key | Content |
 |---|---|
-| `pc/v2/settings` | `{schema:2, passingGrade, creditCap=18, theme:'auto'\|'light'\|'dark', currentProgram, lastView?, migratedAt?}` |
+| `pc/v2/settings` | `{schema:2, passingGrade, creditCap=18, theme:'auto'\|'light'\|'dark', currentProgram, lastView?, onboardingDone?, migratedAt?}` |
 | `pc/v2/progress/<programId>` | `{schema:2, programId, completed[], plan, interested[], exams[], updatedAt}` (+ `university`, `passingGrade` kept per doc) |
 | `pc/v2/programs` | owned by the programs module; only copied by `exportAll`/`importAll` |
 | `pensum-comparator/sections@1` | unchanged |
