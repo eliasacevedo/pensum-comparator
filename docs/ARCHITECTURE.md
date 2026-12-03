@@ -65,7 +65,7 @@ PensumUI.registerView({ id, label, order, render(root, ctx) })
 // Order slots: Overview 10, Map 20, Plan 30 (view id `progress`, kept for compatibility),
 // Sections 40, Exams 45, Convalidation 50.
 // Landing view: settings.lastView if it is still registered, else `overview`, else the first by order.
-// ctx.navigate(id) saves it as settings.lastView.
+// ctx.navigate(id) saves it as settings.lastView (best effort: a failed save is not retried for the same view until another save succeeds).
 
 PensumUI.registerDataAction({ id, label, order, danger?, run(ctx) })
 // Entry in the header "Data" menu.
@@ -93,14 +93,15 @@ PensumUI.programPicker = (ctx) => element    // optional header slot, owned by u
 ### Onboarding, mobile sheet and accessibility (T8u)
 
 - **Onboarding**: `UI.dashboard.isFirstRun(ctx)` (no `settings.onboardingDone`, no progress in any program) shows a 3-step
-  card on Overview; "Got it" saves `settings.onboardingDone` (store `cleanSettings` keeps it as a strict boolean).
+  card on Overview; "Got it" saves `settings.onboardingDone` (store `cleanSettings` keeps it as a strict boolean; `saveSettings` merges the patch into the stored settings). `isFirstRun` is a pure read (it never creates docs); if the save fails the card still hides for the session and a notice says so.
 - **Mobile sheet**: below 720px the Map's info panel becomes a bottom sheet (dialog, close button, Esc, swipe down, focus
   management; "Mark passed" re-uses the `course:activate` `toggle` intent, "Details" the `details` intent). See `docs/map.md`.
 - **Accessibility**: skip link, tablist with roving tabindex, every `<dialog>` opened through `UI.a11y.showModal`, live
   regions for toasts/banners, focus rings, `prefers-reduced-motion`, contrast >= 4.5:1 in both themes, inline favicon.
   `UI.a11y.auditNames(root)` is the automated "every control has a name" check used by the tests. See `docs/a11y.md`.
 - **49% rule**: official exams of the program's own university are internal and skip the external-convalidation cap
-  (`PensumCore.isInternalExam`); `examLimits` emits an info note instead. See `docs/exams.md`.
+  (`PensumCore.isInternalExam`, only for built-in ids the UI vouches for: a self-labelled `official` user exam still counts);
+  `examLimits` emits an info note (naming the program's university) instead. See `docs/exams.md`.
 
 ### Exams hook and store keys
 

@@ -31,6 +31,7 @@ function fakeDom() {
     appendChild(c) { this.children.push(c); return c; },
     replaceChildren(...c) { this.children = c; },
     setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
     addEventListener(k, f) { (this.listeners[k] = this.listeners[k] || []).push(f); },
     remove() {}, focus() {}, click() {}, closest() { return null; }, showModal() {}, close() {},
   });
@@ -560,6 +561,24 @@ test('navigate still renders when settings cannot be saved, and does not retry t
   assert.equal(writes, first, 'no retry while the view is unchanged');
   b.ctx.navigate('progress');
   assert.equal(b.state.view, 'progress');
+});
+
+test('navigate: after a SUCCESSFUL save the view is persisted again when the stored view later differs (R3-003)', () => {
+  const b = boot({}, { view: null });
+  b.ctx.navigate('map');
+  assert.equal(JSON.parse(b.storage['pc/v2/settings']).lastView, 'map');
+  // the stored settings are replaced behind the shell's back (import, reset, another tab)
+  b.storage['pc/v2/settings'] = JSON.stringify({ schema: 2, lastView: 'progress' });
+  b.ctx.navigate('map');
+  assert.equal(JSON.parse(b.storage['pc/v2/settings']).lastView, 'map', 'the same view is written again');
+  // and a failed write for A is retried once the user went through a view whose save worked
+  const realSet = b.sandbox.localStorage.setItem;
+  b.sandbox.localStorage.setItem = (k, v) => { if (k === 'pc/v2/settings') throw new Error('quota'); return realSet(k, v); };
+  b.ctx.navigate('progress'); // fails
+  b.sandbox.localStorage.setItem = realSet;
+  b.ctx.navigate('map');      // succeeds, clears the failure memory
+  b.ctx.navigate('progress'); // retried now
+  assert.equal(JSON.parse(b.storage['pc/v2/settings']).lastView, 'progress');
 });
 
 test('dashboard "Show on map" through the real shell: the Map opens with the critical path switched on', () => {

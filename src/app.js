@@ -99,7 +99,7 @@
     return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id) });
   }
 
-  let lastViewTried = null;
+  let lastFailedView = null;
   const ctx = {
     C, UI,
     get core() { return core; },
@@ -132,10 +132,12 @@
     navigate(id) {
       state.view = id; bus.emit('view', { id });
       // Remembering the view is best effort: a failing save (storage full) must never block navigation,
-      // and the same view is not retried (each failure would re-raise the "storage full" banner).
-      if (id !== lastViewTried) {
-        lastViewTried = id;
-        try { if (UI.store.loadSettings().lastView !== id) UI.store.saveSettings({ lastView: id }); } catch (_) { /* ignore */ }
+      // and a view whose save failed is not retried (each failure would re-raise the "storage full" banner).
+      // After a success the memory is cleared, so a later change of the stored view is persisted again.
+      if (id !== lastFailedView) {
+        try {
+          if (UI.store.loadSettings().lastView !== id && UI.store.saveSettings({ lastView: id }) === false) lastFailedView = id; else lastFailedView = null;
+        } catch (_) { lastFailedView = id; }
       }
       render();
     },
@@ -222,8 +224,11 @@
       if (e.preventDefault) e.preventDefault();
       ctx.navigate(ids[to]); // the render keeps focus on the selected tab
     };
+    // Only the selected tab points at its panel: render mounts just the current view's tabpanel, so
+    // aria-controls on the other tabs would reference ids that are not in the DOM.
     return h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Views' }, views.map((v, i) => h('button', {
-      type: 'button', role: 'tab', id: tabId(v.id), 'aria-selected': v.id === state.view ? 'true' : 'false', 'aria-controls': panelId(v.id),
+      type: 'button', role: 'tab', id: tabId(v.id), 'aria-selected': v.id === state.view ? 'true' : 'false',
+      'aria-controls': v.id === state.view ? panelId(v.id) : null,
       tabindex: v.id === state.view ? '0' : '-1', onclick: () => ctx.navigate(v.id), onkeydown: (e) => onKey(e, i),
     }, v.label)));
   }
