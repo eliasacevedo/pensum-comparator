@@ -131,5 +131,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 
 - T10b review: e041a9f review-4153ad87155101ea APPROVED + acknowledged.
 
+- 2026-12-03: history rewritten (author email → personal) before publishing to GitHub; commit hashes cited above are pre-rewrite — see odd/reviews/commit-hash-map.md.
+
 ## Next step
 Product-owner inputs above. Delivery (push, PR strategy for the ~2k-line chain) is the user's decision; nothing has been pushed.
