@@ -12,6 +12,7 @@ function fakeDom() {
     appendChild(c) { this.children.push(c); return c; },
     replaceChildren(...c) { this.children = c; },
     setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
     addEventListener(k, f) { (this.listeners[k] = this.listeners[k] || []).push(f); },
     remove() {}, click() {}, closest() { return null; }, showModal() {}, close() {},
   });
@@ -209,4 +210,24 @@ test('Warnings card renders an exam-limit warning through the real shell context
   assert.match(t, /Warnings/);
   assert.match(t, /Exam limits/);
   assert.match(t, /Placement X": score 10 is below the minimum 50/);
+});
+
+test('Warnings card falls back to the global PensumCore when the shell context has no C (R3-004)', () => {
+  const exam = { schema: 'pensum-comparator/exam@1', id: 'ex-min', university: 'UASD', programIds: ['P-LEMI'], name: 'Placement X', grants: [{ code: 'IDI0240' }], minScore: 50, source: { kind: 'user' } };
+  const doc = { schema: 2, programId: 'P-LEMI', university: 'UASD', passingGrade: 70, completed: [], plan: { term: null, sections: [] }, interested: [], exams: [{ examId: 'ex-min', score: 10 }] };
+  const b = boot({
+    'pc/v2/settings': JSON.stringify({ schema: 2, currentProgram: 'P-LEMI' }),
+    'pc/v2/exams': JSON.stringify({ schema: 'pensum-comparator/exams@1', exams: [exam] }),
+    'pc/v2/progress/P-LEMI': JSON.stringify(doc),
+  });
+  b.ctx.C = undefined; // primary branch unavailable: the fallback must still produce the exam limits
+  assert.equal(b.ctx.C, undefined);
+  b.ctx.render();
+  assert.match(textOf(b.app), /Placement X": score 10 is below the minimum 50/);
+  // and with neither source the card degrades to "no exam limits" without throwing
+  const saved = b.sandbox.PensumCore;
+  b.sandbox.PensumCore = undefined;
+  b.ctx.render();
+  assert.doesNotMatch(textOf(b.app), /Placement X/);
+  b.sandbox.PensumCore = saved;
 });

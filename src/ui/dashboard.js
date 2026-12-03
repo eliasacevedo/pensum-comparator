@@ -246,16 +246,22 @@
   // ---- first-run onboarding ------------------------------------------------------------------
 
   const hasProgress = (d) => !!d && ((d.completed || []).length > 0 || (d.exams || []).length > 0 || (d.interested || []).length > 0 || ((d.plan && d.plan.sections) || []).length > 0);
-  /** First run: onboarding not dismissed and no program has any progress yet (loaded or saved). */
+  /**
+   * First run: onboarding not dismissed and no program has any progress yet (loaded or saved).
+   * Pure: it only reads. Loaded docs come from ctx.state.store.docs and saved-but-unloaded ones from
+   * UI.store.loadProgress; ctx.doc(id) is never called because it creates and caches an empty doc.
+   */
   function isFirstRun(ctx) {
     try {
       const vs = ctx.viewState('overview', {});
       if (vs.onboardingHidden) return false;
       const settings = (UI.store && UI.store.loadSettings && UI.store.loadSettings()) || {};
       if (settings.onboardingDone) return false;
-      const ids = new Set(Object.keys(ctx.state.store.docs || {}));
-      for (const id of (UI.store && UI.store.listProgressIds && UI.store.listProgressIds()) || []) ids.add(id);
-      for (const id of ids) if (hasProgress(ctx.doc(id))) return false;
+      const loaded = (ctx.state && ctx.state.store && ctx.state.store.docs) || {};
+      for (const id of Object.keys(loaded)) if (hasProgress(loaded[id])) return false;
+      for (const id of (UI.store && UI.store.listProgressIds && UI.store.listProgressIds()) || []) {
+        if (!(id in loaded) && hasProgress(UI.store.loadProgress(id))) return false;
+      }
       return true;
     } catch (_) { return false; }
   }
@@ -265,8 +271,10 @@
     const importAction = UI.getDataActions().find((a) => a.id === 'import-grade-record');
     const dismiss = () => {
       ctx.viewState('overview', {}).onboardingHidden = true; // also hides it when the settings cannot be saved
-      if (UI.store && UI.store.saveSettings) UI.store.saveSettings({ onboardingDone: true });
-      ctx.render();
+      let saved = false;
+      try { saved = !!(UI.store && UI.store.saveSettings && UI.store.saveSettings({ onboardingDone: true })); } catch (_) { saved = false; }
+      if (!saved && ctx.addBanner) ctx.addBanner({ id: 'onboarding-save', kind: 'warn', text: 'The introduction is hidden for this session only: your choice could not be saved to browser storage (full or disabled).' });
+      ctx.render(); // always: the card must go away even when saving failed
     };
     const pickProgram = () => {
       const el = document.querySelector && document.querySelector('[aria-label="Program"]');

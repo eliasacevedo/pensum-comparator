@@ -31,8 +31,11 @@ A first run (`isFirstRun(ctx)`: `settings.onboardingDone` is not true and no pro
 exams, interests or plan sections) shows a card above the rest of Overview with three steps: pick your program, mark passed
 courses on the Map (select + Space, or double-click) or import the grade record, and check Exams if you study Lenguas
 Modernas. Buttons: Choose program (focuses the header selector), Open the Map, Import grade record, Open Exams, and
-"Got it, hide this", which saves `settings.onboardingDone = true` (and hides it for the session even if the save fails).
-It also disappears by itself once any progress exists.
+"Got it, hide this", which saves `settings.onboardingDone = true` (merged into the other settings). If the save fails
+(returns false or throws) the card still hides for the session and a notice says the choice was not remembered.
+It also disappears by itself once any progress exists. `isFirstRun` is a pure read: loaded docs come from
+`ctx.state.store.docs`, saved-but-unloaded ones from `UI.store.loadProgress`; it never calls `ctx.doc(id)` (which
+would create and cache empty docs), and a failing probe returns false.
 
 ## Pure helpers (`PensumUI.dashboard`)
 
