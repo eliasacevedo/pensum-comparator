@@ -50,9 +50,9 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - [x] T3u v2 store + migration + corrupt-storage safety (ui/store, core migrate). Route: parallel writer G1.
 - [x] T4u Status metrics: critical path, semesters left, next-term recommendation, average (core/status). Route: parallel writer G1.
 - [x] T9u Convalidation exams (user-defined, empty by default; no official UASD credit-by-exam source found, see docs/exams.md; core/exams, ui/exams). Route: parallel writer G1. Merge c241e1a.
-- [ ] T5u Map visualizer (ui/map). Route: parallel writer G2.
-- [ ] T6u Overview dashboard (ui/dashboard). Route: parallel writer G2.
-- [ ] T7u Marker: click cycle, bulk semester, undo/redo, keyboard (ui/marker). Route: parallel writer G2.
+- [x] T5u Map visualizer (ui/map). Route: parallel writer G2. Merge 6e347f6.
+- [x] T6u Overview dashboard (ui/dashboard). Route: parallel writer G2. Merge 84c5aa8.
+- [x] T7u Marker: click cycle, bulk semester, undo/redo, keyboard (ui/marker). Route: parallel writer G2. Merge e82a273.
 - [ ] T8u Onboarding, empty states, mobile sheet, a11y pass, extractor-copy flow. Route: writer G3.
 
 ## Acceptance criteria
@@ -88,7 +88,11 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 - Decisions (G1): an OR group of XXX0000 plus only unparsable tokens is the `all` rule (fail closed, warned); assignCredits is a maximum bipartite matching (Kuhn) with the old preference as tie-break; `doc()` reads saved progress before creating an empty doc; unmarking an exam-credited course explains how to remove it; T7u undo hook left as a TODO in importers.js.
 
 - G1 review (RDD, per-commit worktrees, all consent granted, all APPROVED + acknowledged): 565215f review-e02db09cfdd84cdb, bd5e467 review-01df86160e0255f7, 0addba8 review-9776d159c8662256, 06258a0 review-4c4bbbc8df3ebfdd, 46e482b review-7a89aeac07fc3d4a, c241e1a..7752fc6 review-b6b4d8ca23e038f7. bb575ce (generated index.html) and d92e61b (docs) not separately reviewed. Reviewed boundary → d92e61b. Advisory findings: odd/reviews/2026-12-03-g1-advisory-findings.md.
-- [ ] F2 Fix G0+G1 advisory findings (store/programs/records/exams/status/app). Route: parallel writer alongside G2 (file-disjoint).
+- [x] F2 Fix G0+G1 advisory findings (store/programs/records/exams/status/app). Route: parallel writer alongside G2 (file-disjoint). Merge 68240ad.
+
+- G2 done (2026-12-03): merges 84c5aa8 (T6u), e82a273 (T7u), 6e347f6 (T5u), 68240ad (F2). Integration (G2, single writer, direct): default landing view `overview` + `settings.lastView` (store cleanSettings keeps it), shell attaches the marker explicitly, Map listens to `map:showCriticalPath`, Progress view relabelled "Plan" (id `progress` kept), build tests navigate to `progress` explicitly, docs (ARCHITECTURE event contract, store keys, README features). `npm test` 288/288 (was 273 pass / 10 fail). `node scripts/normalize.mjs data/uasd/raw-extract.json` leaves `git diff data/` empty.
+- G2 real-browser E2E (Playwright over localhost http.server, localStorage cleared): Overview empty state -> "Try with sample progress" (24/192 credits) -> Map hover draws 27 link paths (2 ancestors, 16 descendants) -> Space on a focused available card marked it with toast + Undo -> Ctrl+Z reverted -> semester 2 menu "Mark semester passed" (inline confirm "Mark 6 courses as passed?") 24 -> 47 credits -> Overview "Show on map" opened Map with the critical path on (7 cards, 6 crit links) -> user exam added in Exams and marked passed: its course shows state `exam` on the Map -> reload restored the Map view, progress and exam -> Data menu lists 8 actions -> dark mode (body rgb(18,21,27)) renders -> 390px viewport. Found and fixed at 390px: (1) the Map page scrolled sideways (3168px) because the column flex layout kept `align-items:flex-start`; (2) the header program select forced a 484px page; (3) Plan table and Convalidation selects overflowed. All tabs now <= viewport width; the Map board scrolls inside itself. Console: no errors. Screenshots (outside the repo): /tmp/pc-overview-desktop-light.png, /tmp/pc-map-links-desktop.png, /tmp/pc-map-critical-desktop.png, /tmp/pc-map-dark-desktop.png, /tmp/pc-map-mobile.png, /tmp/pc-overview-mobile.png.
+- Review (RDD): not run for G2 integration commits by this writer (parent orchestrates native review per work-unit commit).
 
 ## Next step
-G2 (T5u map, T6u dashboard, T7u marker) + F2 in parallel.
+T8u (onboarding polish, mobile bottom sheet check, a11y pass, extractor-copy flow review), plus product-owner inputs: a grade-record sample for the importer, the official academic index (4-point) conversion table, passing grade per program, and the open confirmations listed in this document (passing grade default 70, convalidation-exam rules).
