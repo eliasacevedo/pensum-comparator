@@ -372,3 +372,12 @@ test('recommendNextTerm: null and empty-string credits are skipped, never recomm
   assert.deepEqual(r.skipped.sort(), ['AAA0001', 'BBB0001', 'CCC0001']);
   assert.deepEqual(r.items.map((i) => i.code).sort(), ['DDD0001', 'EEE0001']); // a real 0-credit course is still fine
 });
+
+test('recommendNextTerm: boolean credits (true/false) are skipped, not coerced to 1 or 0', () => {
+  const p = { id: 'T', courses: [mkC('AAA0001', true), mkC('BBB0001', false), mkC('EEE0001', 4)] };
+  const st = C.programStatus(C.buildContext([p]), 'T', new Set());
+  const r = C.recommendNextTerm(p, st, { creditCap: 10 });
+  assert.deepEqual(r.skipped.sort(), ['AAA0001', 'BBB0001']);
+  assert.deepEqual(r.items.map((i) => i.code), ['EEE0001']);
+  assert.equal(r.credits, 4);
+});
