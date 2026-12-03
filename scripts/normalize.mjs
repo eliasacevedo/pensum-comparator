@@ -6,100 +6,19 @@
 // Inputs: raw extracts, double-encoded (a JSON string containing JSON) or plain JSON,
 // a single program object or an array of programs. Programs are UPSERTED by id into the
 // output file (other programs are kept), sorted by id; running twice yields no diff.
-// University-specific parsing is delegated to an adapter (scripts/adapters/).
+// The normalization itself lives in src/core/normalize.js (shared with the in-app importer);
+// university-specific parsing is delegated to an adapter (src/core/adapters/). This file only
+// does file I/O and argument parsing.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { getAdapter, adapterIds } from './adapters/index.mjs';
+import './load-core.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const KINDS = ['required', 'elective-slot', 'thesis', 'elective'];
+const { decode, toProgramList, validateRawProgram, normalizeProgram, upsertPrograms, summarize, getAdapter, adapterIds } = globalThis.PensumCore;
 
-/** Decode single- or double-encoded JSON text. */
-export function decode(text) {
-  let v = JSON.parse(String(text).replace(/^﻿/, ''));
-  for (let i = 0; typeof v === 'string' && i < 5; i++) v = JSON.parse(v);
-  return v;
-}
-
-/** A raw extract may be one program object or an array of programs. */
-export function toProgramList(v) {
-  return Array.isArray(v) ? v : [v];
-}
-
-/** Validate a raw program. Returns an array of error strings (empty = valid). */
-export function validateRawProgram(p, adapter) {
-  const errors = [];
-  const where = (p && p.id) || '(no id)';
-  if (!p || typeof p !== 'object') return ['Program is not an object'];
-  for (const f of ['id', 'name']) if (!p[f] || typeof p[f] !== 'string') errors.push(`${where}: missing "${f}"`);
-  if (!Array.isArray(p.courses) || !p.courses.length) return [...errors, `${where}: "courses" must be a non-empty array`];
-  const seen = new Set();
-  p.courses.forEach((c, i) => {
-    const tag = `${where}: course #${i + 1}`;
-    const code = adapter.normalizeCode(c && c.code);
-    if (!adapter.codeShape.test(code)) errors.push(`${tag}: invalid code "${c && c.code}"`);
-    else if (seen.has(code)) errors.push(`${where}: duplicate course code ${code}`);
-    seen.add(code);
-    if (!c || typeof c.name !== 'string' || !c.name) errors.push(`${tag} (${code}): missing name`);
-    if (!c || !Number.isFinite(c.credits) || c.credits < 0) errors.push(`${tag} (${code}): invalid credits`);
-    if (!c || !KINDS.includes(c.kind)) errors.push(`${tag} (${code}): invalid kind "${c && c.kind}"`);
-    if (c && c.semester == null) errors.push(`${tag} (${code}): missing semester`);
-    if (c && c.equivalents != null && !Array.isArray(c.equivalents)) errors.push(`${tag} (${code}): equivalents must be an array`);
-  });
-  return errors;
-}
-
-/** Normalize one raw program with the given adapter. */
-export function normalizeProgram(p, adapter) {
-  return {
-    id: p.id,
-    number: p.number ?? null,
-    university: adapter.id,
-    name: p.name,
-    school: p.school ?? null,
-    plan: p.plan ?? null,
-    sourceUrl: p.sourceUrl ?? null,
-    extractedAt: p.extractedAt ?? null,
-    courses: p.courses.map((c) => {
-      const code = adapter.normalizeCode(c.code);
-      const { groups, all, warnings } = adapter.parsePrereq(c.prereqRaw);
-      const out = {
-        code,
-        displayCode: adapter.displayCode(code),
-        name: c.name,
-        ht: c.ht ?? 0,
-        hp: c.hp ?? 0,
-        credits: c.credits,
-        semester: c.semester,
-        kind: c.kind,
-        prereqRaw: c.prereqRaw || '',
-        prereq: { groups, all },
-        equivalents: [...new Set((c.equivalents || []).map(adapter.normalizeCode).filter(Boolean))],
-        warnings,
-      };
-      if (c.kind === 'elective-slot') out.slotType = adapter.inferSlotType(c.name);
-      return out;
-    }),
-  };
-}
-
-/** Upsert programs by id; result is sorted by id. Pure. */
-export function upsertPrograms(existing, incoming) {
-  const map = new Map((existing || []).map((p) => [p.id, p]));
-  for (const p of incoming) map.set(p.id, p);
-  return [...map.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-}
-
-export function summarize(p) {
-  const kinds = {};
-  for (const c of p.courses) kinds[c.kind] = (kinds[c.kind] || 0) + 1;
-  const sum = (k) => p.courses.filter((c) => c.kind === k).reduce((a, c) => a + c.credits, 0);
-  const warnings = p.courses.reduce((a, c) => a + c.warnings.length, 0);
-  return `${p.id} (${p.university}) "${p.name}": ${p.courses.length} courses [` +
-    Object.entries(kinds).map(([k, n]) => `${k}=${n}`).join(', ') +
-    `], credits required=${sum('required')} slots=${sum('elective-slot')} thesis=${sum('thesis')} elective=${sum('elective')}, warnings=${warnings}`;
-}
+// Re-exported for tests and callers that used the previous module layout.
+export { decode, toProgramList, validateRawProgram, normalizeProgram, upsertPrograms, summarize };
 
 /**
  * Run the normalizer. Returns { ok, errors, summaries, programs, outPath }.

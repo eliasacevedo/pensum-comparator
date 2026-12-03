@@ -11,12 +11,12 @@ Progress autosaves to `localStorage` (one document per program id).
 ## Build and run
 
 ```
-node scripts/build.mjs     # writes index.html (inlines src/styles.css, src/core.js, data/uasd/programs.json, src/app.js)
+node scripts/build.mjs     # writes index.html (inlines src/styles.css, src/core/**, data/uasd/programs.json, src/ui/** and src/app.js)
 open index.html            # or double-click it
 npm test                   # same as: node --test
 ```
 
-Layout: `src/core.js` (pure logic, `globalThis.PensumCore`, inlined as a classic script; tests load it with `import '../src/core.js'`), `src/app.js` (UI), `scripts/normalize.mjs` + `scripts/adapters/` (data), `scripts/extractors/` (browser extractor), `tests/`.
+Layout: `src/core/` (pure logic, `globalThis.PensumCore`, classic scripts; tests load them with `import '../scripts/load-core.mjs'`), `src/ui/` + `src/app.js` (UI modules and shell, `globalThis.PensumUI`), `scripts/normalize.mjs` (thin CLI over `src/core/normalize.js`), `scripts/extractors/` (browser extractor), `tests/`. See `docs/ARCHITECTURE.md`.
 
 ## Domain rules
 
@@ -76,7 +76,7 @@ A converter for the real UASD offering will come later.
 
 ## Adding a university adapter
 
-University-specific parsing lives in `scripts/adapters/<name>.mjs` and is registered in `scripts/adapters/index.mjs`. An adapter default-exports:
+University-specific parsing lives in `src/core/adapters/<id>.js`, which calls `PensumCore.registerAdapter({...})`; the build and the CLI pick the file up automatically (no registry edit). An adapter provides:
 
 | Member | Purpose |
 | --- | --- |
@@ -86,4 +86,4 @@ University-specific parsing lives in `scripts/adapters/<name>.mjs` and is regist
 | `parsePrereq(raw)` | returns `{ groups: string[][], all: boolean, warnings: string[] }` (CNF: array of OR-groups) |
 | `inferSlotType(name)` | slot type for `elective-slot` courses (`language`, `other-department`, `generic`) |
 
-The UASD adapter reuses `PensumCore.parsePrereq` from `src/core.js` so the prerequisite grammar has a single source of truth. The generic `XXX0000` rule ("all required courses and elective slots") works for any 3-letter prefix.
+The UASD adapter (`src/core/adapters/uasd.js`) reuses `PensumCore.parsePrereq` so the prerequisite grammar has a single source of truth. The generic `XXX0000` rule ("all required courses and elective slots") works for any 3-letter prefix. See `docs/ARCHITECTURE.md` for the module layout and how to add views and Data actions.

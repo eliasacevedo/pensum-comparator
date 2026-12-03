@@ -64,7 +64,7 @@ function boot(initialStorage = {}, opts = {}) {
 const STORE_KEY = 'pensum-comparator/progress@1';
 
 test('app boots in a fake DOM and renders Progress, Sections and Convalidation tabs', () => {
-  const { app, state, store: st, render } = boot();
+  const { app, ctx, store: st, render } = boot();
   assert.match(textOf(app), /Pensum Comparator/);
   assert.match(textOf(app), /Available now/);
   assert.match(textOf(app), /Full pensum/);
@@ -72,16 +72,16 @@ test('app boots in a fake DOM and renders Progress, Sections and Convalidation t
   assert.ok(find(app, (n) => n.tag === 'tr' && /clickable/.test(n.className)).length > 0);
   st.docs[st.current] = { ...st.docs[st.current], completed: [{ code: 'IDI0230', grade: 85 }] };
   render();
-  state.tab = 'sections'; render();
+  ctx.navigate('sections');
   assert.match(textOf(app), /converter for the real UASD offering will come later/);
-  state.tab = 'convalidation'; render();
+  ctx.navigate('convalidation');
   assert.match(textOf(app), /required credits convalidated/);
   assert.match(textOf(app), /Available in/);
 });
 
 test('grade changes drive status and credits: a passing grade unlocks dependants, a failing one does not', () => {
   const b = boot();
-  b.state.tab = 'progress'; b.render();
+  b.ctx.navigate('progress');
   const gradeInput = (code) => find(b.app, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Grade ' + code)[0];
   b.change(gradeInput('IDI-0230'), { value: '85' });
   assert.match(textOf(b.app), /Available now/);
@@ -108,9 +108,9 @@ test('passing grade: empty/invalid input falls back to 70 (never 0/NaN), in Prog
   assert.equal(b.store.docs[b.store.current].passingGrade, 70);
   b.change(passing(), { value: '150' });
   assert.equal(b.store.docs[b.store.current].passingGrade, 70);
-  b.state.tab = 'convalidation'; b.render();
+  b.ctx.navigate('convalidation');
   b.change(passing(), { value: '' });
-  assert.equal(b.state.conv.passing, null);
+  assert.equal(b.ctx.viewState('convalidation').passing, null);
   assert.match(textOf(b.app), /required credits convalidated/);
 });
 
@@ -150,7 +150,7 @@ test('corrupted localStorage never bricks the app: banner with reset, app still 
 
 test('JSON import merges by default (higher grade wins) and replace asks for confirmation', () => {
   const imp = (b, json, replace) => {
-    b.click(b.button(b.app, 'Import'));
+    b.click(b.button(b.app, 'Import progress'));
     const dlg = find(b.doc.body, (n) => n.tag === 'dialog').pop();
     find(dlg, (n) => n.tag === 'textarea')[0].value = json;
     if (replace) find(dlg, (n) => n.tag === 'input' && n.attrs.type === 'checkbox')[0].checked = true;
@@ -195,8 +195,8 @@ test('Sections: choose, conflict display, week grid, and an empty-meetings plan 
     sec('IDI0210', '01', [{ day: 'LU', start: '09:00', end: '11:00', room: 'A2' }]),
     sec('FIL0110', '01', []),
   ]);
-  b.state.showAllSections = true;
-  b.state.tab = 'sections'; b.render();
+  b.ctx.viewState('sections').showAllSections = true;
+  b.ctx.navigate('sections');
   assert.match(textOf(b.app), /3 valid sections/);
   const choose = () => find(b.app, (n) => n.tag === 'button' && textOf(n).trim() === 'Choose');
   assert.equal(choose().length, 3);
@@ -210,6 +210,50 @@ test('Sections: choose, conflict display, week grid, and an empty-meetings plan 
   b.render();
   assert.match(textOf(b.app), /no meeting times/);
   assert.equal(find(b.app, (n) => /grid-wrap/.test(n.className)).length, 0);
+});
+
+test('extension points: a module can add a view and a Data action without touching the shell', () => {
+  const b = boot();
+  const UI = b.sandbox.PensumUI;
+  let renders = 0;
+  UI.registerView({ id: 'extra', label: 'Extra', order: 15, render: (mount, ctx) => { renders++; return b.sandbox.PensumUI.h('p', {}, 'extra view for ' + ctx.state.store.current); } });
+  let ran = null;
+  UI.registerDataAction({ id: 'extra-action', label: 'Do extra', order: 5, run: (ctx) => { ran = ctx; } });
+  b.render();
+  const tabs = find(b.app, (n) => n.attrs && n.attrs.role === 'tab').map((n) => textOf(n).trim());
+  assert.equal(tabs.join(','), 'Extra,Progress,Sections,Convalidation');
+  assert.ok(b.button(b.app, 'Do extra'));
+  assert.equal(find(b.app, (n) => n.tag === 'button' && /^(Do extra|Import progress|Export progress|Reset progress)$/.test(textOf(n).trim())).map((n) => textOf(n).trim()).join(), 'Do extra,Import progress,Export progress,Reset progress');
+  b.click(b.button(b.app, 'Do extra'));
+  assert.equal(ran, b.ctx); // actions receive the shared ctx
+  // navigate renders the plugged-in view and emits 'view'
+  const seen = [];
+  const off = b.ctx.on('view', (e) => seen.push(e.id));
+  b.ctx.navigate('extra');
+  assert.match(textOf(b.app), /extra view for P-LEMF/);
+  assert.equal(seen.join(), 'extra');
+  off();
+  b.ctx.navigate('progress');
+  assert.equal(seen.length, 1);
+  assert.ok(renders >= 1);
+});
+
+test('ctx.update persists, emits change and renders; returning false aborts; failing views are contained', () => {
+  const b = boot();
+  const changes = [];
+  b.ctx.on('change', () => changes.push(1));
+  b.ctx.update((s) => { s.store.docs[s.store.current] = b.ctx.C.emptyProgress(s.store.current); s.store.docs[s.store.current].completed.push({ code: 'IDI0230' }); });
+  assert.equal(changes.length, 1);
+  assert.match(b.storage[STORE_KEY], /IDI0230/);
+  b.ctx.update(() => false);
+  assert.equal(changes.length, 1);
+  b.ctx.update(() => { b.ctx.state.store.docs[b.ctx.state.store.current].completed.length = 0; }, { persist: false, render: false });
+  assert.equal(changes.length, 2);
+  assert.match(b.storage[STORE_KEY], /IDI0230/); // not persisted
+  b.sandbox.PensumUI.registerView({ id: 'broken', label: 'Broken', order: 1, render() { throw new Error('kaboom'); } });
+  b.ctx.navigate('broken');
+  assert.match(textOf(b.app), /This view could not be displayed \(kaboom\)/);
+  assert.match(textOf(b.app), /Pensum Comparator/);
 });
 
 test('committed index.html is up to date with sources', () => {

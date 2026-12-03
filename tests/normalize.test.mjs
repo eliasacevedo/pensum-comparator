@@ -7,10 +7,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { decode, toProgramList, validateRawProgram, normalizeProgram, upsertPrograms, run } from '../scripts/normalize.mjs';
-import uasd from '../scripts/adapters/uasd.mjs';
-import '../src/core.js';
+import '../scripts/load-core.mjs';
 
 const C = globalThis.PensumCore;
+const uasd = C.getAdapter('UASD');
 const CLI = fileURLToPath(new URL('../scripts/normalize.mjs', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'pensum-norm-'));
 
@@ -167,6 +167,17 @@ test('normalize() is pure: importing the module has no side effects and the fiel
   assert.deepEqual(np.courses.find((c) => c.code === 'ABC0200').prereq, { groups: [['ABC0100', 'QQQ0100']], all: false });
   assert.equal(np.courses.find((c) => c.code === 'ABC0100').displayCode, 'ABC-0100');
   assert.deepEqual(np.courses.find((c) => c.code === 'XYZ9000').prereq, { groups: [], all: true });
+});
+
+test('adapter registry: UASD is registered by src/core/adapters/uasd.js; custom adapters can be added', () => {
+  assert.equal(uasd.id, 'UASD');
+  assert.ok(C.adapterIds().includes('UASD'));
+  assert.equal(C.getAdapter('uasd'), uasd);
+  assert.equal(C.getAdapter('NOPE'), null);
+  assert.throws(() => C.registerAdapter({}), /Invalid adapter/);
+  const custom = { ...uasd, id: 'TESTU', codeShape: /^[A-Z]{2}\d{3}$/, normalizeCode: C.normCode };
+  C.registerAdapter(custom);
+  assert.equal(C.getAdapter('testu'), custom);
 });
 
 test('real extract normalizes to the committed programs.json (reproducible)', () => {

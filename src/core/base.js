@@ -1,11 +1,15 @@
 /*
- * Pensum Comparator core: pure logic, no DOM, no I/O.
+ * Pensum Comparator core / base: pure logic, no DOM, no I/O.
  *
- * Loading convention (one approach, used everywhere):
- *   - This file is a classic script. It assigns `globalThis.PensumCore`.
- *   - Tests and Node scripts load it with `import '../src/core.js'` (side effect)
- *     and read `globalThis.PensumCore`.
- *   - The build inlines this file verbatim into a <script> tag.
+ * Owner: shared foundation (codes, prerequisite parsing, equivalence, availability,
+ * importance, elective slots, credit assignment, convalidation, sections, progress documents).
+ * Changes here affect every module: coordinate through the orchestrator.
+ *
+ * Loading convention (see docs/ARCHITECTURE.md):
+ *   - Every file under src/core/ is a classic script wrapped in an IIFE that merges its
+ *     exports into `globalThis.PensumCore` (base.js creates it and must load first).
+ *   - Tests and Node scripts load them all with `import '../scripts/load-core.mjs'`.
+ *   - The build inlines all of them, in order, into one <script> tag.
  */
 (function (root) {
   'use strict';
@@ -783,12 +787,12 @@
     return { entries, errors };
   }
 
-  root.PensumCore = {
+  Object.assign(root.PensumCore = root.PensumCore || {}, {
     CODE_RE, normCode, displayCode, parsePrereq,
     ASSUMED_OTHER_CREDITS, TIER_CUTS, DAYS, SECTIONS_SCHEMA, PROGRESS_SCHEMA,
     buildContext, parseGrade, passingEntries, passedCodes, computeImportance, descendantsOf,
     programStatus, formatMissing, convalidate, normalizeSections, detectConflicts, planCredits,
     emptyProgress, parseProgress, parsePaste,
     DEFAULT_PASSING_GRADE, parsePassingGrade, assignCredits, mergeProgress, setPassed, setGrade, toggleInterest, sanitizeStore,
-  };
+  });
 })(globalThis);

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Builds the single self-contained index.html: inlines CSS, core.js, programs.json
-// (as window.PENSUM_DATA) and app.js into src/index.template.html.
+// Builds the single self-contained index.html: inlines CSS, every src/core/*.js file, programs.json
+// (as window.PENSUM_DATA) and every src/ui/*.js file plus src/app.js into src/index.template.html.
+// File lists and their order come from scripts/sources.mjs (no edit needed to add a file).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
+import { coreFiles, uiFiles } from './sources.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(root, p), 'utf8');
@@ -17,9 +19,9 @@ export function build() {
   const dataJs = 'window.PENSUM_DATA = ' + JSON.stringify(programs).replace(/</g, '\\u003c') + ';';
   const parts = {
     CSS: escapeInline(read('src/styles.css')),
-    CORE: escapeInline(read('src/core.js')),
+    CORE: escapeInline(coreFiles().map(read).join('\n')),
     DATA: dataJs,
-    APP: escapeInline(read('src/app.js')),
+    APP: escapeInline(uiFiles().map(read).join('\n')),
   };
   let html = read('src/index.template.html');
   for (const [k, v] of Object.entries(parts)) {
