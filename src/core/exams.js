@@ -8,12 +8,19 @@
  * USER-DEFINED: no official UASD source was found for P-LEMI / P-LEMF / P-PSIC, so the built-in
  * list is empty and every definition carries a source/confidence field.
  *
- * Exam definition (schema 'pensum-comparator/exam@1'):
+ * Exam definition (schema 'pensum-comparator/exam@2'; 'exam@1' definitions are accepted and are
+ * normalized to @2, every @2 field below the source is optional):
  *   { schema, id, university, programIds: ['P-LEMI'] | ['*'], name,
  *     grants: [{ code, credits? }],                 // courses always exempted
  *     levelRule?: { type: 'score-bands', bands: [{ min, max?, grants: [code] }] },
  *     requirements?, maxAttempts?,
- *     source: { kind: 'official'|'student-reported'|'user', url?, note?, verifiedAt? } }
+ *     minScore?,                                    // recorded score below it = attempted, grants nothing
+ *     requiresExams?: [examId],                     // sequential chain: those must be passed first
+ *     eligibility?: { notes?: [text], blockedIfEnrolledIn?: [code] },   // advisory (see enrollmentConflicts)
+ *     sessions?: [{ date: 'YYYY-MM-DD', time?: 'HH:MM', place?, note? }],
+ *     fee?: { amount, currency?, per? }, deadlines?: [{ kind, date, note? }], contact?: { email?, note? },
+ *     mappingConfidence?: 'official'|'inferred', mappingNote?,   // how sure we are about grants
+ *     source: { kind: 'official'|'student-reported'|'user', url?, file?, note?, verifiedAt? } }
  * Passed exams live in the progress doc: doc.exams = [{ examId, passedAt?, score? }].
  *
  * Exports (PensumCore):
@@ -27,6 +34,10 @@
  *   effectiveCompleted(program, doc, examDefs?, ctx?) -> doc.completed + exam entries (hook for base)
  *   statusWithExams(ctx, programId, doc, examDefs?) -> { status, base, entries, newlyAvailable }
  *   examLimits(program, doc, examDefs?, entries?, ctx?) -> [{ level, kind, message }]
+ *   examState(exam, doc, examDefs?) -> { state: 'none'|'passed'|'attempted'|'locked', scoreMissing?, missing? }
+ *   examStates(doc, examDefs?) -> Map(examId -> state object)       (chain + minScore gating)
+ *   enrollmentConflicts(exam, doc) -> [code]                         (advisory, from plan/interested)
+ *   upcomingSessions(examDefs, today?) -> [{ exam, session }] sorted; isPast(session, today?) -> boolean
  *   setExamPassed(doc, examId, { passedAt?, score? }) / clearExamPassed(doc, examId)
  *   serializeExams(list) / parseExamsFile(text, ctx?) / mergeExams(existing, incoming)
  *   parseBandsText(text) -> { bands, errors } / formatBandsText(levelRule) -> string   (form helpers)
@@ -36,22 +47,33 @@
   const C = root.PensumCore = root.PensumCore || {};
   const { normCode, CODE_RE } = C;
 
-  const EXAM_SCHEMA = 'pensum-comparator/exam@1';
+  const EXAM_SCHEMA = 'pensum-comparator/exam@2';
+  /** Accepted on input; everything is normalized to EXAM_SCHEMA. */
+  const EXAM_SCHEMAS = ['pensum-comparator/exam@1', 'pensum-comparator/exam@2'];
+  /** The share-file container is unchanged; exams@2 is accepted too, exams@1 is always written. */
   const EXAMS_FILE_SCHEMA = 'pensum-comparator/exams@1';
+  const EXAMS_FILE_SCHEMAS = ['pensum-comparator/exams@1', 'pensum-comparator/exams@2'];
+  const MAPPING_CONFIDENCE = ['official', 'inferred'];
   const EXAM_SOURCE_KINDS = ['official', 'student-reported', 'user'];
   /** External-convalidation cap (UASD DVET): max share of the pensum credits. */
   const EXTERNAL_CAP = 0.49;
   const DVET_URL = 'https://uasd.edu.do/revalida/proceso-de-revalida/';
 
   /**
-   * Built-in exam definitions: intentionally EMPTY. Research (2026-12-03) found no official UASD
-   * source describing convalidation exams for P-LEMI / P-LEMF / P-PSIC, and we never ship invented
-   * exams. Students add their own (or import a shared file); each carries a source field.
+   * Built-in exam definitions in the core: intentionally EMPTY. The official ones live in
+   * data/uasd/exams.json, are inlined by the build as window.PENSUM_EXAMS and merged by the UI
+   * (src/ui/exams.js) before it calls setExamDefs. We never ship invented exams.
    */
   const BUILTIN_EXAMS = [];
 
   const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
   const str = (v) => (v == null ? '' : String(v).trim());
+  const validDate = (v) => {
+    const t = str(v);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return false;
+    const d = new Date(t + 'T00:00:00Z');
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
+  };
   const num = (v) => (v === '' || v == null ? null : Number.isFinite(Number(v)) ? Number(v) : NaN);
 
   function normGrant(g, errors, where) {
@@ -118,18 +140,91 @@
     if (!grants.length && !levelRule) errors.push(label + ': the exam must grant at least one course (grants) or define levelRule bands.');
     const maxAttempts = def.maxAttempts == null || def.maxAttempts === '' ? null : num(def.maxAttempts);
     if (maxAttempts !== null && !(Number.isInteger(maxAttempts) && maxAttempts > 0)) errors.push(label + ': maxAttempts must be a positive integer.');
+    if (def.schema != null && def.schema !== '' && !EXAM_SCHEMAS.includes(def.schema)) errors.push(label + ': unsupported schema "' + str(def.schema) + '".');
+    const minScore = def.minScore == null || def.minScore === '' ? null : num(def.minScore);
+    if (minScore !== null && !(Number.isFinite(minScore) && minScore >= 0)) errors.push(label + ': minScore must be a number of at least 0.');
+    let requiresExams = [];
+    if (def.requiresExams != null) {
+      if (!Array.isArray(def.requiresExams)) errors.push(label + ': requiresExams must be a list of exam ids.');
+      else requiresExams = [...new Set(def.requiresExams.map(str).filter(Boolean))];
+      if (requiresExams.includes(id)) errors.push(label + ': requiresExams cannot include the exam itself.');
+    }
+    const eligibility = {};
+    if (def.eligibility != null) {
+      if (!isObj(def.eligibility)) errors.push(label + ': eligibility must be an object.');
+      else {
+        const notes = Array.isArray(def.eligibility.notes) ? def.eligibility.notes.map(str).filter(Boolean) : [];
+        if (notes.length) eligibility.notes = notes;
+        const blocked = [];
+        for (const raw of Array.isArray(def.eligibility.blockedIfEnrolledIn) ? def.eligibility.blockedIfEnrolledIn : []) {
+          const code = normCode(raw);
+          if (!CODE_RE.test(code)) errors.push(label + ': invalid course code in blockedIfEnrolledIn "' + str(raw) + '"');
+          else if (!blocked.includes(code)) blocked.push(code);
+        }
+        if (blocked.length) eligibility.blockedIfEnrolledIn = blocked;
+      }
+    }
+    const sessions = [];
+    if (def.sessions != null && !Array.isArray(def.sessions)) errors.push(label + ': sessions must be a list.');
+    (Array.isArray(def.sessions) ? def.sessions : []).forEach((s, i) => {
+      const where = label + ' session ' + (i + 1);
+      if (!isObj(s) || !validDate(s.date)) { errors.push(where + ': date must be a real YYYY-MM-DD date.'); return; }
+      const out = { date: str(s.date) };
+      if (str(s.time)) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(str(s.time))) { errors.push(where + ': time must be HH:MM (24 h).'); return; } out.time = str(s.time); }
+      for (const k of ['place', 'note']) if (str(s[k])) out[k] = str(s[k]);
+      sessions.push(out);
+    });
+    sessions.sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    let fee = null;
+    if (def.fee != null) {
+      const amount = isObj(def.fee) ? num(def.fee.amount) : null;
+      if (!(Number.isFinite(amount) && amount >= 0)) errors.push(label + ': fee.amount must be a number of at least 0.');
+      else { fee = { amount }; for (const k of ['currency', 'per']) if (str(def.fee[k])) fee[k] = str(def.fee[k]); }
+    }
+    const deadlines = [];
+    if (def.deadlines != null && !Array.isArray(def.deadlines)) errors.push(label + ': deadlines must be a list.');
+    (Array.isArray(def.deadlines) ? def.deadlines : []).forEach((d, i) => {
+      const where = label + ' deadline ' + (i + 1);
+      if (!isObj(d) || !str(d.kind)) { errors.push(where + ': kind is required.'); return; }
+      if (!validDate(d.date)) { errors.push(where + ': date must be a real YYYY-MM-DD date.'); return; }
+      const out = { kind: str(d.kind), date: str(d.date) };
+      if (str(d.note)) out.note = str(d.note);
+      deadlines.push(out);
+    });
+    let contact = null;
+    if (def.contact != null) {
+      if (!isObj(def.contact)) errors.push(label + ': contact must be an object.');
+      else {
+        contact = {};
+        const email = str(def.contact.email);
+        if (email) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push(label + ': contact.email is not a valid address.'); else contact.email = email; }
+        if (str(def.contact.note)) contact.note = str(def.contact.note);
+        if (!Object.keys(contact).length) contact = null;
+      }
+    }
+    let mappingConfidence = str(def.mappingConfidence);
+    if (mappingConfidence && !MAPPING_CONFIDENCE.includes(mappingConfidence)) { warnings.push(label + ': unknown mappingConfidence "' + mappingConfidence + '", ignored.'); mappingConfidence = ''; }
     const sIn = isObj(def.source) ? def.source : {};
     let kind = str(sIn.kind) || 'user';
     if (!EXAM_SOURCE_KINDS.includes(kind)) { warnings.push(label + ': unknown source kind "' + kind + '", using "user".'); kind = 'user'; }
     const source = { kind };
-    for (const k of ['url', 'note', 'verifiedAt']) if (str(sIn[k])) source[k] = str(sIn[k]);
-    if (kind === 'official' && !source.url) warnings.push(label + ': an "official" exam should cite a source url.');
+    for (const k of ['url', 'file', 'note', 'verifiedAt']) if (str(sIn[k])) source[k] = str(sIn[k]);
+    if (kind === 'official' && !source.url && !source.file) warnings.push(label + ': an "official" exam should cite a source url or file.');
 
     if (errors.length) return { ok: false, exam: null, errors, warnings };
     const exam = { schema: EXAM_SCHEMA, id, university: str(def.university) || 'UASD', programIds, name, grants };
     if (levelRule) exam.levelRule = levelRule;
     if (str(def.requirements)) exam.requirements = str(def.requirements);
     if (maxAttempts !== null) exam.maxAttempts = maxAttempts;
+    if (minScore !== null) exam.minScore = minScore;
+    if (requiresExams.length) exam.requiresExams = requiresExams;
+    if (Object.keys(eligibility).length) exam.eligibility = eligibility;
+    if (sessions.length) exam.sessions = sessions;
+    if (fee) exam.fee = fee;
+    if (deadlines.length) exam.deadlines = deadlines;
+    if (contact) exam.contact = contact;
+    if (mappingConfidence) exam.mappingConfidence = mappingConfidence;
+    if (str(def.mappingNote)) exam.mappingNote = str(def.mappingNote);
     exam.source = source;
 
     if (ctx && ctx.programs) {
@@ -145,6 +240,11 @@
     return { ok: true, exam, errors, warnings };
   }
 
+  function hasCycle(exam, byId) {
+    const walk = (e, path) => (e.requiresExams || []).some((id) => path.has(id) || (byId.has(id) && walk(byId.get(id), new Set([...path, id]))));
+    return walk(exam, new Set([exam.id]));
+  }
+
   /** Validate a list: invalid ones are dropped with errors; duplicate ids keep the first. */
   function validateExams(list, ctx) {
     const exams = [], errors = [], warnings = [];
@@ -155,6 +255,11 @@
       if (!r.ok) { errors.push(...r.errors); continue; }
       if (ids.has(r.exam.id)) { errors.push('Duplicate exam id "' + r.exam.id + '": the later definition was ignored.'); continue; }
       ids.add(r.exam.id); exams.push(r.exam);
+    }
+    const byId = new Map(exams.map((x) => [x.id, x]));
+    for (const e of exams) {
+      for (const req of e.requiresExams || []) if (!ids.has(req)) warnings.push('Exam "' + e.id + '" requires unknown exam "' + req + '"; it can never be granted until that definition exists.');
+      if (hasCycle(e, byId)) warnings.push('Exam "' + e.id + '" is part of a requiresExams cycle; it can never be granted.');
     }
     return { exams, errors, warnings };
   }
@@ -188,6 +293,63 @@
 
   const passedRecords = (doc) => (doc && Array.isArray(doc.exams) ? doc.exams : []).filter((r) => r && str(r.examId));
 
+  const scoreOf = (rec) => (rec && rec.score != null && rec.score !== '' && Number.isFinite(Number(rec.score)) ? Number(rec.score) : NaN);
+
+  /**
+   * State of one exam for a progress doc: 'none' (no record), 'attempted' (score below minScore:
+   * grants nothing), 'locked' (a requiresExams exam is not passed: grants nothing) or 'passed'.
+   * A pass without a recorded score still counts when minScore is set, flagged scoreMissing.
+   */
+  function examState(exam, doc, examDefs) {
+    const byId = new Map((examDefs || activeDefs).map((e) => [e.id, e]));
+    return stateOf(exam, doc, byId, new Set());
+  }
+  function stateOf(exam, doc, byId, stack) {
+    const rec = passedRecords(doc).find((r) => str(r.examId) === exam.id);
+    if (!rec) return { state: 'none' };
+    const score = scoreOf(rec);
+    if (exam.minScore != null && Number.isFinite(score) && score < exam.minScore) return { state: 'attempted', score, minScore: exam.minScore };
+    if (stack.has(exam.id)) return { state: 'locked', missing: [...(exam.requiresExams || [])] };
+    const missing = [];
+    for (const id of exam.requiresExams || []) {
+      const req = byId.get(id);
+      if (!req || stateOf(req, doc, byId, new Set([...stack, exam.id])).state !== 'passed') missing.push(id);
+    }
+    if (missing.length) return { state: 'locked', missing };
+    return exam.minScore != null && !Number.isFinite(score) ? { state: 'passed', scoreMissing: true } : { state: 'passed' };
+  }
+  /** examId -> state for every definition (including the ones with no record). */
+  function examStates(doc, examDefs) {
+    const defs = examDefs || activeDefs;
+    const byId = new Map(defs.map((e) => [e.id, e]));
+    return new Map(defs.map((e) => [e.id, stateOf(e, doc, byId, new Set())]));
+  }
+
+  /** Advisory: codes from exam.eligibility.blockedIfEnrolledIn that the plan or interest list contains. */
+  function enrollmentConflicts(exam, doc) {
+    const blocked = (exam && exam.eligibility && exam.eligibility.blockedIfEnrolledIn) || [];
+    if (!blocked.length || !doc) return [];
+    const have = new Set([...(doc.interested || []).map(normCode), ...((doc.plan && doc.plan.sections) || []).map((s) => normCode(s && s.courseCode))]);
+    return blocked.filter((c) => have.has(c));
+  }
+
+  // ---- sessions ----
+
+  const pad = (n) => String(n).padStart(2, '0');
+  function todayText(today) {
+    if (typeof today === 'string') return today.slice(0, 10);
+    const d = today instanceof Date ? today : new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  /** A session is past once its calendar day is before today (day granularity, local date). */
+  const isPast = (session, today) => !!session && str(session.date) < todayText(today);
+  /** Sessions of the definitions that are today or later, soonest first. */
+  function upcomingSessions(examDefs, today) {
+    const out = [];
+    for (const exam of examDefs || []) for (const session of exam.sessions || []) if (!isPast(session, today)) out.push({ exam, session });
+    return out.sort((a, b) => (a.session.date + (a.session.time || '')).localeCompare(b.session.date + (b.session.time || '')));
+  }
+
   /**
    * Synthetic progress entries for the courses granted by passed exams. A real passed entry (or an
    * equivalent) wins; the first exam granting a course wins; codes outside the program are skipped.
@@ -203,6 +365,7 @@
     for (const rec of passedRecords(doc)) {
       const exam = byId.get(str(rec.examId));
       if (!exam || !examAppliesTo(exam, program.id)) continue;
+      if (stateOf(exam, doc, byId, new Set()).state !== 'passed') continue;
       for (const g of grantedCodes(exam, rec)) {
         const course = programCourse(cx, program, g.code);
         if (!course) continue;
@@ -253,6 +416,13 @@
       const exam = byId.get(str(rec.examId));
       if (!exam) { out.push({ level: 'warn', kind: 'unknown-exam', message: 'Passed exam "' + rec.examId + '" has no definition (import or re-create it).' }); continue; }
       if (!examAppliesTo(exam, program.id)) { out.push({ level: 'warn', kind: 'not-applicable', message: '"' + exam.name + '" is not defined for ' + program.id + '; its courses are ignored here.' }); continue; }
+      const st = stateOf(exam, doc, byId, new Set());
+      if (st.state === 'attempted') { out.push({ level: 'warn', kind: 'attempted', message: '"' + exam.name + '": score ' + st.score + ' is below the minimum ' + st.minScore + ', so it counts as attempted and grants nothing.' }); continue; }
+      if (st.state === 'locked') {
+        for (const id of st.missing) out.push({ level: 'warn', kind: 'requires', message: '"' + exam.name + '" requires "' + ((byId.get(id) || {}).name || id) + '" first; it grants nothing until that one is passed.' });
+        continue;
+      }
+      if (st.scoreMissing) out.push({ level: 'warn', kind: 'score-not-recorded', message: '"' + exam.name + '" has a minimum score of ' + exam.minScore + ' but no score is recorded: counted as passed, score not recorded.' });
       if (exam.levelRule && (rec.score == null || rec.score === '')) out.push({ level: 'info', kind: 'score-missing', message: '"' + exam.name + '" decides courses by score; record the score to apply its bands.' });
       for (const g of grantedCodes(exam, rec)) {
         const course = programCourse(cx, program, g.code);
@@ -307,7 +477,7 @@
   function parseExamsFile(text, ctx) {
     let data;
     try { data = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { return { ok: false, exams: [], errors: ['Not valid JSON: ' + e.message], warnings: [] }; }
-    if (!isObj(data) || data.schema !== EXAMS_FILE_SCHEMA) return { ok: false, exams: [], errors: ['Not an exam definitions file (expected schema "' + EXAMS_FILE_SCHEMA + '").'], warnings: [] };
+    if (!isObj(data) || !EXAMS_FILE_SCHEMAS.includes(data.schema)) return { ok: false, exams: [], errors: ['Not an exam definitions file (expected schema "' + EXAMS_FILE_SCHEMA + '").'], warnings: [] };
     if (!Array.isArray(data.exams)) return { ok: false, exams: [], errors: ['"exams" must be a list.'], warnings: [] };
     const r = validateExams(data.exams, ctx);
     return { ok: r.exams.length > 0 || !r.errors.length, ...r };
@@ -338,7 +508,8 @@
 
   Object.assign(C, {
     parseBandsText, formatBandsText,
-    EXAM_SCHEMA, EXAMS_FILE_SCHEMA, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP,
+    EXAM_SCHEMA, EXAM_SCHEMAS, EXAMS_FILE_SCHEMA, EXAMS_FILE_SCHEMAS, EXAM_SOURCE_KINDS, BUILTIN_EXAMS, EXTERNAL_CAP,
+    examState, examStates, enrollmentConflicts, upcomingSessions, isPast,
     validateExam, validateExams, examAppliesTo, grantedCodes, setExamDefs, getExamDefs,
     examEntries, effectiveCompleted, statusWithExams, examLimits,
     setExamPassed, clearExamPassed, serializeExams, parseExamsFile, mergeExams,
