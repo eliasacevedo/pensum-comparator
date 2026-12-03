@@ -445,3 +445,28 @@ test('render guard: a throwing header, banner or tab bar never blanks the page',
   b.render();
   assert.doesNotMatch(textOf(b.app), /Notices could not be displayed/);
 });
+
+test('hydration of an unparsable saved doc keeps a raw copy and tells the user instead of silently starting empty', () => {
+  const b = boot();
+  const UI = b.sandbox.PensumUI;
+  const realLoad = UI.store.loadProgress;
+  UI.store.loadProgress = () => [1, 2]; // truthy but rejected by parseProgress
+  delete b.store.docs['P-LEMI'];
+  const d = b.ctx.doc('P-LEMI');
+  UI.store.loadProgress = realLoad;
+  assert.deepEqual(J(d.completed), []);
+  assert.ok(b.state.banners.some((x) => x.id === 'progress-P-LEMI'));
+  assert.ok(Object.keys(b.storage).some((k) => k.startsWith(STORE_KEY + '.corrupt-')));
+});
+
+test('ctx.summary honours an explicit creditCap of 0 override instead of falling back to the settings value', () => {
+  const b = boot();
+  const seen = [];
+  const real = b.ctx.C.progressSummary;
+  b.ctx.C.progressSummary = (p, st, d, o) => { seen.push(o.creditCap); return real(p, st, d, o); };
+  b.ctx.summary({ creditCap: 0 });
+  b.ctx.summary();
+  b.ctx.C.progressSummary = real;
+  assert.equal(seen[0], 0);
+  assert.equal(seen[1], 18);
+});

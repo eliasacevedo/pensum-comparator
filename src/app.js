@@ -71,6 +71,11 @@
       if (saved) {
         const r = C.parseProgress(saved, core);
         if (r.ok) { d = r.progress; d.programId = id; if (saved.updatedAt) d.updatedAt = saved.updatedAt; }
+        else {
+          // never let the empty fallback silently replace saved progress: keep a raw copy and say so
+          UI.store.backupCorrupt(JSON.stringify(saved));
+          addBanner({ id: 'progress-' + id, kind: 'bad', text: 'Saved progress for ' + id + ' could not be read; a raw copy was kept in browser storage and an empty progress was started.', list: r.error ? [r.error] : [] });
+        }
       }
       state.store.docs[id] = d || C.emptyProgress(id, core.byId.get(id).university);
     }
@@ -105,7 +110,7 @@
     completed, passed, creditsByCode, status,
     summary(opts) {
       const id = state.store.current;
-      const creditCap = (opts && opts.creditCap) || UI.store.loadSettings().creditCap;
+      const creditCap = opts && opts.creditCap != null ? opts.creditCap : UI.store.loadSettings().creditCap;
       return C.progressSummary(core.byId.get(id), status(id), doc(id), { ctx: core, creditCap, creditsByCode: creditsByCode(id), ...(opts || {}) });
     },
     addBanner, removeBanner,
