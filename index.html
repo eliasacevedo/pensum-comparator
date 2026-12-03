@@ -1,0 +1,1161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pensum Comparator</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #fff; --text: #1c2330; --muted: #5d6778; --border: #d9dee7;
+  --accent: #2456d6; --accent-text: #fff; --ok: #1d7a46; --ok-bg: #e3f4ea; --warn: #9a5b00; --warn-bg: #fff1d6;
+  --bad: #b3261e; --bad-bg: #fde7e5; --hl: #fff7c2;
+  --critical: #b3261e; --high: #c26a00; --medium: #2456d6; --terminal: #6b7280;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b; --panel: #1b2029; --text: #e6e9ef; --muted: #98a2b3; --border: #2e3644;
+    --accent: #6c93ff; --accent-text: #0b1020; --ok: #5fd08d; --ok-bg: #16301f; --warn: #f0b24a; --warn-bg: #3a2c10;
+    --bad: #ff8a80; --bad-bg: #3a1b19; --hl: #4a4310;
+    --critical: #ff8a80; --high: #f0b24a; --medium: #8fb0ff; --terminal: #9aa3b2;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header.top { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .75rem 1rem; background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+header.top h1 { font-size: 1.1rem; margin: 0 .5rem 0 0; }
+header.top .spacer { flex: 1; }
+main { max-width: 1100px; margin: 0 auto; padding: 1rem; }
+nav.tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--border); margin-bottom: 1rem; flex-wrap: wrap; }
+nav.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: .6rem 1rem; color: var(--muted); cursor: pointer; font: inherit; }
+nav.tabs button[aria-selected="true"] { color: var(--text); border-color: var(--accent); font-weight: 600; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button.btn, label.btn { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: .35rem .8rem; cursor: pointer; display: inline-block; }
+button.btn:hover, label.btn:hover { border-color: var(--accent); }
+button.btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button.btn.danger { color: var(--bad); }
+select, input[type=text], input[type=number], textarea { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: .3rem .5rem; }
+textarea { width: 100%; min-height: 8rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+.card h2, .card h3 { margin: 0 0 .6rem; font-size: 1.05rem; }
+.muted { color: var(--muted); font-size: .9em; }
+.row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; }
+.stat { background: var(--bg); border-radius: 8px; padding: .6rem .8rem; }
+.stat b { display: block; font-size: 1.4rem; }
+.bar { height: .6rem; background: var(--bg); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
+.bar > span { display: block; height: 100%; background: var(--ok); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+td.num, th.num { text-align: right; white-space: nowrap; }
+tr.passed td { background: var(--ok-bg); }
+tr.blocked { color: var(--muted); }
+tr.hl td { background: var(--hl); }
+tr.clickable { cursor: pointer; }
+.badge { display: inline-block; border-radius: 99px; padding: 0 .55rem; font-size: .75rem; font-weight: 600; border: 1px solid currentColor; }
+.badge.critical { color: var(--critical); } .badge.high { color: var(--high); } .badge.medium { color: var(--medium); } .badge.terminal { color: var(--terminal); }
+.badge.ok { color: var(--ok); } .badge.bad { color: var(--bad); }
+.star { background: none; border: 0; cursor: pointer; font-size: 1.1rem; color: var(--muted); padding: 0 .25rem; }
+.star.on { color: #e0a800; }
+.grade { width: 4.5rem; }
+.msg { padding: .5rem .8rem; border-radius: 8px; margin-bottom: .75rem; background: var(--warn-bg); color: var(--warn); }
+.msg.ok { background: var(--ok-bg); color: var(--ok); }
+.msg.bad { background: var(--bad-bg); color: var(--bad); }
+.msg ul { margin: .25rem 0 0 1.2rem; padding: 0; }
+details > summary { cursor: pointer; font-weight: 600; margin-bottom: .4rem; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; max-width: 640px; width: calc(100% - 2rem); }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+.tier-title { margin: .8rem 0 .3rem; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.slot { margin: .5rem 0; }
+.grid-wrap { display: grid; grid-template-columns: 3.2rem repeat(var(--cols), 1fr); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: .78rem; }
+.grid-wrap .head { background: var(--bg); text-align: center; padding: .25rem; font-weight: 600; border-bottom: 1px solid var(--border); }
+.grid-wrap .col { position: relative; border-left: 1px solid var(--border); }
+.grid-wrap .hour { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--border); }
+.grid-wrap .hours { position: relative; }
+.grid-wrap .hours span { position: absolute; right: .2rem; transform: translateY(-50%); color: var(--muted); }
+.block { position: absolute; left: 2px; right: 2px; background: var(--accent); color: var(--accent-text); border-radius: 4px; padding: 2px 4px; overflow: hidden; }
+.block.conflict { background: var(--bad); color: #fff; outline: 2px solid var(--bad); }
+.sec { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .3rem 0; border-bottom: 1px solid var(--border); }
+.sec.chosen { background: var(--ok-bg); }
+@media (max-width: 640px) { th, td { padding: .3rem .25rem; font-size: .9rem; } .hide-sm { display: none; } }
+
+</style>
+</head>
+<body>
+<div id="app"><noscript>This tool needs JavaScript enabled.</noscript></div>
+<script>
+/*
+ * Pensum Comparator core: pure logic, no DOM, no I/O.
+ *
+ * Loading convention (one approach, used everywhere):
+ *   - This file is a classic script. It assigns `globalThis.PensumCore`.
+ *   - Tests and Node scripts load it with `import '../src/core.js'` (side effect)
+ *     and read `globalThis.PensumCore`.
+ *   - The build inlines this file verbatim into a <script> tag.
+ */
+(function (root) {
+  'use strict';
+
+  const CODE_RE = /^[A-Z]{3}\d{4}$/;
+  const ALL_RE = /^[A-Z]{3}0000$/;
+
+  /** Normalize a course code to no-dash uppercase ("idi-0230" -> "IDI0230"). */
+  function normCode(s) {
+    return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+
+  /** "IDI0230" -> "IDI-0230" (display only). */
+  function displayCode(code) {
+    const c = normCode(code);
+    return /^[A-Z]{3}[A-Z0-9]{4}$/.test(c) ? c.slice(0, 3) + '-' + c.slice(3) : c;
+  }
+
+  /**
+   * Parse a prerequisite string into CNF.
+   * "," = AND, "/" = OR (binds tighter than ","). Parentheses are stripped.
+   * Tokens that are not /^[A-Z]{3}\d{4}$/ are dropped and reported as warnings.
+   * A token XXX0000 sets `all` (all required courses + all elective slots done).
+   * Returns { groups: string[][], all: boolean, warnings: string[] }.
+   */
+  function parsePrereq(raw) {
+    const warnings = [];
+    const groups = [];
+    const seen = new Set();
+    let all = false;
+    const text = String(raw == null ? '' : raw).replace(/[()]/g, ' ');
+    for (const andPart of text.split(',')) {
+      const group = [];
+      for (const tokenRaw of andPart.split('/')) {
+        // Strip spaces and dashes only: lowercase tokens must still fail the regex.
+        const token = tokenRaw.replace(/[\s-]/g, '');
+        if (!token) continue;
+        if (ALL_RE.test(token)) { all = true; continue; }
+        if (!CODE_RE.test(token)) {
+          warnings.push('Ignored prerequisite token "' + tokenRaw.trim() + '"');
+          continue;
+        }
+        if (!group.includes(token)) group.push(token);
+      }
+      if (!group.length) continue;
+      const key = group.slice().sort().join('|');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      groups.push(group);
+    }
+    return { groups, all, warnings };
+  }
+
+  // ---------------------------------------------------------------------
+  // Context: programs + equivalence closure
+  // ---------------------------------------------------------------------
+
+  const ASSUMED_OTHER_CREDITS = 3; // used when a passed outside course has unknown credits
+  const NO_SEMESTER = 99;
+
+  const isSlot = (c) => c.kind === 'elective-slot';
+  const semOf = (c) => (typeof c.semester === 'number' ? c.semester : NO_SEMESTER);
+
+  /**
+   * Build an immutable lookup context from the loaded programs.
+   * Equivalence is symmetric across ALL programs: if A lists B, then A == B and B == A.
+   * It is deliberately NOT transitive: the source data has hub codes (e.g. LET0130 is
+   * listed as equivalent of both LET0110 and LET0120, PSI1020 of PSI1000/2020/2030), and
+   * a transitive closure would wrongly make LET0110 equal LET0120. Passing a hub code
+   * therefore satisfies every course that lists it; passing one course does not
+   * satisfy its sibling.
+   */
+  function buildContext(programs) {
+    const eq = new Map();
+    const link = (a, b) => {
+      if (!eq.has(a)) eq.set(a, new Set([a]));
+      if (!eq.has(b)) eq.set(b, new Set([b]));
+      eq.get(a).add(b);
+      eq.get(b).add(a);
+    };
+    const byId = new Map();
+    const infoByCode = new Map();
+    for (const p of programs) {
+      byId.set(p.id, p);
+      for (const c of p.courses) {
+        const code = normCode(c.code);
+        link(code, code);
+        if (!isSlot(c) && !infoByCode.has(code)) infoByCode.set(code, c);
+        for (const e of c.equivalents || []) link(code, normCode(e));
+      }
+    }
+    const eqOf = (code) => eq.get(normCode(code)) || new Set([normCode(code)]);
+    const courseInfo = (code) => {
+      const c = normCode(code);
+      if (infoByCode.has(c)) return infoByCode.get(c);
+      for (const x of eqOf(c)) if (infoByCode.has(x)) return infoByCode.get(x);
+      return null;
+    };
+    return {
+      programs, byId, infoByCode, cache: new Map(),
+      eqOf,
+      equivalent: (a, b) => eqOf(a).has(normCode(b)),
+      /** True if `code` or any of its equivalents is in the set. */
+      anyIn: (code, set) => { for (const x of eqOf(code)) if (set.has(x)) return true; return false; },
+      /** Known course info (name, credits) for a code or any equivalent, else null. */
+      courseInfo,
+      isKnownCode: (code) => courseInfo(code) !== null,
+    };
+  }
+
+  function getProgram(ctx, programId) {
+    const p = ctx.byId.get(programId);
+    if (!p) throw new Error('Unknown program: ' + programId);
+    return p;
+  }
+
+  // ---------------------------------------------------------------------
+  // Passed courses
+  // ---------------------------------------------------------------------
+
+  function parseGrade(g) {
+    if (g === null || g === undefined || g === '') return null;
+    const n = typeof g === 'number' ? g : Number(String(g).replace(',', '.'));
+    return Number.isFinite(n) ? n : NaN;
+  }
+
+  /**
+   * Entries without a grade count as passed (the user marked them).
+   * Entries with grade < passingGrade do not. Returns Map code -> best entry.
+   */
+  function passingEntries(entries, passingGrade) {
+    const pg = passingGrade == null ? 70 : passingGrade;
+    const out = new Map();
+    for (const e of entries || []) {
+      const code = normCode(e && typeof e === 'object' ? e.code : e);
+      if (!code) continue;
+      const g = parseGrade(e && typeof e === 'object' ? e.grade : null);
+      if (g !== null && !(g >= pg)) continue;
+      const prev = out.get(code);
+      if (!prev || (g !== null && (prev.grade == null || g > prev.grade))) {
+        out.set(code, { code, grade: g, term: e && e.term });
+      }
+    }
+    return out;
+  }
+
+  function passedCodes(entries, passingGrade) {
+    return new Set(passingEntries(entries, passingGrade).keys());
+  }
+
+  // ---------------------------------------------------------------------
+  // Importance (transitive descendants in the program prerequisite graph)
+  // ---------------------------------------------------------------------
+
+  const TIER_CUTS = { critical: 85, high: 50 }; // percentiles (nearest-rank) among scores > 0
+
+  function percentileCut(sortedAsc, p) {
+    if (!sortedAsc.length) return Infinity;
+    const idx = Math.max(0, Math.ceil((p / 100) * sortedAsc.length) - 1);
+    return sortedAsc[idx];
+  }
+
+  function prereqOf(course) {
+    if (course.prereq) return course.prereq;
+    const { groups, all } = parsePrereq(course.prereqRaw);
+    return { groups, all };
+  }
+
+  /**
+   * Returns { scores: Map code -> {score, children, tier}, cuts, graph }.
+   * Edge: prerequisite token -> course, only for tokens that map (via equivalence)
+   * to a course of the SAME program. The `all` (thesis) rule is not an edge.
+   * score = number of DISTINCT transitive descendants.
+   * Tiers use percentile cuts over courses with score > 0: critical >= P85
+   * (the max-scoring course is always critical), high >= P50, medium below.
+   * score 0 = terminal.
+   */
+  function computeImportance(ctx, programId) {
+    const key = 'imp:' + programId;
+    if (ctx.cache.has(key)) return ctx.cache.get(key);
+    const prog = getProgram(ctx, programId);
+    const courses = prog.courses.filter((c) => !isSlot(c));
+    const codes = new Set(courses.map((c) => c.code));
+    const children = new Map(courses.map((c) => [c.code, new Set()]));
+    for (const c of courses) {
+      for (const group of prereqOf(c).groups) {
+        for (const tok of group) {
+          for (const parentCode of ctx.eqOf(tok)) {
+            if (codes.has(parentCode) && parentCode !== c.code) children.get(parentCode).add(c.code);
+          }
+        }
+      }
+    }
+    const descendants = (code) => {
+      const seen = new Set();
+      const stack = [...(children.get(code) || [])];
+      while (stack.length) {
+        const n = stack.pop();
+        if (seen.has(n)) continue;
+        seen.add(n);
+        for (const m of children.get(n) || []) stack.push(m);
+      }
+      seen.delete(code);
+      return seen;
+    };
+    const scores = new Map();
+    for (const c of courses) {
+      scores.set(c.code, { score: descendants(c.code).size, children: children.get(c.code).size, tier: 'terminal' });
+    }
+    const positive = [...scores.values()].map((s) => s.score).filter((s) => s > 0).sort((a, b) => a - b);
+    const cuts = {
+      critical: percentileCut(positive, TIER_CUTS.critical),
+      high: percentileCut(positive, TIER_CUTS.high),
+      max: positive.length ? positive[positive.length - 1] : 0,
+    };
+    for (const s of scores.values()) {
+      if (s.score <= 0) s.tier = 'terminal';
+      else if (s.score >= cuts.critical || s.score === cuts.max) s.tier = 'critical';
+      else if (s.score >= cuts.high) s.tier = 'high';
+      else s.tier = 'medium';
+    }
+    const result = { scores, cuts, children, descendants };
+    ctx.cache.set(key, result);
+    return result;
+  }
+
+  /** Codes of all distinct transitive descendants of a course within a program. */
+  function descendantsOf(ctx, programId, code) {
+    const imp = computeImportance(ctx, programId);
+    const course = getProgram(ctx, programId).courses.find((c) => ctx.equivalent(c.code, code) && !isSlot(c));
+    return course ? [...imp.descendants(course.code)] : [];
+  }
+
+  // ---------------------------------------------------------------------
+  // Program status: passed / available / blocked, slots, credits
+  // ---------------------------------------------------------------------
+
+  /**
+   * @param passed Set|Array of passed course codes (already grade-filtered)
+   * @param opts   { creditsByCode?: {CODE: credits} } for passed courses outside the data
+   */
+  function programStatus(ctx, programId, passed, opts) {
+    const prog = getProgram(ctx, programId);
+    const creditsByCode = (opts && opts.creditsByCode) || {};
+    const passedList = [...passed].map(normCode);
+    const passedSet = new Set(passedList);
+    const courses = prog.courses.filter((c) => !isSlot(c));
+    const programCodes = new Set(courses.map((c) => c.code));
+    const isPassed = (code) => ctx.anyIn(code, passedSet);
+
+    // Elective slots
+    const slotDefs = prog.courses.filter(isSlot);
+    const langPool = [];
+    const seenLang = new Set();
+    for (const c of courses) {
+      if (c.kind === 'elective' && isPassed(c.code) && !ctx.anyIn(c.code, seenLang)) { seenLang.add(c.code); langPool.push({ code: c.code, credits: c.credits }); }
+    }
+    const otherPool = [];
+    const seenOther = new Set();
+    for (const code of passedList) {
+      if (ctx.anyIn(code, programCodes) || ctx.anyIn(code, seenOther)) continue;
+      seenOther.add(code);
+      const info = ctx.courseInfo(code);
+      const credits = creditsByCode[code] != null ? creditsByCode[code] : info ? info.credits : ASSUMED_OTHER_CREDITS;
+      otherPool.push({ code, credits, assumed: creditsByCode[code] == null && !info });
+    }
+    // 'generic' slots (unrecognized slot names) draw from the same program-elective pool as 'language'.
+    const electivePool = langPool.map((x) => ({ ...x }));
+    const pools = { language: electivePool, generic: electivePool, 'other-department': otherPool.map((x) => ({ ...x })) };
+    const slots = slotDefs.map((s) => {
+      let filled = 0;
+      const used = [];
+      const pool = pools[s.slotType];
+      if (pool) {
+        while (pool.length && filled < s.credits) {
+          const item = pool.shift();
+          filled += item.credits;
+          used.push(item.code);
+        }
+      }
+      return { code: s.code, name: s.name, slotType: s.slotType, total: s.credits, filled: Math.min(filled, s.credits), courses: used };
+    });
+
+    const requiredPending = courses.filter((c) => c.kind === 'required' && !isPassed(c.code)).map((c) => c.code);
+    const slotsPending = slots.filter((s) => s.filled < s.total).map((s) => s.code);
+    const allMet = !requiredPending.length && !slotsPending.length;
+
+    const imp = computeImportance(ctx, programId);
+    const rows = courses.map((c) => {
+      const p = prereqOf(c);
+      const passedNow = isPassed(c.code);
+      const missingGroups = passedNow ? [] : p.groups.filter((g) => !g.some(isPassed));
+      const missingAll = !passedNow && p.all && !allMet;
+      const st = imp.scores.get(c.code);
+      return {
+        course: c,
+        code: c.code,
+        status: passedNow ? 'passed' : !missingGroups.length && !missingAll ? 'available' : 'blocked',
+        missingGroups,
+        missingAll,
+        allDetail: missingAll ? { requiredPending, slotsPending } : null,
+        score: st.score, children: st.children, tier: st.tier,
+      };
+    });
+    const sortAvail = (a, b) => b.score - a.score || semOf(a.course) - semOf(b.course) || a.code.localeCompare(b.code);
+    const slotCredits = slots.reduce((a, s) => a + s.total, 0);
+    const slotFilled = slots.reduce((a, s) => a + s.filled, 0);
+    const credit = (pred) => rows.filter(pred).reduce((a, r) => a + r.course.credits, 0);
+    const countable = (r) => r.course.kind !== 'elective';
+    return {
+      programId,
+      rows,
+      passed: rows.filter((r) => r.status === 'passed'),
+      available: rows.filter((r) => r.status === 'available').sort(sortAvail),
+      blocked: rows.filter((r) => r.status === 'blocked').sort(sortAvail),
+      slots,
+      allMet,
+      requiredPending,
+      slotsPending,
+      credits: {
+        total: credit((r) => countable(r)) + slotCredits,
+        passed: credit((r) => countable(r) && r.status === 'passed') + slotFilled,
+        requiredTotal: credit((r) => r.course.kind === 'required'),
+        requiredPassed: credit((r) => r.course.kind === 'required' && r.status === 'passed'),
+      },
+      assumedCredits: otherPool.filter((x) => x.assumed).map((x) => x.code),
+    };
+  }
+
+  /** "needs IDI0240 and (IDI1250 or IDI1210)" for a list of missing OR-groups. */
+  function formatMissing(groups, missingAll) {
+    const parts = groups.map((g) => (g.length > 1 ? '(' + g.join(' or ') + ')' : g[0]));
+    if (missingAll) parts.push('all required courses and elective slots');
+    if (!parts.length) return '';
+    return 'needs ' + parts.join(' and ');
+  }
+
+  // ---------------------------------------------------------------------
+  // Convalidation (same university): record -> target program
+  // ---------------------------------------------------------------------
+
+  /**
+   * @param record  { completed: [{code, grade?, term?}] }  (progress format)
+   * @param opts    { targetProgramId, sourceProgramId?, passingGrade? }
+   */
+  function convalidate(ctx, record, opts) {
+    const target = getProgram(ctx, opts.targetProgramId);
+    const passingGrade = opts.passingGrade == null ? 70 : opts.passingGrade;
+    const entries = record.completed || [];
+    const best = passingEntries(entries, passingGrade);
+    const bestFor = (code) => {
+      let found = null;
+      for (const x of ctx.eqOf(code)) {
+        const e = best.get(x);
+        if (!e) continue;
+        if (!found || (e.grade != null && (found.grade == null || e.grade > found.grade))) found = e;
+      }
+      return found;
+    };
+    const failed = [];
+    for (const e of entries) {
+      const code = normCode(e && typeof e === 'object' ? e.code : e);
+      if (code && !best.has(code)) failed.push({ code, grade: parseGrade(e.grade) });
+    }
+    const srcInfo = (code) => {
+      const sp = opts.sourceProgramId && ctx.byId.get(opts.sourceProgramId);
+      const own = sp && sp.courses.find((c) => normCode(c.code) === normCode(code));
+      const info = own || ctx.courseInfo(code);
+      return { name: info ? info.name : null, credits: info ? info.credits : null };
+    };
+
+    const targetCourses = target.courses.filter((c) => !isSlot(c));
+    const targetCodes = new Set(targetCourses.map((c) => c.code));
+    const convalidated = [];
+    const pending = [];
+    for (const c of targetCourses) {
+      const src = bestFor(c.code);
+      if (src) {
+        convalidated.push({
+          target: c,
+          source: { code: src.code, grade: src.grade, term: src.term, ...srcInfo(src.code) },
+          exact: normCode(src.code) === normCode(c.code),
+        });
+      } else if (c.kind === 'required' || c.kind === 'thesis') {
+        pending.push(c);
+      }
+    }
+    const nonTransferring = [];
+    for (const e of best.values()) {
+      if (ctx.anyIn(e.code, targetCodes)) continue;
+      const info = srcInfo(e.code);
+      nonTransferring.push({ code: e.code, grade: e.grade, name: info.name, credits: info.credits == null ? ASSUMED_OTHER_CREDITS : info.credits, assumed: info.credits == null });
+    }
+    const status = programStatus(ctx, target.id, new Set(best.keys()));
+    const totalRequiredCredits = targetCourses.filter((c) => c.kind === 'required').reduce((a, c) => a + c.credits, 0);
+    const convalidatedCredits = convalidated.filter((x) => x.target.kind === 'required').reduce((a, x) => a + x.target.credits, 0);
+    return {
+      targetProgramId: target.id,
+      sourceProgramId: opts.sourceProgramId || null,
+      passingGrade,
+      convalidated,
+      pending,
+      failed,
+      nonTransferring,
+      convalidatedCredits,
+      totalRequiredCredits,
+      percentage: totalRequiredCredits ? Math.round((convalidatedCredits / totalRequiredCredits) * 1000) / 10 : 0,
+      slots: status.slots,
+      status,
+      available: status.available,
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Sections
+  // ---------------------------------------------------------------------
+
+  const DAYS = ['LU', 'MA', 'MI', 'JU', 'VI', 'SA', 'DO'];
+  const SECTIONS_SCHEMA = 'pensum-comparator/sections@1';
+  const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+
+  const toMin = (t) => { const m = TIME_RE.exec(String(t || '').trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmtTime = (min) => pad(Math.floor(min / 60)) + ':' + pad(min % 60);
+
+  /**
+   * Validate/normalize a sections file (object or JSON string). Never throws:
+   * bad rows are reported in `errors` and skipped.
+   * Returns { sections, errors: [{row, message}], warnings, university, term }.
+   */
+  function normalizeSections(input) {
+    const out = { sections: [], errors: [], warnings: [], university: null, term: null };
+    let doc = input;
+    if (typeof input === 'string') {
+      try { doc = JSON.parse(input); } catch (e) { out.errors.push({ row: null, message: 'Invalid JSON: ' + e.message }); return out; }
+    }
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc) || !Array.isArray(doc.sections)) {
+      out.errors.push({ row: null, message: 'Expected an object with a "sections" array' });
+      return out;
+    }
+    if (doc.schema !== SECTIONS_SCHEMA) out.warnings.push('Unexpected schema "' + doc.schema + '" (expected ' + SECTIONS_SCHEMA + ')');
+    out.university = doc.university || null;
+    out.term = doc.term || null;
+    const ids = new Set();
+    doc.sections.forEach((s, row) => {
+      const err = (message) => out.errors.push({ row, message });
+      if (!s || typeof s !== 'object') return err('Row is not an object');
+      const courseCode = normCode(s.courseCode);
+      if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(courseCode)) return err('Invalid courseCode "' + s.courseCode + '"');
+      const section = String(s.section == null ? '' : s.section).trim();
+      if (!section) return err('Missing section for ' + courseCode);
+      let capacity = null;
+      if (s.capacity != null && s.capacity !== '') {
+        capacity = Number(s.capacity);
+        if (!Number.isFinite(capacity) || capacity < 0) return err('Invalid capacity for ' + courseCode + '-' + section);
+      }
+      if (!Array.isArray(s.meetings)) return err('Missing meetings array for ' + courseCode + '-' + section);
+      const meetings = [];
+      for (const m of s.meetings) {
+        const day = String((m && m.day) || '').toUpperCase();
+        const a = toMin(m && m.start), b = toMin(m && m.end);
+        if (!DAYS.includes(day)) return err('Invalid day "' + (m && m.day) + '" in ' + courseCode + '-' + section);
+        if (a == null || b == null) return err('Invalid time in ' + courseCode + '-' + section);
+        if (a >= b) return err('Start must be before end in ' + courseCode + '-' + section);
+        meetings.push({ day, start: fmtTime(a), end: fmtTime(b), room: (m && m.room) || '' });
+      }
+      const id = courseCode + '-' + section;
+      if (ids.has(id)) return err('Duplicate section ' + id);
+      ids.add(id);
+      out.sections.push({
+        id, courseCode, section, nrc: s.nrc == null ? '' : String(s.nrc), professor: s.professor || '',
+        campus: s.campus || '', modality: s.modality || '', capacity, meetings,
+      });
+    });
+    return out;
+  }
+
+  /** Overlapping meetings on the same day between chosen sections (end == start is fine). */
+  function detectConflicts(chosen) {
+    const conflicts = [];
+    for (let i = 0; i < chosen.length; i++) {
+      for (let j = i + 1; j < chosen.length; j++) {
+        for (const ma of chosen[i].meetings) {
+          for (const mb of chosen[j].meetings) {
+            if (ma.day !== mb.day) continue;
+            const start = Math.max(toMin(ma.start), toMin(mb.start));
+            const end = Math.min(toMin(ma.end), toMin(mb.end));
+            if (start < end) {
+              conflicts.push({ a: chosen[i].id, b: chosen[j].id, courseA: chosen[i].courseCode, courseB: chosen[j].courseCode, day: ma.day, start: fmtTime(start), end: fmtTime(end) });
+            }
+          }
+        }
+      }
+    }
+    return conflicts;
+  }
+
+  /** Total credits of a plan; each course (and its equivalents) counts once. */
+  function planCredits(ctx, chosen) {
+    const seen = new Set();
+    let credits = 0;
+    const unknown = [];
+    for (const s of chosen) {
+      const k = normCode(s.courseCode);
+      if (ctx.anyIn(k, seen)) continue;
+      seen.add(k);
+      const info = ctx.courseInfo(s.courseCode);
+      if (info) credits += info.credits; else unknown.push(s.courseCode);
+    }
+    return { credits, unknown };
+  }
+
+  // ---------------------------------------------------------------------
+  // Progress documents
+  // ---------------------------------------------------------------------
+
+  const PROGRESS_SCHEMA = 'pensum-comparator/progress@1';
+
+  function emptyProgress(programId, university) {
+    return { schema: PROGRESS_SCHEMA, university: university || 'UASD', programId: programId || null, passingGrade: 70, completed: [], plan: { term: null, sections: [] }, interested: [] };
+  }
+
+  /**
+   * Tolerant progress import (object or JSON string). Unknown fields are ignored,
+   * unknown course codes are kept and reported. Never throws.
+   * Returns { ok, progress, warnings, unknownCodes, error }.
+   */
+  function parseProgress(input, ctx) {
+    let doc = input;
+    if (typeof input === 'string') {
+      try { doc = JSON.parse(input); } catch (e) { return { ok: false, error: 'Invalid JSON: ' + e.message, progress: null, warnings: [], unknownCodes: [] }; }
+    }
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return { ok: false, error: 'Expected a JSON object', progress: null, warnings: [], unknownCodes: [] };
+    const warnings = [];
+    if (doc.schema !== PROGRESS_SCHEMA) warnings.push('Unexpected schema "' + doc.schema + '" (expected ' + PROGRESS_SCHEMA + ')');
+    const progress = emptyProgress(doc.programId || null, doc.university);
+    const pg = parseGrade(doc.passingGrade);
+    if (pg !== null && Number.isFinite(pg) && pg >= 0 && pg <= 100) progress.passingGrade = pg;
+    else if (doc.passingGrade != null) warnings.push('Ignored invalid passingGrade');
+
+    const byCode = new Map();
+    for (const e of Array.isArray(doc.completed) ? doc.completed : []) {
+      const raw = e && typeof e === 'object' ? e : { code: e };
+      const code = normCode(raw.code);
+      if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(code)) { warnings.push('Ignored entry with invalid code "' + raw.code + '"'); continue; }
+      const entry = { code };
+      const g = parseGrade(raw.grade);
+      if (g === null) { /* no grade: counts as passed */ } else if (Number.isNaN(g) || g < 0 || g > 100) warnings.push('Ignored invalid grade for ' + code);
+      else entry.grade = g;
+      if (raw.term) entry.term = String(raw.term);
+      const prev = byCode.get(code);
+      if (!prev || (entry.grade != null && (prev.grade == null || entry.grade > prev.grade))) byCode.set(code, entry);
+    }
+    progress.completed = [...byCode.values()];
+    const plan = doc.plan && typeof doc.plan === 'object' ? doc.plan : {};
+    progress.plan = {
+      term: plan.term ? String(plan.term) : null,
+      sections: (Array.isArray(plan.sections) ? plan.sections : [])
+        .filter((s) => s && s.courseCode && s.section != null)
+        .map((s) => ({ courseCode: normCode(s.courseCode), section: String(s.section) })),
+    };
+    progress.interested = [...new Set((Array.isArray(doc.interested) ? doc.interested : []).map(normCode).filter(Boolean))];
+    const unknownCodes = ctx ? progress.completed.map((e) => e.code).filter((c) => !ctx.isKnownCode(c)) : [];
+    return { ok: true, progress, warnings, unknownCodes, error: null };
+  }
+
+  /** Quick paste import: one entry per line, "CODE [grade]", separators space/tab/comma/semicolon. */
+  function parsePaste(text) {
+    const entries = [];
+    const errors = [];
+    String(text == null ? '' : text).split(/\r?\n/).forEach((line, i) => {
+      const t = line.trim();
+      if (!t || t.startsWith('#')) return;
+      const [codeRaw, gradeRaw] = t.split(/[\s,;]+/).filter(Boolean);
+      const code = normCode(codeRaw);
+      if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(code)) { errors.push({ line: i + 1, message: 'Invalid code "' + codeRaw + '"' }); return; }
+      const entry = { code };
+      if (gradeRaw !== undefined) {
+        const g = parseGrade(gradeRaw);
+        if (Number.isNaN(g) || g < 0 || g > 100) { errors.push({ line: i + 1, message: 'Invalid grade "' + gradeRaw + '" for ' + code }); return; }
+        entry.grade = g;
+      }
+      entries.push(entry);
+    });
+    return { entries, errors };
+  }
+
+  root.PensumCore = {
+    CODE_RE, normCode, displayCode, parsePrereq,
+    ASSUMED_OTHER_CREDITS, TIER_CUTS, DAYS, SECTIONS_SCHEMA, PROGRESS_SCHEMA,
+    buildContext, parseGrade, passingEntries, passedCodes, computeImportance, descendantsOf,
+    programStatus, formatMissing, convalidate, normalizeSections, detectConflicts, planCredits,
+    emptyProgress, parseProgress, parsePaste,
+  };
+})(globalThis);
+
+</script>
+<script>
+window.PENSUM_DATA = [{"id":"P-LEMF","number":"30703","university":"UASD","name":"Licenciatura en Lenguas Modernas Mención Francés","school":"Escuela de Idiomas","plan":"000012","sourceUrl":"https://app.uasd.edu.do/PensumGrado/?periodoV=999999&programa=P-LEMF&plan=000012&nivel=GR","extractedAt":"2026-12-03","courses":[{"code":"DOP1000","displayCode":"DOP-1000","name":"Orientación Institucional","ht":1,"hp":0,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["DOP0100","OSI0310","OSI1000","PED3110","TEG3110"],"warnings":[]},{"code":"EFS0110","displayCode":"EFS-0110","name":"Educación Física","ht":0,"hp":3,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART0410","ART0420","ART0510","EFI0120","EFI1700","EFS0120","EXT0110","PED1700"],"warnings":[]},{"code":"FIL0110","displayCode":"FIL-0110","name":"Int a la Filosofía","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"FIL1250","displayCode":"FIL-1250","name":"Técnica De Investigación Y Est","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI0230","displayCode":"IDI-0230","name":"Inglés Elemental I","ht":5,"hp":2,"credits":6,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI0510","displayCode":"IDI-0510","name":"Francés Elemental I","ht":4,"hp":2,"credits":5,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0110","displayCode":"LET-0110","name":"Lengua Española Básica I","ht":3,"hp":1,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["LET0130","LET0150"],"warnings":[]},{"code":"SOC0110","displayCode":"SOC-0110","name":"Int A Las Ciencias Sociales","ht":2,"hp":0,"credits":2,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ICS0110","SOC0100","SOC0120"],"warnings":[]},{"code":"BIO0140","displayCode":"BIO-0140","name":"Biología Básica","ht":2,"hp":2,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["BIO0110","BIO0130","BIO2100"],"warnings":[]},{"code":"HIS0110","displayCode":"HIS-0110","name":"Fund de Hist Social Dominicana","ht":3,"hp":0,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["HIS1100"],"warnings":[]},{"code":"IDI0240","displayCode":"IDI-0240","name":"Inglés Elemental II","ht":5,"hp":2,"credits":6,"semester":2,"kind":"required","prereqRaw":"IDI0230","prereq":{"groups":[["IDI0230"]],"all":false},"equivalents":["IDI0220"],"warnings":[]},{"code":"IDI0520","displayCode":"IDI-0520","name":"Francés Elemental II","ht":4,"hp":2,"credits":5,"semester":2,"kind":"required","prereqRaw":"IDI0510","prereq":{"groups":[["IDI0510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0120","displayCode":"LET-0120","name":"Lengua Española Básica II","ht":3,"hp":1,"credits":3,"semester":2,"kind":"required","prereqRaw":"LET0110 / LET0130 / LET0150","prereq":{"groups":[["LET0110","LET0130","LET0150"]],"all":false},"equivalents":["LET0130","LET0160"],"warnings":[]},{"code":"QUI0140","displayCode":"QUI-0140","name":"Química Básica","ht":2,"hp":3,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["QUI0110","QUI0120","QUI1020"],"warnings":[]},{"code":"FIS0140","displayCode":"FIS-0140","name":"Física Básica","ht":3,"hp":3,"credits":4,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["FIS0120","FIS0130","FIS0180","FIS0310","FIS0510","FIS1510","FIS1520"],"warnings":[]},{"code":"IDI1250","displayCode":"IDI-1250","name":"Inglés Intermedio I","ht":5,"hp":2,"credits":6,"semester":3,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"]],"all":false},"equivalents":["IDI1210"],"warnings":[]},{"code":"IDI1510","displayCode":"IDI-1510","name":"Francés Intermedio I","ht":4,"hp":2,"credits":5,"semester":3,"kind":"required","prereqRaw":"IDI0510, IDI0520","prereq":{"groups":[["IDI0510"],["IDI0520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1130","displayCode":"LET-1130","name":"Lengua Española III","ht":3,"hp":1,"credits":3,"semester":3,"kind":"required","prereqRaw":"LET0120 / LET0160","prereq":{"groups":[["LET0120","LET0160"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1240","displayCode":"LET-1240","name":"Int A La Lingüística General","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"LET0120","prereq":{"groups":[["LET0120"]],"all":false},"equivalents":[],"warnings":[]},{"code":"MAT0140","displayCode":"MAT-0140","name":"Matemática Básica","ht":4,"hp":0,"credits":4,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["MAT0120","MAT0130","MAT0840"],"warnings":[]},{"code":"ECN1100","displayCode":"ECN-1100","name":"Nociones De Economía","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ECN1110","ECN1150","ECN2110"],"warnings":[]},{"code":"HIS1390","displayCode":"HIS-1390","name":"Historia De La Cultura Univers","ht":2,"hp":0,"credits":2,"semester":4,"kind":"required","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1260","displayCode":"IDI-1260","name":"Inglés Intermedio II","ht":5,"hp":2,"credits":6,"semester":4,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250 / IDI1210","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250","IDI1210"]],"all":false},"equivalents":["IDI1220"],"warnings":[]},{"code":"IDI1520","displayCode":"IDI-1520","name":"Francés Intermedio II","ht":4,"hp":2,"credits":5,"semester":4,"kind":"required","prereqRaw":"IDI0510, IDI0520, IDI1510","prereq":{"groups":[["IDI0510"],["IDI0520"],["IDI1510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1220","displayCode":"LET-1220","name":"Morfología Y Sintaxis I","ht":2,"hp":2,"credits":3,"semester":4,"kind":"required","prereqRaw":"LET0120","prereq":{"groups":[["LET0120"]],"all":false},"equivalents":["LET2210"],"warnings":[]},{"code":"PSI1050","displayCode":"PSI-1050","name":"Int A La Psicología","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED2500","PSI1000","PSI1010"],"warnings":[]},{"code":"HIS3130","displayCode":"HIS-3130","name":"His De La Cultura Dom I","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2230","displayCode":"IDI-2230","name":"Inglés Intermedio III","ht":4,"hp":2,"credits":5,"semester":5,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250, IDI1260","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250"],["IDI1260"]],"all":false},"equivalents":["IDI2210"],"warnings":[]},{"code":"IDI2510","displayCode":"IDI-2510","name":"Francés Avanzado I","ht":4,"hp":2,"credits":5,"semester":5,"kind":"required","prereqRaw":"IDI1520","prereq":{"groups":[["IDI1520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2700","displayCode":"IDI-2700","name":"Anal E Interp Text En Francés","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"IDI1520","prereq":{"groups":[["IDI1520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET2230","displayCode":"LET-2230","name":"Fonética Y Fonología","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"LET1240","prereq":{"groups":[["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET2470","displayCode":"LET-2470","name":"Literatura Dominicana I","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"PED1110","displayCode":"PED-1110","name":"Int A La Educación","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED1130","TEG1110","TEG1130"],"warnings":[]},{"code":"IDI1630","displayCode":"IDI-1630","name":"Gramática Francesa I","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"IDI2510","prereq":{"groups":[["IDI2510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1650","displayCode":"IDI-1650","name":"Fonética Francesa","ht":4,"hp":0,"credits":4,"semester":6,"kind":"required","prereqRaw":"IDI2510","prereq":{"groups":[["IDI2510"]],"all":false},"equivalents":["IDI1610"],"warnings":[]},{"code":"IDI2240","displayCode":"IDI-2240","name":"Inglés Avanzado I","ht":4,"hp":2,"credits":5,"semester":6,"kind":"required","prereqRaw":"IDI0230, IDI0240, IDI1250, IDI1260, IDI2230 / IDI2210","prereq":{"groups":[["IDI0230"],["IDI0240"],["IDI1250"],["IDI1260"],["IDI2230","IDI2210"]],"all":false},"equivalents":["IDI2220"],"warnings":[]},{"code":"IDI2520","displayCode":"IDI-2520","name":"Francés Avanzado II","ht":4,"hp":2,"credits":5,"semester":6,"kind":"required","prereqRaw":"IDI2510","prereq":{"groups":[["IDI2510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2750","displayCode":"IDI-2750","name":"Literatura Francesa I","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"IDI2700","prereq":{"groups":[["IDI2700"]],"all":false},"equivalents":["IDI2710"],"warnings":[]},{"code":"IDI1720","displayCode":"IDI-1720","name":"Cultura Y Civiliz Francesa I","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI2520","prereq":{"groups":[["IDI2520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2530","displayCode":"IDI-2530","name":"Francés Avanzado III","ht":4,"hp":2,"credits":5,"semester":7,"kind":"required","prereqRaw":"IDI0510, IDI1510, IDI1520, IDI2510, IDI2520","prereq":{"groups":[["IDI0510"],["IDI1510"],["IDI1520"],["IDI2510"],["IDI2520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2630","displayCode":"IDI-2630","name":"Composición Francesa I","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI1520","prereq":{"groups":[["IDI1520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2660","displayCode":"IDI-2660","name":"Conversación Francesa","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI1520, IDI1650","prereq":{"groups":[["IDI1520"],["IDI1650"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1640","displayCode":"IDI-1640","name":"Gramática Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI1630","prereq":{"groups":[["IDI1630"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1660","displayCode":"IDI-1660","name":"Met Del Francés Como Leng Extr","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"PED1110","prereq":{"groups":[["PED1110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2540","displayCode":"IDI-2540","name":"Francés Avanzado IV","ht":4,"hp":2,"credits":5,"semester":8,"kind":"required","prereqRaw":"IDI0510, IDI1510, IDI1520, IDI2510, IDI2520, IDI2530","prereq":{"groups":[["IDI0510"],["IDI1510"],["IDI1520"],["IDI2510"],["IDI2520"],["IDI2530"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2720","displayCode":"IDI-2720","name":"Int A La Lit Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2740","displayCode":"IDI-2740","name":"Lit De Expres Caribeña Y Afric","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3620","displayCode":"IDI-3620","name":"Seminario De Tesis En Francés","ht":2,"hp":0,"credits":2,"semester":8,"kind":"required","prereqRaw":"IDI2630","prereq":{"groups":[["IDI2630"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDIZ060","displayCode":"IDI-Z060","name":"Optativa de Otro Departamento","ht":0,"hp":0,"credits":6,"semester":8,"kind":"elective-slot","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[],"slotType":"other-department"},{"code":"IDIZ090","displayCode":"IDI-Z090","name":"Asignatura Optativa de Idiomas","ht":0,"hp":0,"credits":9,"semester":8,"kind":"elective-slot","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[],"slotType":"language"},{"code":"IDI6000","displayCode":"IDI-6000","name":"Tesis De Grado O Curso Equival","ht":0,"hp":0,"credits":5,"semester":"thesis","kind":"thesis","prereqRaw":"IDI0000","prereq":{"groups":[],"all":true},"equivalents":[],"warnings":[]},{"code":"ART1130","displayCode":"ART-1130","name":"Historia Del Arte I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["CRI1130"],"warnings":[]},{"code":"ART1140","displayCode":"ART-1140","name":"Historia Del Arte II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"ART1130 / CRI1130","prereq":{"groups":[["ART1130","CRI1130"]],"all":false},"equivalents":["CRI1140"],"warnings":[]},{"code":"ART2130","displayCode":"ART-2130","name":"Arte En Santo Domingo","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"ART1140 / CRI1140","prereq":{"groups":[["ART1140","CRI1140"]],"all":false},"equivalents":["CRI2130"],"warnings":[]},{"code":"CRI1130","displayCode":"CRI-1130","name":"Historia del Arte I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART1130"],"warnings":[]},{"code":"CRI1140","displayCode":"CRI-1140","name":"Historia del Arte II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"CRI1130 / ART1130","prereq":{"groups":[["CRI1130","ART1130"]],"all":false},"equivalents":["ART1140"],"warnings":[]},{"code":"CRI2130","displayCode":"CRI-2130","name":"Arte en Santo Domingo","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART2130"],"warnings":[]},{"code":"HIS1110","displayCode":"HIS-1110","name":"Historia Social Dominicana I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":["HIS1140"],"warnings":[]},{"code":"HIS1120","displayCode":"HIS-1120","name":"Historia Social Dominicana II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS1110","prereq":{"groups":[["HIS1110"]],"all":false},"equivalents":["HIS2140"],"warnings":[]},{"code":"HIS3140","displayCode":"HIS-3140","name":"His De La Cultura Dom II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS3130","prereq":{"groups":[["HIS3130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"HIS4560","displayCode":"HIS-4560","name":"Curso Mon Pueblos Y Cul Amer","ht":2,"hp":0,"credits":2,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["HIS5510"],"warnings":[]},{"code":"IDI1620","displayCode":"IDI-1620","name":"Fonética Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI1650","prereq":{"groups":[["IDI1650"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1730","displayCode":"IDI-1730","name":"Cultura Y Civiliz Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI1720","prereq":{"groups":[["IDI1720"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2550","displayCode":"IDI-2550","name":"Tema Y Versión Del Francés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2520","prereq":{"groups":[["IDI2520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2640","displayCode":"IDI-2640","name":"Composición Francesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2630","prereq":{"groups":[["IDI2630"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2670","displayCode":"IDI-2670","name":"Conversación Francesa I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2660","prereq":{"groups":[["IDI2660"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2680","displayCode":"IDI-2680","name":"Eval En La Enseñanz De Leng Ex","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"PED1110","prereq":{"groups":[["PED1110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3730","displayCode":"IDI-3730","name":"Pens Francés Del Siglo Xviii","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3760","displayCode":"IDI-3760","name":"La Novela Francesa","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3770","displayCode":"IDI-3770","name":"La Poesía Francesa","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3780","displayCode":"IDI-3780","name":"El Teatro Francés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2750","prereq":{"groups":[["IDI2750"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1270","displayCode":"LET-1270","name":"Raíces Griegas Y Latinas","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1130","prereq":{"groups":[["LET1130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PED1220","displayCode":"PED-1220","name":"Didáctica General","ht":4,"hp":2,"credits":5,"semester":8,"kind":"elective","prereqRaw":"PED1110 / PED2120 / PED1130 / TEG1110 / TEG2120 / TEG1130","prereq":{"groups":[["PED1110","PED2120","PED1130","TEG1110","TEG2120","TEG1130"]],"all":false},"equivalents":["FIB0210","FIB1220","PED0210"],"warnings":[]},{"code":"POL3210","displayCode":"POL-3210","name":"His De Las Ideas Políticas I","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["POL3240","POL3280"],"warnings":[]},{"code":"POL3220","displayCode":"POL-3220","name":"His De Las Ideas Políticas II","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"POL3210","prereq":{"groups":[["POL3210"]],"all":false},"equivalents":["POL3290"],"warnings":[]},{"code":"PSI2350","displayCode":"PSI-2350","name":"Psicología Social I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"PSI1050, ICS0110 / SOC0100","prereq":{"groups":[["PSI1050"],["ICS0110","SOC0100"]],"all":false},"equivalents":[],"warnings":[]}]},{"id":"P-LEMI","number":"30701","university":"UASD","name":"Licenciatura en Lenguas Modernas Mención Inglés","school":"Escuela de Idiomas","plan":"000012","sourceUrl":"https://app.uasd.edu.do/PensumGrado/?periodoV=999999&programa=P-LEMI&plan=000012&nivel=GR","extractedAt":"2026-12-03","courses":[{"code":"DOP1000","displayCode":"DOP-1000","name":"Orientación Institucional","ht":1,"hp":0,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["DOP0100","OSI0310","OSI1000","PED3110","TEG3110"],"warnings":[]},{"code":"EFS0110","displayCode":"EFS-0110","name":"Educación Física","ht":0,"hp":3,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART0410","ART0420","ART0510","EFI0120","EFI1700","EFS0120","EXT0110","PED1700"],"warnings":[]},{"code":"FIL0110","displayCode":"FIL-0110","name":"Int a la Filosofía","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"FIL1250","displayCode":"FIL-1250","name":"Técnica De Investigación Y Est","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI0230","displayCode":"IDI-0230","name":"Inglés Elemental I","ht":5,"hp":2,"credits":6,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI0510","displayCode":"IDI-0510","name":"Francés Elemental I","ht":4,"hp":2,"credits":5,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0110","displayCode":"LET-0110","name":"Lengua Española Básica I","ht":3,"hp":1,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["LET0130","LET0150"],"warnings":[]},{"code":"SOC0110","displayCode":"SOC-0110","name":"Int A Las Ciencias Sociales","ht":2,"hp":0,"credits":2,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ICS0110","SOC0100","SOC0120"],"warnings":[]},{"code":"BIO0140","displayCode":"BIO-0140","name":"Biología Básica","ht":2,"hp":2,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["BIO0110","BIO0130","BIO2100"],"warnings":[]},{"code":"FIS0140","displayCode":"FIS-0140","name":"Física Básica","ht":3,"hp":3,"credits":4,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["FIS0120","FIS0130","FIS0180","FIS0310","FIS0510","FIS1510","FIS1520"],"warnings":[]},{"code":"HIS0110","displayCode":"HIS-0110","name":"Fund de Hist Social Dominicana","ht":3,"hp":0,"credits":3,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["HIS1100"],"warnings":[]},{"code":"IDI0240","displayCode":"IDI-0240","name":"Inglés Elemental II","ht":5,"hp":2,"credits":6,"semester":2,"kind":"required","prereqRaw":"IDI0230","prereq":{"groups":[["IDI0230"]],"all":false},"equivalents":["IDI0220"],"warnings":[]},{"code":"IDI0520","displayCode":"IDI-0520","name":"Francés Elemental II","ht":4,"hp":2,"credits":5,"semester":2,"kind":"required","prereqRaw":"IDI0510","prereq":{"groups":[["IDI0510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0120","displayCode":"LET-0120","name":"Lengua Española Básica II","ht":3,"hp":1,"credits":3,"semester":2,"kind":"required","prereqRaw":"LET0110 / LET0130 / LET0150","prereq":{"groups":[["LET0110","LET0130","LET0150"]],"all":false},"equivalents":["LET0130","LET0160"],"warnings":[]},{"code":"HIS1390","displayCode":"HIS-1390","name":"Historia De La Cultura Univers","ht":2,"hp":0,"credits":2,"semester":3,"kind":"required","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1250","displayCode":"IDI-1250","name":"Inglés Intermedio I","ht":5,"hp":2,"credits":6,"semester":3,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"]],"all":false},"equivalents":["IDI1210"],"warnings":[]},{"code":"IDI1510","displayCode":"IDI-1510","name":"Francés Intermedio I","ht":4,"hp":2,"credits":5,"semester":3,"kind":"required","prereqRaw":"IDI0510, IDI0520","prereq":{"groups":[["IDI0510"],["IDI0520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1130","displayCode":"LET-1130","name":"Lengua Española III","ht":3,"hp":1,"credits":3,"semester":3,"kind":"required","prereqRaw":"LET0120 / LET0160","prereq":{"groups":[["LET0120","LET0160"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1240","displayCode":"LET-1240","name":"Int A La Lingüística General","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"LET0120 / LET0130 / LET0160","prereq":{"groups":[["LET0120","LET0130","LET0160"]],"all":false},"equivalents":[],"warnings":[]},{"code":"MAT0140","displayCode":"MAT-0140","name":"Matemática Básica","ht":4,"hp":0,"credits":4,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["MAT0120","MAT0130","MAT0840"],"warnings":[]},{"code":"QUI0140","displayCode":"QUI-0140","name":"Química Básica","ht":2,"hp":3,"credits":3,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["QUI0110","QUI0120","QUI1020"],"warnings":[]},{"code":"HIS3130","displayCode":"HIS-3130","name":"His De La Cultura Dom I","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1260","displayCode":"IDI-1260","name":"Inglés Intermedio II","ht":5,"hp":2,"credits":6,"semester":4,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250 / IDI1210","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250","IDI1210"]],"all":false},"equivalents":["IDI1220"],"warnings":[]},{"code":"IDI1520","displayCode":"IDI-1520","name":"Francés Intermedio II","ht":4,"hp":2,"credits":5,"semester":4,"kind":"required","prereqRaw":"IDI0510, IDI0520, IDI1510","prereq":{"groups":[["IDI0510"],["IDI0520"],["IDI1510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1220","displayCode":"LET-1220","name":"Morfología Y Sintaxis I","ht":2,"hp":2,"credits":3,"semester":4,"kind":"required","prereqRaw":"LET0120 / LET0130 / LET0160","prereq":{"groups":[["LET0120","LET0130","LET0160"]],"all":false},"equivalents":["LET2210"],"warnings":[]},{"code":"PED1110","displayCode":"PED-1110","name":"Int A La Educación","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED1130","TEG1110","TEG1130"],"warnings":[]},{"code":"PSI1050","displayCode":"PSI-1050","name":"Int A La Psicología","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED2500","PSI1000","PSI1010"],"warnings":[]},{"code":"FIL1240","displayCode":"FIL-1240","name":"Metodología De La Inv Cientif","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"FIL0110","prereq":{"groups":[["FIL0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI1350","displayCode":"IDI-1350","name":"Gramática Inglesa","ht":5,"hp":0,"credits":5,"semester":5,"kind":"required","prereqRaw":"IDI1260","prereq":{"groups":[["IDI1260"]],"all":false},"equivalents":["IDI1340"],"warnings":[]},{"code":"IDI2230","displayCode":"IDI-2230","name":"Inglés Intermedio III","ht":4,"hp":2,"credits":5,"semester":5,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250, IDI1260","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250"],["IDI1260"]],"all":false},"equivalents":["IDI2210"],"warnings":[]},{"code":"LET2230","displayCode":"LET-2230","name":"Fonética Y Fonología","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"LET1240","prereq":{"groups":[["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET2470","displayCode":"LET-2470","name":"Literatura Dominicana I","ht":3,"hp":0,"credits":3,"semester":5,"kind":"required","prereqRaw":"LET1240","prereq":{"groups":[["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET3210","displayCode":"LET-3210","name":"His De La Lengua Española I","ht":4,"hp":0,"credits":4,"semester":5,"kind":"required","prereqRaw":"LET1240","prereq":{"groups":[["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2240","displayCode":"IDI-2240","name":"Inglés Avanzado I","ht":4,"hp":2,"credits":5,"semester":6,"kind":"required","prereqRaw":"IDI0230, IDI0240, IDI1250, IDI1260, IDI2230 / IDI2210","prereq":{"groups":[["IDI0230"],["IDI0240"],["IDI1250"],["IDI1260"],["IDI2230","IDI2210"]],"all":false},"equivalents":["IDI2220"],"warnings":[]},{"code":"IDI2280","displayCode":"IDI-2280","name":"Composición Inglesa I","ht":5,"hp":0,"credits":5,"semester":6,"kind":"required","prereqRaw":"IDI1350, IDI2230","prereq":{"groups":[["IDI1350"],["IDI2230"]],"all":false},"equivalents":["IDI2310"],"warnings":[]},{"code":"IDI2330","displayCode":"IDI-2330","name":"Fonética Inglesa","ht":4,"hp":0,"credits":4,"semester":6,"kind":"required","prereqRaw":"IDI2230","prereq":{"groups":[["IDI2230"]],"all":false},"equivalents":["IDI1310"],"warnings":[]},{"code":"IDI2440","displayCode":"IDI-2440","name":"Civiliz Norteam E Inglesa","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"IDI2230 / IDI2210, IDI2240 / (IDI2240)","prereq":{"groups":[["IDI2230","IDI2210"],["IDI2240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3350","displayCode":"IDI-3350","name":"Adquisición De Una Leng Extran","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"IDI2230 / IDI2210","prereq":{"groups":[["IDI2230","IDI2210"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2340","displayCode":"IDI-2340","name":"Estilística Inglesa","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI2240 / IDI2220, IDI2280 / IDI2310","prereq":{"groups":[["IDI2240","IDI2220"],["IDI2280","IDI2310"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2450","displayCode":"IDI-2450","name":"Int Lit Paises Angloparlantes","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI2280 / IDI2310","prereq":{"groups":[["IDI2280","IDI2310"]],"all":false},"equivalents":["IDI2410","IDI2430"],"warnings":[]},{"code":"IDI3230","displayCode":"IDI-3230","name":"Inglés Avanzado II","ht":4,"hp":1,"credits":4,"semester":7,"kind":"required","prereqRaw":"IDI0230 / IDI0210, IDI0240, IDI1250 / IDI1210, IDI1260 / IDI1220, IDI2230, IDI2240 / IDI2220","prereq":{"groups":[["IDI0230","IDI0210"],["IDI0240"],["IDI1250","IDI1210"],["IDI1260","IDI1220"],["IDI2230"],["IDI2240","IDI2220"]],"all":false},"equivalents":["IDI3210"],"warnings":[]},{"code":"IDI3360","displayCode":"IDI-3360","name":"Met De La Enseñanza Del Inglés","ht":3,"hp":0,"credits":3,"semester":7,"kind":"required","prereqRaw":"IDI3350","prereq":{"groups":[["IDI3350"]],"all":false},"equivalents":["IDI3320"],"warnings":[]},{"code":"IDI2460","displayCode":"IDI-2460","name":"Literatura Inglesa Siglo XX","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2450 / IDI2410","prereq":{"groups":[["IDI2450","IDI2410"]],"all":false},"equivalents":["IDI2420"],"warnings":[]},{"code":"IDI3240","displayCode":"IDI-3240","name":"Inglés Avanzado III","ht":4,"hp":1,"credits":4,"semester":8,"kind":"required","prereqRaw":"IDI0230, IDI0240, IDI1250, IDI1260, IDI2230, IDI2240, IDI3230 / IDI3210","prereq":{"groups":[["IDI0230"],["IDI0240"],["IDI1250"],["IDI1260"],["IDI2230"],["IDI2240"],["IDI3230","IDI3210"]],"all":false},"equivalents":["IDI3220"],"warnings":[]},{"code":"IDI3310","displayCode":"IDI-3310","name":"Historia Del Idioma Inglés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2220 / IDI2240","prereq":{"groups":[["IDI2220","IDI2240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3420","displayCode":"IDI-3420","name":"Lit Norteamericana Siglo XX","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI2450 / IDI2410","prereq":{"groups":[["IDI2450","IDI2410"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3480","displayCode":"IDI-3480","name":"Seminario De Tesis En Inglés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"required","prereqRaw":"IDI3360 / IDI3320","prereq":{"groups":[["IDI3360","IDI3320"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDIZ120","displayCode":"IDI-Z120","name":"Asignatura Optativa de Idiomas","ht":0,"hp":0,"credits":12,"semester":8,"kind":"elective-slot","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[],"slotType":"language"},{"code":"IDIZZ90","displayCode":"IDI-ZZ90","name":"Optativa de Otro Departamento","ht":0,"hp":0,"credits":6,"semester":8,"kind":"elective-slot","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[],"slotType":"other-department"},{"code":"IDI6000","displayCode":"IDI-6000","name":"Tesis De Grado O Curso Equival","ht":0,"hp":0,"credits":5,"semester":"thesis","kind":"thesis","prereqRaw":"IDI0000","prereq":{"groups":[],"all":true},"equivalents":[],"warnings":[]},{"code":"ART1130","displayCode":"ART-1130","name":"Historia Del Arte I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["CRI1130"],"warnings":[]},{"code":"ART1140","displayCode":"ART-1140","name":"Historia Del Arte II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"ART1130 / CRI1130","prereq":{"groups":[["ART1130","CRI1130"]],"all":false},"equivalents":["CRI1140"],"warnings":[]},{"code":"ART2130","displayCode":"ART-2130","name":"Arte En Santo Domingo","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"ART1140 / CRI1140","prereq":{"groups":[["ART1140","CRI1140"]],"all":false},"equivalents":["CRI2130"],"warnings":[]},{"code":"CRI1130","displayCode":"CRI-1130","name":"Historia del Arte I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART1130"],"warnings":[]},{"code":"CRI1140","displayCode":"CRI-1140","name":"Historia del Arte II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"CRI1130 / ART1130","prereq":{"groups":[["CRI1130","ART1130"]],"all":false},"equivalents":["ART1140"],"warnings":[]},{"code":"CRI2130","displayCode":"CRI-2130","name":"Arte en Santo Domingo","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART2130"],"warnings":[]},{"code":"HIS1130","displayCode":"HIS-1130","name":"Historia Dominicana I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS0110","prereq":{"groups":[["HIS0110"]],"all":false},"equivalents":["HIS1120","HIS2110"],"warnings":[]},{"code":"HIS1140","displayCode":"HIS-1140","name":"Historia Dominicana II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS1120 / HIS1130","prereq":{"groups":[["HIS1120","HIS1130"]],"all":false},"equivalents":["HIS2120"],"warnings":[]},{"code":"HIS3140","displayCode":"HIS-3140","name":"His De La Cultura Dom II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"HIS3130","prereq":{"groups":[["HIS3130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2290","displayCode":"IDI-2290","name":"Composición Inglesa II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2280","prereq":{"groups":[["IDI2280"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2510","displayCode":"IDI-2510","name":"Francés Avanzado I","ht":4,"hp":2,"credits":5,"semester":8,"kind":"elective","prereqRaw":"IDI1520","prereq":{"groups":[["IDI1520"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI2520","displayCode":"IDI-2520","name":"Francés Avanzado II","ht":4,"hp":2,"credits":5,"semester":8,"kind":"elective","prereqRaw":"IDI2510","prereq":{"groups":[["IDI2510"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3250","displayCode":"IDI-3250","name":"Conversación Inglesa","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI3230","prereq":{"groups":[["IDI3230"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3370","displayCode":"IDI-3370","name":"Lingüística Inglesa Aplicada","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI3230, LET1240","prereq":{"groups":[["IDI3230"],["LET1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3380","displayCode":"IDI-3380","name":"Evaluación Del Aprendizaje","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI3350","prereq":{"groups":[["IDI3350"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3390","displayCode":"IDI-3390","name":"Sociolingüística","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI3230","prereq":{"groups":[["IDI3230"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3410","displayCode":"IDI-3410","name":"Shakespeare","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2450 / IDI2410 / IDI2430, IDI3230","prereq":{"groups":[["IDI2450","IDI2410","IDI2430"],["IDI3230"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3460","displayCode":"IDI-3460","name":"Textos Culturales En Inglés","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2440","prereq":{"groups":[["IDI2440"]],"all":false},"equivalents":[],"warnings":[]},{"code":"IDI3470","displayCode":"IDI-3470","name":"Liter Del Caribe Angloparlante","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"IDI2450","prereq":{"groups":[["IDI2450"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1230","displayCode":"LET-1230","name":"Morfología Y Sintaxis II","ht":2,"hp":2,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1220","prereq":{"groups":[["LET1220"]],"all":false},"equivalents":["LET2220"],"warnings":[]},{"code":"LET1250","displayCode":"LET-1250","name":"Lengua Latina I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1260","displayCode":"LET-1260","name":"Lengua Latina II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1250","prereq":{"groups":[["LET1250"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1270","displayCode":"LET-1270","name":"Raíces Griegas Y Latinas","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1130","prereq":{"groups":[["LET1130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1410","displayCode":"LET-1410","name":"Int A La His Gral Lit I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["LET2400"],"warnings":[]},{"code":"LET1430","displayCode":"LET-1430","name":"Int A La Lit Española I","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET1440","displayCode":"LET-1440","name":"Int A La Lit Española II","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"LET1430","prereq":{"groups":[["LET1430"]],"all":false},"equivalents":[],"warnings":[]},{"code":"LET2210","displayCode":"LET-2210","name":"Curso Sup De Leng Española I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET0120","prereq":{"groups":[["LET0120"]],"all":false},"equivalents":["LET1220"],"warnings":[]},{"code":"LET2240","displayCode":"LET-2240","name":"Redacción Y Estilo","ht":2,"hp":2,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET1230","prereq":{"groups":[["LET1230"]],"all":false},"equivalents":["LET2270"],"warnings":[]},{"code":"LET2480","displayCode":"LET-2480","name":"Literatura Dominicana II","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"LET2470","prereq":{"groups":[["LET2470"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PED1220","displayCode":"PED-1220","name":"Didáctica General","ht":4,"hp":2,"credits":5,"semester":8,"kind":"elective","prereqRaw":"PED1110 / PED2120 / PED1130 / TEG1110 / TEG2120 / TEG1130","prereq":{"groups":[["PED1110","PED2120","PED1130","TEG1110","TEG2120","TEG1130"]],"all":false},"equivalents":["FIB0210","FIB1220","PED0210"],"warnings":[]},{"code":"POL3210","displayCode":"POL-3210","name":"His De Las Ideas Políticas I","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["POL3240","POL3280"],"warnings":[]},{"code":"POL3220","displayCode":"POL-3220","name":"His De Las Ideas Políticas II","ht":4,"hp":0,"credits":4,"semester":8,"kind":"elective","prereqRaw":"POL3210","prereq":{"groups":[["POL3210"]],"all":false},"equivalents":["POL3290"],"warnings":[]},{"code":"PSI2350","displayCode":"PSI-2350","name":"Psicología Social I","ht":3,"hp":0,"credits":3,"semester":8,"kind":"elective","prereqRaw":"PSI1050, ICS0110 / SOC0100 / bpLEMI-12, PSI1050, SOC0100","prereq":{"groups":[["PSI1050"],["ICS0110","SOC0100"],["SOC0100"]],"all":false},"equivalents":[],"warnings":["Ignored prerequisite token \"bpLEMI-12\""]}]},{"id":"P-PSIC","number":"31002","university":"UASD","name":"Licenciatura en Psicología Mención Psicología Clínica","school":"Escuela de Psicología","plan":"000012","sourceUrl":"https://app.uasd.edu.do/PensumGrado/?periodoV=999999&programa=P-PSIC&plan=000012&nivel=GR","extractedAt":"2026-12-03","courses":[{"code":"BIO0140","displayCode":"BIO-0140","name":"Biología Básica","ht":2,"hp":2,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["BIO0110","BIO0130","BIO2100"],"warnings":[]},{"code":"DOP1000","displayCode":"DOP-1000","name":"Orientación Institucional","ht":1,"hp":0,"credits":1,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["DOP0100","OSI0310","OSI1000","PED3110","TEG3110"],"warnings":[]},{"code":"FIL0110","displayCode":"FIL-0110","name":"Int a la Filosofía","ht":3,"hp":0,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]},{"code":"LET0110","displayCode":"LET-0110","name":"Lengua Española Básica I","ht":3,"hp":1,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["LET0130","LET0150"],"warnings":[]},{"code":"MAT0140","displayCode":"MAT-0140","name":"Matemática Básica","ht":4,"hp":0,"credits":4,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["MAT0120","MAT0130","MAT0840"],"warnings":[]},{"code":"PSI1000","displayCode":"PSI-1000","name":"Psicología General","ht":4,"hp":2,"credits":5,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PSI1020"],"warnings":[]},{"code":"QUI0140","displayCode":"QUI-0140","name":"Química Básica","ht":2,"hp":3,"credits":3,"semester":1,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["QUI0110","QUI0120","QUI1020"],"warnings":[]},{"code":"BIO1300","displayCode":"BIO-1300","name":"Bases Neurobio De La Conducta","ht":4,"hp":0,"credits":4,"semester":2,"kind":"required","prereqRaw":"BIO0140 / BIO0110 / BIO0170, BIO0180, QUI0140 / QUI0110 / QUI1020","prereq":{"groups":[["BIO0140","BIO0110","BIO0170"],["BIO0180"],["QUI0140","QUI0110","QUI1020"]],"all":false},"equivalents":["CFI1140"],"warnings":[]},{"code":"EFS0110","displayCode":"EFS-0110","name":"Educación Física","ht":0,"hp":3,"credits":1,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ART0410","ART0420","ART0510","EFI0120","EFI1700","EFS0120","EXT0110","PED1700"],"warnings":[]},{"code":"EST2250","displayCode":"EST-2250","name":"Estadística Descrip Para Psi","ht":2,"hp":2,"credits":3,"semester":2,"kind":"required","prereqRaw":"MAT0140 / MAT0120 / MAT0110","prereq":{"groups":[["MAT0140","MAT0120","MAT0110"]],"all":false},"equivalents":["EST1100","EST1210","EST2110","EST2200","EST2210"],"warnings":[]},{"code":"FIS0140","displayCode":"FIS-0140","name":"Física Básica","ht":3,"hp":3,"credits":4,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["FIS0120","FIS0130","FIS0180","FIS0310","FIS0510","FIS1510","FIS1520"],"warnings":[]},{"code":"LET0120","displayCode":"LET-0120","name":"Lengua Española Básica II","ht":3,"hp":1,"credits":3,"semester":2,"kind":"required","prereqRaw":"LET0110 / LET0130 / LET0150","prereq":{"groups":[["LET0110","LET0130","LET0150"]],"all":false},"equivalents":["LET0130","LET0160"],"warnings":[]},{"code":"PSI1030","displayCode":"PSI-1030","name":"Historia De La Psicología","ht":3,"hp":0,"credits":3,"semester":2,"kind":"required","prereqRaw":"FIL0110","prereq":{"groups":[["FIL0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI1130","displayCode":"PSI-1130","name":"Conducta Animal","ht":2,"hp":2,"credits":3,"semester":2,"kind":"required","prereqRaw":"BIO0110 / BIO0140 / BIO0170, BIO0180","prereq":{"groups":[["BIO0110","BIO0140","BIO0170"],["BIO0180"]],"all":false},"equivalents":[],"warnings":[]},{"code":"SOC0110","displayCode":"SOC-0110","name":"Int A Las Ciencias Sociales","ht":2,"hp":0,"credits":2,"semester":2,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["ICS0110","SOC0100","SOC0120"],"warnings":[]},{"code":"CFI1190","displayCode":"CFI-1190","name":"Psicofisiología","ht":4,"hp":0,"credits":4,"semester":3,"kind":"required","prereqRaw":"BIO1300","prereq":{"groups":[["BIO1300"]],"all":false},"equivalents":["CFI1150"],"warnings":[]},{"code":"EST2280","displayCode":"EST-2280","name":"Estadist Inferencial Para Psi","ht":2,"hp":2,"credits":3,"semester":3,"kind":"required","prereqRaw":"EST2250 / EST2110","prereq":{"groups":[["EST2250","EST2110"]],"all":false},"equivalents":["EST2220","EST2260","EST3410"],"warnings":[]},{"code":"HIS0110","displayCode":"HIS-0110","name":"Fund de Hist Social Dominicana","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["HIS1100"],"warnings":[]},{"code":"HIS1510","displayCode":"HIS-1510","name":"Int A La Antropología","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":["PED3400"],"warnings":[]},{"code":"PSI1040","displayCode":"PSI-1040","name":"Psicología Contemporánea","ht":3,"hp":0,"credits":3,"semester":3,"kind":"required","prereqRaw":"PSI1030","prereq":{"groups":[["PSI1030"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI1160","displayCode":"PSI-1160","name":"Análisis De La Conducta","ht":4,"hp":2,"credits":5,"semester":3,"kind":"required","prereqRaw":"BIO1300","prereq":{"groups":[["BIO1300"]],"all":false},"equivalents":["PSI1110","PSI1120"],"warnings":[]},{"code":"PSI2020","displayCode":"PSI-2020","name":"Percepción Humana","ht":2,"hp":0,"credits":2,"semester":3,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":["PSI1020"],"warnings":[]},{"code":"FIL1240","displayCode":"FIL-1240","name":"Metodología De La Inv Cientif","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"FIL0110","prereq":{"groups":[["FIL0110"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2030","displayCode":"PSI-2030","name":"Motivación Y Emoción","ht":2,"hp":0,"credits":2,"semester":4,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":["PSI1020"],"warnings":[]},{"code":"PSI2040","displayCode":"PSI-2040","name":"Psicología Del Aprendizaje","ht":4,"hp":0,"credits":4,"semester":4,"kind":"required","prereqRaw":"PSI1000, PSI1160","prereq":{"groups":[["PSI1000"],["PSI1160"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2110","displayCode":"PSI-2110","name":"Teoría De Los Test","ht":2,"hp":2,"credits":3,"semester":4,"kind":"required","prereqRaw":"EST2280 / EST3410","prereq":{"groups":[["EST2280","EST3410"]],"all":false},"equivalents":["PSI2150"],"warnings":[]},{"code":"PSI2350","displayCode":"PSI-2350","name":"Psicología Social I","ht":3,"hp":0,"credits":3,"semester":4,"kind":"required","prereqRaw":"ICS0110 / SOC0100 / SOC0120, PSI1000","prereq":{"groups":[["ICS0110","SOC0100","SOC0120"],["PSI1000"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2470","displayCode":"PSI-2470","name":"Psicopatología I","ht":2,"hp":2,"credits":3,"semester":4,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":["PSI2410"],"warnings":[]},{"code":"SOC2180","displayCode":"SOC-2180","name":"Realidad Social Dominicana","ht":2,"hp":0,"credits":2,"semester":4,"kind":"required","prereqRaw":"ICS0110 / SOC0100 / SOC0120","prereq":{"groups":[["ICS0110","SOC0100","SOC0120"]],"all":false},"equivalents":["SOC1370"],"warnings":[]},{"code":"PSI2050","displayCode":"PSI-2050","name":"Procesos Cognoscitivos","ht":4,"hp":0,"credits":4,"semester":5,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2130","displayCode":"PSI-2130","name":"Metodología De La Inv Psi I","ht":2,"hp":2,"credits":3,"semester":5,"kind":"required","prereqRaw":"EST2280 / EST2220 / EST2260 / EST3410, FIL1240","prereq":{"groups":[["EST2280","EST2220","EST2260","EST3410"],["FIL1240"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2260","displayCode":"PSI-2260","name":"Desarrollo Psicológico","ht":4,"hp":2,"credits":5,"semester":5,"kind":"required","prereqRaw":"PSI1000","prereq":{"groups":[["PSI1000"]],"all":false},"equivalents":["PSI2240"],"warnings":[]},{"code":"PSI2390","displayCode":"PSI-2390","name":"Psicología De Los Grupos","ht":2,"hp":0,"credits":2,"semester":5,"kind":"required","prereqRaw":"PSI2350","prereq":{"groups":[["PSI2350"]],"all":false},"equivalents":["PSI2360"],"warnings":[]},{"code":"PSI2480","displayCode":"PSI-2480","name":"Psicopatología II","ht":2,"hp":2,"credits":3,"semester":5,"kind":"required","prereqRaw":"PSI2470","prereq":{"groups":[["PSI2470"]],"all":false},"equivalents":["PSI2420"],"warnings":[]},{"code":"PSI3110","displayCode":"PSI-3110","name":"Test De Aptitudes","ht":2,"hp":2,"credits":3,"semester":5,"kind":"required","prereqRaw":"PSI2110","prereq":{"groups":[["PSI2110"]],"all":false},"equivalents":["PSI2160"],"warnings":[]},{"code":"PSI2060","displayCode":"PSI-2060","name":"Psicología De La Personalidad","ht":4,"hp":0,"credits":4,"semester":6,"kind":"required","prereqRaw":"PSI1000, PSI2470","prereq":{"groups":[["PSI1000"],["PSI2470"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI2140","displayCode":"PSI-2140","name":"Metodología De La Inv Psi II","ht":2,"hp":2,"credits":3,"semester":6,"kind":"required","prereqRaw":"PSI2130","prereq":{"groups":[["PSI2130"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3010","displayCode":"PSI-3010","name":"Psicología Escolar","ht":2,"hp":0,"credits":2,"semester":6,"kind":"required","prereqRaw":"PSI2040","prereq":{"groups":[["PSI2040"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3120","displayCode":"PSI-3120","name":"Test De La Personalidad","ht":2,"hp":2,"credits":3,"semester":6,"kind":"required","prereqRaw":"PSI2110","prereq":{"groups":[["PSI2110"]],"all":false},"equivalents":["PSI2170"],"warnings":[]},{"code":"PSI3300","displayCode":"PSI-3300","name":"Psicología Industrial Y Org","ht":3,"hp":0,"credits":3,"semester":6,"kind":"required","prereqRaw":"PSI1000, PSI2390","prereq":{"groups":[["PSI1000"],["PSI2390"]],"all":false},"equivalents":["PSI2370"],"warnings":[]},{"code":"PSI3330","displayCode":"PSI-3330","name":"Problemas Psicosociales Dom","ht":2,"hp":0,"credits":2,"semester":6,"kind":"required","prereqRaw":"PSI2350, SOC2180","prereq":{"groups":[["PSI2350"],["SOC2180"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3410","displayCode":"PSI-3410","name":"Psicología Clínica","ht":2,"hp":0,"credits":2,"semester":6,"kind":"required","prereqRaw":"PSI2480","prereq":{"groups":[["PSI2480"]],"all":false},"equivalents":["PSI3470"],"warnings":[]},{"code":"PSI3130","displayCode":"PSI-3130","name":"Modelos De Entrevista Psi","ht":2,"hp":2,"credits":3,"semester":7,"kind":"required","prereqRaw":"PSI3300, PSI3410","prereq":{"groups":[["PSI3300"],["PSI3410"]],"all":false},"equivalents":["PSI2430"],"warnings":[]},{"code":"PSI3250","displayCode":"PSI-3250","name":"Psicología Diferencial","ht":2,"hp":2,"credits":3,"semester":7,"kind":"required","prereqRaw":"PSI2260","prereq":{"groups":[["PSI2260"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3420","displayCode":"PSI-3420","name":"Psicoterapia Cognoscitiva","ht":2,"hp":2,"credits":3,"semester":7,"kind":"required","prereqRaw":"PSI2050, PSI2060, PSI3410","prereq":{"groups":[["PSI2050"],["PSI2060"],["PSI3410"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3430","displayCode":"PSI-3430","name":"Psicodiagnóstico Estructurado","ht":3,"hp":2,"credits":4,"semester":7,"kind":"required","prereqRaw":"PSI3120, PSI3410","prereq":{"groups":[["PSI3120"],["PSI3410"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI3440","displayCode":"PSI-3440","name":"Terapia Conductual","ht":2,"hp":2,"credits":3,"semester":7,"kind":"required","prereqRaw":"PSI1160, PSI3410","prereq":{"groups":[["PSI1160"],["PSI3410"]],"all":false},"equivalents":["PSI3450","PSI3460"],"warnings":[]},{"code":"CFI1480","displayCode":"CFI-1480","name":"Psicofarmacología","ht":2,"hp":2,"credits":3,"semester":8,"kind":"required","prereqRaw":"CFI1190, PSI2480","prereq":{"groups":[["CFI1190"],["PSI2480"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI4170","displayCode":"PSI-4170","name":"Seminario De Tesis En Psi","ht":2,"hp":0,"credits":2,"semester":8,"kind":"required","prereqRaw":"PSI2140","prereq":{"groups":[["PSI2140"]],"all":false},"equivalents":["PSI3140"],"warnings":[]},{"code":"PSI4410","displayCode":"PSI-4410","name":"Psicodiagnóstico Proyectivo","ht":2,"hp":2,"credits":3,"semester":8,"kind":"required","prereqRaw":"PSI2060, PSI3120 / PSI2170","prereq":{"groups":[["PSI2060"],["PSI3120","PSI2170"]],"all":false},"equivalents":["PSI2180"],"warnings":[]},{"code":"PSI4420","displayCode":"PSI-4420","name":"Psicoterapia Analítica","ht":3,"hp":2,"credits":4,"semester":8,"kind":"required","prereqRaw":"PSI2060, PSI3410","prereq":{"groups":[["PSI2060"],["PSI3410"]],"all":false},"equivalents":["PSI3480"],"warnings":[]},{"code":"PSI4440","displayCode":"PSI-4440","name":"Psicología Clínica Comunitaria","ht":1,"hp":2,"credits":2,"semester":8,"kind":"required","prereqRaw":"PSI3330, PSI2480","prereq":{"groups":[["PSI3330"],["PSI2480"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI5400","displayCode":"PSI-5400","name":"Prácticas Supervisadas","ht":0,"hp":18,"credits":6,"semester":9,"kind":"required","prereqRaw":"BIO0140 / BIO0170, BIO0180, DOP1000 / OSI1000, FIL0110, LET0110 / LET0130 / LET0150, MAT0140, PSI1000, QUI0140, BIO1300, EFS0110 / EFS0120 / EFI0120, EST2250, FIS0140 / FIS0180, FIS0200, LET0120, PSI1030, PSI1130, SOC0100 / ICS0110, CFI1190, EST2280, HIS0110, HIS1510, PSI1040, PSI1160, PSI2020, FIL1240, PSI2030, PSI2040, PSI2110, PSI2350, PSI2470, SOC2180, PSI2050, PSI2130, PSI2260, PSI2390, PSI2480, PSI3110, PSI2060, PSI2140, PSI3010, PSI3120, PSI3300, PSI3330, PSI3410, PSI3130, PSI3250, PSI3420, PSI3430, PSI3440, CFI1480, PSI4170, PSI4410, PSI4420, PSI4440","prereq":{"groups":[["BIO0140","BIO0170"],["BIO0180"],["DOP1000","OSI1000"],["FIL0110"],["LET0110","LET0130","LET0150"],["MAT0140"],["PSI1000"],["QUI0140"],["BIO1300"],["EFS0110","EFS0120","EFI0120"],["EST2250"],["FIS0140","FIS0180"],["FIS0200"],["LET0120"],["PSI1030"],["PSI1130"],["SOC0100","ICS0110"],["CFI1190"],["EST2280"],["HIS0110"],["HIS1510"],["PSI1040"],["PSI1160"],["PSI2020"],["FIL1240"],["PSI2030"],["PSI2040"],["PSI2110"],["PSI2350"],["PSI2470"],["SOC2180"],["PSI2050"],["PSI2130"],["PSI2260"],["PSI2390"],["PSI2480"],["PSI3110"],["PSI2060"],["PSI2140"],["PSI3010"],["PSI3120"],["PSI3300"],["PSI3330"],["PSI3410"],["PSI3130"],["PSI3250"],["PSI3420"],["PSI3430"],["PSI3440"],["CFI1480"],["PSI4170"],["PSI4410"],["PSI4420"],["PSI4440"]],"all":false},"equivalents":[],"warnings":[]},{"code":"PSI7020","displayCode":"PSI-7020","name":"Tesis de Grado o Curso Equival","ht":0,"hp":0,"credits":8,"semester":"thesis","kind":"thesis","prereqRaw":"","prereq":{"groups":[],"all":false},"equivalents":[],"warnings":[]}]}];
+</script>
+<script>
+/* Pensum Comparator UI. Plain JS, no dependencies. Needs PensumCore and PENSUM_DATA. */
+(function () {
+  'use strict';
+  const C = window.PensumCore;
+  const PROGRAMS = window.PENSUM_DATA;
+  const ctx = C.buildContext(PROGRAMS);
+  const STORE_KEY = 'pensum-comparator/progress@1';
+  const SECTIONS_KEY = 'pensum-comparator/sections@1';
+  const TIER_LABEL = { critical: 'Critical', high: 'High', medium: 'Medium', terminal: 'Terminal' };
+
+  // ---------- tiny DOM helper ----------
+  function h(tag, attrs) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'checked' || k === 'value' || k === 'disabled' || k === 'open') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (let i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  }
+  function append(el, c) {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) c.forEach((x) => append(el, x));
+    else el.appendChild(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+
+  // ---------- persistence ----------
+  function loadStore() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (s && s.docs) return s;
+    } catch (_) { /* ignore */ }
+    return { current: PROGRAMS[0].id, docs: {} };
+  }
+  function saveStore() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (_) { /* storage unavailable */ } }
+  function loadSections() { try { return JSON.parse(localStorage.getItem(SECTIONS_KEY) || 'null'); } catch (_) { return null; } }
+  function saveSections() { try { localStorage.setItem(SECTIONS_KEY, JSON.stringify(state.sectionsRaw)); } catch (_) { /* ignore */ } }
+
+  const store = loadStore();
+  if (!ctx.byId.has(store.current)) store.current = PROGRAMS[0].id;
+  const state = {
+    tab: 'progress', highlight: null, showAllSections: false, showBlocked: false, message: null,
+    sectionsRaw: loadSections(), sectionsMsg: null,
+    conv: { sourceId: null, targetId: null, mode: 'current', record: null, recordName: '', passing: null, msg: null },
+  };
+
+  function doc(programId) {
+    const id = programId || store.current;
+    if (!store.docs[id]) store.docs[id] = C.emptyProgress(id, ctx.byId.get(id).university);
+    return store.docs[id];
+  }
+  const program = () => ctx.byId.get(store.current);
+  const status = () => C.programStatus(ctx, store.current, C.passedCodes(doc().completed, doc().passingGrade));
+  function commit() { saveStore(); render(); }
+
+  function download(name, obj) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const a = h('a', { href: URL.createObjectURL(blob), download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function readFile(file) {
+    return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsText(file); });
+  }
+  function msgBox(m) {
+    if (!m) return null;
+    return h('div', { class: 'msg ' + (m.kind || '') }, m.text, m.list && m.list.length ? h('ul', {}, m.list.slice(0, 20).map((x) => h('li', {}, x)), m.list.length > 20 ? h('li', {}, '... and ' + (m.list.length - 20) + ' more') : null) : null);
+  }
+
+  // ---------- progress editing ----------
+  function entryOf(code) { return doc().completed.find((e) => e.code === code); }
+  function setPassed(code, on) {
+    const d = doc();
+    d.completed = d.completed.filter((e) => e.code !== code);
+    if (on) d.completed.push({ code });
+    commit();
+  }
+  function setGrade(code, value) {
+    const d = doc();
+    const v = String(value).trim();
+    let e = entryOf(code);
+    if (!e) { e = { code }; d.completed.push(e); }
+    if (v === '') delete e.grade;
+    else {
+      const g = C.parseGrade(v);
+      if (Number.isNaN(g) || g < 0 || g > 100) { state.message = { kind: 'bad', text: 'Grade must be a number from 0 to 100.' }; return render(); }
+      e.grade = g;
+    }
+    commit();
+  }
+  function toggleInterest(code) {
+    const d = doc();
+    d.interested = d.interested.includes(code) ? d.interested.filter((c) => c !== code) : [...d.interested, code];
+    commit();
+  }
+
+  // ---------- header + import dialog ----------
+  function header() {
+    const sel = h('select', { 'aria-label': 'Program', onchange: (e) => { store.current = e.target.value; state.highlight = null; state.message = null; commit(); } },
+      PROGRAMS.map((p) => h('option', { value: p.id, selected: p.id === store.current }, p.name + ' (' + p.id + ')')));
+    return h('header', { class: 'top' },
+      h('h1', {}, 'Pensum Comparator'), sel, h('span', { class: 'spacer' }),
+      h('button', { class: 'btn', onclick: () => importDialog() }, 'Import'),
+      h('button', { class: 'btn', onclick: () => download('progress-' + store.current + '.json', doc()) }, 'Export'),
+      h('button', { class: 'btn danger', onclick: () => { if (confirm('Reset all progress for ' + program().name + '?')) { store.docs[store.current] = C.emptyProgress(store.current, program().university); state.message = null; commit(); } } }, 'Reset'));
+  }
+
+  function importDialog() {
+    const ta = h('textarea', { placeholder: 'Paste progress JSON, or one course per line: CODE [grade]\nIDI0230 85\nFIL-0110\nMAT0140, 90' });
+    const out = h('div');
+    const dlg = h('dialog', {},
+      h('h3', {}, 'Import progress'),
+      h('p', { class: 'muted' }, 'Choose a progress JSON file, or paste JSON / a list of courses (merged into the current program).'),
+      h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (e.target.files[0]) ta.value = await readFile(e.target.files[0]); } }),
+      ta, out,
+      h('div', { class: 'row', style: 'margin-top:.75rem' },
+        h('button', { class: 'btn primary', onclick: () => { const r = doImport(ta.value); if (r) { dlg.close(); dlg.remove(); } else out.replaceChildren(msgBox(state.message)); } }, 'Import'),
+        h('button', { class: 'btn', onclick: () => { dlg.close(); dlg.remove(); } }, 'Cancel')));
+    document.body.appendChild(dlg);
+    dlg.showModal();
+  }
+
+  function doImport(text) {
+    const t = text.trim();
+    if (!t) { state.message = { kind: 'bad', text: 'Nothing to import.' }; return false; }
+    if (t.startsWith('{')) {
+      const r = C.parseProgress(t, ctx);
+      if (!r.ok) { state.message = { kind: 'bad', text: r.error }; return false; }
+      const p = r.progress;
+      const target = p.programId && ctx.byId.has(p.programId) ? p.programId : store.current;
+      store.docs[target] = Object.assign(C.emptyProgress(target, p.university), p);
+      store.docs[target].programId = target;
+      store.current = target;
+      const list = [...r.warnings, ...(r.unknownCodes.length ? ['Unknown codes (kept): ' + r.unknownCodes.join(', ')] : [])];
+      state.message = { kind: list.length ? '' : 'ok', text: 'Imported ' + p.completed.length + ' completed courses into ' + ctx.byId.get(target).name + '.', list };
+    } else {
+      const r = C.parsePaste(t);
+      const d = doc();
+      for (const e of r.entries) { d.completed = d.completed.filter((x) => x.code !== e.code); d.completed.push(e); }
+      const unknown = r.entries.filter((e) => !ctx.isKnownCode(e.code)).map((e) => e.code);
+      const list = [...r.errors.map((e) => 'Line ' + e.line + ': ' + e.message), ...(unknown.length ? ['Unknown codes (kept): ' + unknown.join(', ')] : [])];
+      if (!r.entries.length) { state.message = { kind: 'bad', text: 'No valid lines found.', list }; return false; }
+      state.message = { kind: list.length ? '' : 'ok', text: 'Imported ' + r.entries.length + ' entries.', list };
+    }
+    commit();
+    return true;
+  }
+
+  // ---------- Progress tab ----------
+  function semestersDone(st) {
+    const sems = new Map();
+    for (const r of st.rows) {
+      if (r.course.kind !== 'required' || typeof r.course.semester !== 'number') continue;
+      const s = sems.get(r.course.semester) || { total: 0, done: 0 };
+      s.total++; if (r.status === 'passed') s.done++;
+      sems.set(r.course.semester, s);
+    }
+    const all = [...sems.values()];
+    return { done: all.filter((s) => s.done === s.total).length, total: all.length };
+  }
+
+  function summaryCard(st) {
+    const pct = st.credits.total ? Math.round((st.credits.passed / st.credits.total) * 1000) / 10 : 0;
+    const sem = semestersDone(st);
+    const d = doc();
+    return h('div', { class: 'card' },
+      h('div', { class: 'stats' },
+        h('div', { class: 'stat' }, h('b', {}, st.credits.passed + ' / ' + st.credits.total), 'credits passed'),
+        h('div', { class: 'stat' }, h('b', {}, pct + '%'), 'of the program'),
+        h('div', { class: 'stat' }, h('b', {}, sem.done + ' / ' + sem.total), 'semesters completed'),
+        h('div', { class: 'stat' }, h('b', {}, st.available.length), 'courses available now')),
+      h('div', { class: 'bar', style: 'margin:.75rem 0' }, h('span', { style: 'width:' + pct + '%' })),
+      h('div', { class: 'row' },
+        h('label', {}, 'Passing grade ', h('input', { type: 'number', class: 'grade', min: 0, max: 100, value: d.passingGrade, onchange: (e) => { const v = Number(e.target.value); if (v >= 0 && v <= 100) { d.passingGrade = v; commit(); } } })),
+        h('span', { class: 'muted' }, 'Courses without a grade count as passed; grades below the passing grade do not.')),
+      st.assumedCredits.length ? h('p', { class: 'muted' }, 'Credits assumed as ' + C.ASSUMED_OTHER_CREDITS + ' for unknown courses: ' + st.assumedCredits.join(', ')) : null);
+  }
+
+  function availableCard(st) {
+    const d = doc();
+    const byTier = {};
+    for (const r of st.available) (byTier[r.tier] = byTier[r.tier] || []).push(r);
+    const sections = ['critical', 'high', 'medium', 'terminal'].filter((t) => byTier[t]).map((t) => h('div', {},
+      h('div', { class: 'tier-title' }, TIER_LABEL[t] + ' (' + byTier[t].length + ')'),
+      h('table', {}, h('tbody', {}, byTier[t].map((r) => h('tr', { class: 'clickable' + (state.highlight === r.code ? ' hl' : ''), onclick: (e) => { if (e.target.closest('button')) return; state.highlight = state.highlight === r.code ? null : r.code; render(); } },
+        h('td', {}, h('button', { class: 'star' + (d.interested.includes(r.code) ? ' on' : ''), title: 'Mark as interested', 'aria-label': 'Toggle interested for ' + r.code, onclick: () => toggleInterest(r.code) }, d.interested.includes(r.code) ? '★' : '☆')),
+        h('td', {}, h('b', {}, r.course.displayCode)),
+        h('td', {}, r.course.name),
+        h('td', {}, h('span', { class: 'badge ' + r.tier }, TIER_LABEL[r.tier])),
+        h('td', { class: 'num hide-sm', title: 'Distinct transitive descendants' }, 'unlocks ' + r.score),
+        h('td', { class: 'num hide-sm', title: 'Direct children' }, r.children + ' direct'),
+        h('td', { class: 'num' }, r.course.credits + ' cr'),
+        h('td', { class: 'num hide-sm' }, typeof r.course.semester === 'number' ? 'sem ' + r.course.semester : r.course.kind)))))));
+    return h('div', { class: 'card' }, h('h2', {}, 'Available now'),
+      h('p', { class: 'muted' }, 'Sorted by importance (how many courses depend on it, directly or not). Click a course to highlight what it unlocks; use the star to mark it for section planning.'),
+      st.available.length ? sections : h('p', {}, 'Nothing available yet. Mark some courses as passed below.'),
+      highlightPanel(st));
+  }
+
+  function highlightPanel(st) {
+    if (!state.highlight) return null;
+    const desc = C.descendantsOf(ctx, store.current, state.highlight);
+    const names = desc.map((c) => { const r = st.rows.find((x) => x.code === c); return r ? r.course.displayCode + ' ' + r.course.name : c; });
+    return h('div', { class: 'msg ok' }, state.highlight + ' unlocks ' + desc.length + ' course(s):', h('ul', {}, names.map((n) => h('li', {}, n))));
+  }
+
+  function blockedCard(st) {
+    return h('div', { class: 'card' }, h('details', { open: state.showBlocked, ontoggle: (e) => { state.showBlocked = e.target.open; } },
+      h('summary', {}, 'Blocked (' + st.blocked.length + ')'),
+      h('table', {}, h('tbody', {}, st.blocked.map((r) => h('tr', { class: 'blocked' },
+        h('td', {}, h('b', {}, r.course.displayCode)), h('td', {}, r.course.name),
+        h('td', {}, C.formatMissing(r.missingGroups, r.missingAll)), h('td', { class: 'num' }, r.course.credits + ' cr')))))));
+  }
+
+  function slotsCard(st) {
+    if (!st.slots.length) return null;
+    return h('div', { class: 'card' }, h('h2', {}, 'Elective slots'),
+      st.slots.map((s) => h('div', { class: 'slot' },
+        h('div', { class: 'row' }, h('b', {}, s.name), h('span', { class: 'muted' }, s.slotType + ' · ' + s.filled + ' / ' + s.total + ' credits' + (s.courses.length ? ' (' + s.courses.join(', ') + ')' : ''))),
+        h('div', { class: 'bar' }, h('span', { style: 'width:' + (s.total ? (s.filled / s.total) * 100 : 0) + '%' })))),
+      h('p', { class: 'muted' }, 'Language slots are filled by passed courses from the electives table below; other-department slots by any passed course that is not part of this program.'));
+  }
+
+  function courseRow(r, hlSet) {
+    const c = r.course;
+    const e = entryOf(c.code);
+    const failed = e && e.grade != null && r.status !== 'passed';
+    return h('tr', { class: r.status + (state.highlight === c.code || hlSet.has(c.code) ? ' hl' : '') },
+      h('td', {}, h('input', { type: 'checkbox', checked: !!e && !failed, 'aria-label': 'Passed ' + c.displayCode, onchange: (ev) => setPassed(c.code, ev.target.checked) })),
+      h('td', {}, h('b', {}, c.displayCode)),
+      h('td', {}, c.name, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null),
+      h('td', { class: 'num' }, c.credits),
+      h('td', {}, h('input', { type: 'number', class: 'grade', min: 0, max: 100, placeholder: 'grade', value: e && e.grade != null ? e.grade : '', 'aria-label': 'Grade ' + c.displayCode, onchange: (ev) => setGrade(c.code, ev.target.value) }),
+        failed ? h('span', { class: 'badge bad', style: 'margin-left:.4rem' }, 'below ' + doc().passingGrade) : null),
+      h('td', {}, h('span', { class: 'badge ' + (r.status === 'passed' ? 'ok' : r.status === 'available' ? 'medium' : 'terminal') }, r.status)),
+      h('td', { class: 'hide-sm' }, r.score ? h('span', { class: 'badge ' + r.tier, title: 'unlocks ' + r.score }, r.score) : ''),
+      h('td', {}, h('button', { class: 'btn', onclick: () => { state.highlight = state.highlight === c.code ? null : c.code; render(); } }, 'Unlocks')));
+  }
+
+  function pensumCard(st) {
+    const hlSet = new Set(state.highlight ? C.descendantsOf(ctx, store.current, state.highlight) : []);
+    const groups = new Map();
+    for (const r of st.rows) {
+      const k = r.course.kind === 'elective' ? 'Electives' : typeof r.course.semester === 'number' ? 'Semester ' + r.course.semester : 'Thesis';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    const order = (k) => (k === 'Electives' ? 98 : k === 'Thesis' ? 99 : Number(k.split(' ')[1]));
+    return h('div', { class: 'card' }, h('h2', {}, 'Full pensum'),
+      [...groups.keys()].sort((a, b) => order(a) - order(b)).map((k) => h('details', { open: k !== 'Electives' },
+        h('summary', {}, k + ' (' + groups.get(k).filter((r) => r.status === 'passed').length + ' / ' + groups.get(k).length + ' passed)'),
+        h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Done'), h('th', {}, 'Code'), h('th', {}, 'Course'), h('th', { class: 'num' }, 'Cr'), h('th', {}, 'Grade'), h('th', {}, 'Status'), h('th', { class: 'hide-sm' }, 'Unlocks'), h('th', {}, ''))),
+          h('tbody', {}, groups.get(k).map((r) => courseRow(r, hlSet)))))));
+  }
+
+  function warningsCard() {
+    const w = program().courses.filter((c) => c.warnings && c.warnings.length);
+    if (!w.length) return null;
+    return h('details', { class: 'muted' }, h('summary', {}, 'Data notes (' + w.length + ')'),
+      h('ul', {}, w.map((c) => h('li', {}, c.displayCode + ' (prerequisites "' + c.prereqRaw + '"): ' + c.warnings.join('; ')))));
+  }
+
+  function progressTab() {
+    const st = status();
+    return h('div', {}, msgBox(state.message), summaryCard(st), availableCard(st), blockedCard(st), slotsCard(st), pensumCard(st), warningsCard());
+  }
+
+  // ---------- Sections tab ----------
+  function sectionsData() { return state.sectionsRaw ? C.normalizeSections(state.sectionsRaw) : null; }
+
+  function sectionsTab() {
+    const data = sectionsData();
+    const d = doc();
+    const st = status();
+    const body = [h('div', { class: 'msg' }, 'Section offerings are loaded from a generic JSON file (schema ' + C.SECTIONS_SCHEMA + '). A converter for the real UASD offering will come later.')];
+    body.push(h('div', { class: 'card' }, h('h2', {}, 'Load sections'), sectionsLoader(), msgBox(state.sectionsMsg),
+      data ? h('p', { class: 'muted' }, data.sections.length + ' valid sections' + (data.term ? ' for ' + data.term : '') + (data.errors.length ? ', ' + data.errors.length + ' rows with errors' : '') + '.') : null,
+      data && data.errors.length ? h('details', {}, h('summary', {}, 'Row errors'), h('ul', {}, data.errors.slice(0, 50).map((e) => h('li', {}, (e.row == null ? '' : 'Row ' + e.row + ': ') + e.message)))) : null));
+    if (!data || !data.sections.length) return h('div', {}, body);
+
+    const avail = new Map(st.available.map((r) => [r.code, r]));
+    const interested = new Set(d.interested);
+    const rowFor = (code) => st.rows.find((r) => ctx.equivalent(r.code, code));
+    const visible = data.sections.filter((s) => {
+      if (state.showAllSections) return true;
+      const r = rowFor(s.courseCode);
+      return r && avail.has(r.code) && interested.has(r.code);
+    });
+    const byCourse = new Map();
+    for (const s of visible) (byCourse.get(s.courseCode) || byCourse.set(s.courseCode, []).get(s.courseCode)).push(s);
+
+    const chosenIds = new Set(d.plan.sections.map((p) => C.normCode(p.courseCode) + '-' + p.section));
+    const chosen = data.sections.filter((s) => chosenIds.has(s.id));
+    const conflicts = C.detectConflicts(chosen);
+    const conflictIds = new Set(conflicts.flatMap((c) => [c.a, c.b]));
+    const credits = C.planCredits(ctx, chosen);
+
+    body.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { style: 'margin:0' }, 'Choose sections'),
+      h('label', {}, h('input', { type: 'checkbox', checked: state.showAllSections, onchange: (e) => { state.showAllSections = e.target.checked; render(); } }), ' Show all courses (not just interested + available)')),
+      !byCourse.size ? h('p', {}, 'No sections match your interested + available courses. Star courses in the Progress tab, or show all courses.') : null,
+      [...byCourse.entries()].map(([code, list]) => {
+        const info = ctx.courseInfo(code);
+        return h('div', {}, h('div', { class: 'tier-title' }, C.displayCode(code) + (info ? ' ' + info.name + ' (' + info.credits + ' cr)' : ' (unknown course)')),
+          list.map((s) => h('div', { class: 'sec' + (chosenIds.has(s.id) ? ' chosen' : '') },
+            h('button', { class: 'btn' + (chosenIds.has(s.id) ? ' primary' : ''), onclick: () => toggleSection(s) }, chosenIds.has(s.id) ? 'Chosen' : 'Choose'),
+            h('b', {}, 'Sec ' + s.section), h('span', {}, s.meetings.map((m) => m.day + ' ' + m.start + '-' + m.end).join(', ')),
+            h('span', { class: 'muted' }, [s.professor, s.campus, s.modality, s.capacity != null ? 'cap ' + s.capacity : '', s.nrc ? 'NRC ' + s.nrc : ''].filter(Boolean).join(' · ')))));
+      })));
+
+    body.push(h('div', { class: 'card' }, h('h2', {}, 'Weekly plan'),
+      h('div', { class: 'row' }, h('span', { class: 'badge ' + (conflicts.length ? 'bad' : 'ok') }, conflicts.length ? conflicts.length + ' conflict(s)' : 'No conflicts'),
+        h('b', {}, credits.credits + ' credits'), h('span', { class: 'muted' }, chosen.length + ' section(s)' + (credits.unknown.length ? ', unknown credits for ' + credits.unknown.join(', ') : '')),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: () => { d.plan.term = data.term || d.plan.term; saveStore(); download('plan-' + store.current + '.json', d); } }, 'Export plan')),
+      conflicts.length ? h('ul', {}, conflicts.map((c) => h('li', {}, c.courseA + ' and ' + c.courseB + ' overlap on ' + c.day + ' ' + c.start + '-' + c.end))) : null,
+      weekGrid(chosen, conflictIds),
+      d.plan.sections.length !== chosen.length ? h('p', { class: 'muted' }, (d.plan.sections.length - chosen.length) + ' saved section(s) are not in the loaded file.') : null));
+    return h('div', {}, body);
+  }
+
+  function toggleSection(s) {
+    const d = doc();
+    const key = (p) => C.normCode(p.courseCode) + '-' + p.section;
+    const was = d.plan.sections.some((p) => key(p) === s.id);
+    // at most one section per course (including equivalent course codes)
+    d.plan.sections = d.plan.sections.filter((p) => !ctx.equivalent(p.courseCode, s.courseCode));
+    if (!was) d.plan.sections.push({ courseCode: s.courseCode, section: s.section });
+    const data = sectionsData();
+    if (data && data.term) d.plan.term = data.term;
+    commit();
+  }
+
+  function sectionsLoader() {
+    const ta = h('textarea', { placeholder: 'Paste sections JSON here' });
+    const load = (text) => {
+      const r = C.normalizeSections(text);
+      if (!r.sections.length && r.errors.length) { state.sectionsMsg = { kind: 'bad', text: 'Could not load sections.', list: r.errors.map((e) => e.message) }; return render(); }
+      try { state.sectionsRaw = JSON.parse(text); } catch (_) { return; }
+      state.sectionsMsg = { kind: r.errors.length ? '' : 'ok', text: 'Loaded ' + r.sections.length + ' sections.', list: [...r.warnings, ...r.errors.map((e) => 'Row ' + e.row + ': ' + e.message)] };
+      saveSections(); render();
+    };
+    return h('div', {},
+      h('div', { class: 'row' }, h('input', { type: 'file', accept: '.json,application/json', onchange: async (e) => { if (e.target.files[0]) load(await readFile(e.target.files[0])); } }),
+        state.sectionsRaw ? h('button', { class: 'btn danger', onclick: () => { state.sectionsRaw = null; state.sectionsMsg = null; try { localStorage.removeItem(SECTIONS_KEY); } catch (_) { /* ignore */ } render(); } }, 'Clear loaded sections') : null),
+      ta, h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'btn primary', onclick: () => load(ta.value) }, 'Load pasted JSON')));
+  }
+
+  function weekGrid(chosen, conflictIds) {
+    if (!chosen.length) return h('p', { class: 'muted' }, 'Choose sections to see your week.');
+    const toMin = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b; };
+    const meetings = chosen.flatMap((s) => s.meetings.map((m) => ({ s, m })));
+    const days = C.DAYS.filter((dd) => dd !== 'DO' || meetings.some((x) => x.m.day === 'DO'));
+    const first = Math.floor(Math.min(...meetings.map((x) => toMin(x.m.start))) / 60);
+    const last = Math.ceil(Math.max(...meetings.map((x) => toMin(x.m.end))) / 60);
+    const PX = 44;
+    const height = (last - first) * PX;
+    const hoursCol = h('div', { class: 'hours', style: 'height:' + height + 'px' }, Array.from({ length: last - first }, (_, i) => h('span', { style: 'top:' + i * PX + 'px' }, String(first + i).padStart(2, '0') + ':00')));
+    const cols = days.map((day) => h('div', { class: 'col', style: 'height:' + height + 'px' },
+      Array.from({ length: last - first }, (_, i) => h('div', { class: 'hour', style: 'top:' + i * PX + 'px' })),
+      meetings.filter((x) => x.m.day === day).map((x) => {
+        const top = ((toMin(x.m.start) - first * 60) / 60) * PX;
+        const hh = ((toMin(x.m.end) - toMin(x.m.start)) / 60) * PX;
+        return h('div', { class: 'block' + (conflictIds.has(x.s.id) ? ' conflict' : ''), style: 'top:' + top + 'px;height:' + hh + 'px', title: x.s.id + ' ' + x.m.start + '-' + x.m.end + (x.m.room ? ' ' + x.m.room : '') },
+          h('b', {}, C.displayCode(x.s.courseCode) + '-' + x.s.section), h('div', {}, x.m.start + '-' + x.m.end), x.m.room ? h('div', {}, x.m.room) : null);
+      })));
+    return h('div', { class: 'grid-wrap', style: '--cols:' + days.length },
+      h('div', { class: 'head' }, ''), days.map((dd) => h('div', { class: 'head' }, dd)), hoursCol, cols);
+  }
+
+  // ---------- Convalidation tab ----------
+  function convalidationTab() {
+    const cv = state.conv;
+    if (!cv.sourceId || !ctx.byId.has(cv.sourceId)) cv.sourceId = store.current;
+    if (!cv.targetId || !ctx.byId.has(cv.targetId)) cv.targetId = (PROGRAMS.find((p) => p.id !== cv.sourceId) || PROGRAMS[0]).id;
+    const progSel = (value, onchange, label) => h('label', {}, label + ' ', h('select', { onchange }, PROGRAMS.map((p) => h('option', { value: p.id, selected: p.id === value }, p.name + ' (' + p.id + ')'))));
+    const sourceDoc = store.docs[cv.sourceId] || C.emptyProgress(cv.sourceId, 'UASD');
+    const record = cv.mode === 'import' && cv.record ? cv.record : sourceDoc;
+    const passing = cv.passing != null ? cv.passing : (record.passingGrade != null ? record.passingGrade : 70);
+    const ta = h('textarea', { placeholder: 'Paste a grade record (progress JSON) or lines: CODE [grade]' });
+    const loadRecord = (text) => {
+      const t = text.trim();
+      if (t.startsWith('{')) {
+        const r = C.parseProgress(t, ctx);
+        if (!r.ok) { cv.msg = { kind: 'bad', text: r.error }; return render(); }
+        cv.record = r.progress; cv.passing = null;
+        cv.msg = { kind: 'ok', text: 'Loaded grade record with ' + r.progress.completed.length + ' courses.', list: [...r.warnings, ...(r.unknownCodes.length ? ['Unknown codes (kept): ' + r.unknownCodes.join(', ')] : [])] };
+      } else {
+        const r = C.parsePaste(t);
+        if (!r.entries.length) { cv.msg = { kind: 'bad', text: 'No valid lines found.', list: r.errors.map((e) => 'Line ' + e.line + ': ' + e.message) }; return render(); }
+        cv.record = Object.assign(C.emptyProgress(cv.sourceId, 'UASD'), { completed: r.entries });
+        cv.msg = { kind: 'ok', text: 'Loaded ' + r.entries.length + ' entries.', list: r.errors.map((e) => 'Line ' + e.line + ': ' + e.message) };
+      }
+      cv.mode = 'import'; render();
+    };
+    const controls = h('div', { class: 'card' }, h('h2', {}, 'Convalidation'),
+      h('p', { class: 'muted' }, 'Same university: which courses of the target program are covered by a grade record of the source program (same code or an equivalent, passing grade).'),
+      h('div', { class: 'row' }, progSel(cv.sourceId, (e) => { cv.sourceId = e.target.value; cv.record = null; cv.mode = 'current'; render(); }, 'From'), progSel(cv.targetId, (e) => { cv.targetId = e.target.value; render(); }, 'To'),
+        h('label', {}, 'Passing grade ', h('input', { type: 'number', class: 'grade', min: 0, max: 100, value: passing, onchange: (e) => { const v = Number(e.target.value); if (v >= 0 && v <= 100) { cv.passing = v; render(); } } }))),
+      h('div', { class: 'row', style: 'margin-top:.75rem' },
+        h('label', {}, h('input', { type: 'radio', name: 'cvmode', checked: cv.mode === 'current', onchange: () => { cv.mode = 'current'; render(); } }), ' Use saved progress of the source program (' + sourceDoc.completed.length + ' courses)'),
+        h('label', {}, h('input', { type: 'radio', name: 'cvmode', checked: cv.mode === 'import', disabled: !cv.record, onchange: () => { cv.mode = 'import'; render(); } }), ' Use imported grade record' + (cv.record ? ' (' + cv.record.completed.length + ' courses)' : ''))),
+      h('details', {}, h('summary', {}, 'Import a separate grade record'),
+        h('input', { type: 'file', accept: '.json,application/json,text/plain', onchange: async (e) => { if (e.target.files[0]) loadRecord(await readFile(e.target.files[0])); } }), ta,
+        h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'btn primary', onclick: () => loadRecord(ta.value) }, 'Load record'))),
+      msgBox(cv.msg));
+    if (cv.sourceId === cv.targetId) return h('div', {}, controls, h('div', { class: 'msg' }, 'Pick two different programs to compare.'));
+
+    const res = C.convalidate(ctx, record, { sourceProgramId: cv.sourceId, targetProgramId: cv.targetId, passingGrade: passing });
+    const t = ctx.byId.get(cv.targetId);
+    const result = h('div', {},
+      h('div', { class: 'card' }, h('div', { class: 'stats' },
+        h('div', { class: 'stat' }, h('b', {}, res.convalidatedCredits + ' / ' + res.totalRequiredCredits), 'required credits convalidated'),
+        h('div', { class: 'stat' }, h('b', {}, res.percentage + '%'), 'of ' + t.id + ' required credits'),
+        h('div', { class: 'stat' }, h('b', {}, res.convalidated.length), 'courses convalidated'),
+        h('div', { class: 'stat' }, h('b', {}, res.pending.length), 'still pending')),
+        h('div', { style: 'margin-top:.75rem' }, h('button', { class: 'btn', onclick: () => download('convalidation-' + cv.sourceId + '-to-' + cv.targetId + '.json', exportResult(res)) }, 'Export result JSON'))),
+      h('div', { class: 'card' }, h('h3', {}, 'Convalidated courses'),
+        res.convalidated.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Target', 'Course', 'Cr', 'Counted from', 'Grade'].map((x) => h('th', {}, x)))), h('tbody', {}, res.convalidated.map((x) => h('tr', {},
+          h('td', {}, h('b', {}, x.target.displayCode)), h('td', {}, x.target.name + (x.target.kind === 'elective' ? ' (elective)' : '')), h('td', {}, x.target.credits),
+          h('td', {}, C.displayCode(x.source.code) + (x.source.name ? ' ' + x.source.name : '') + (x.exact ? '' : ' (equivalent)')), h('td', {}, x.source.grade == null ? '—' : x.source.grade))))) : h('p', {}, 'No course convalidates.')),
+      res.failed.length ? h('div', { class: 'card' }, h('h3', {}, 'Below passing grade (excluded)'), res.failed.map((f) => h('span', { class: 'badge bad', style: 'margin-right:.4rem' }, C.displayCode(f.code) + ' ' + f.grade))) : null,
+      h('div', { class: 'card' }, h('h3', {}, 'Source courses that do not transfer'),
+        h('p', { class: 'muted' }, 'They are not in ' + t.id + '; they can only count toward its other-department slot.'),
+        res.nonTransferring.length ? h('ul', {}, res.nonTransferring.map((x) => h('li', {}, C.displayCode(x.code) + (x.name ? ' ' + x.name : '') + ' — ' + x.credits + ' cr' + (x.assumed ? ' (assumed)' : '')))) : h('p', {}, 'None.'),
+        res.slots.length ? res.slots.map((s) => h('div', { class: 'slot' }, h('div', { class: 'row' }, h('b', {}, s.name), h('span', { class: 'muted' }, s.filled + ' / ' + s.total + ' credits')), h('div', { class: 'bar' }, h('span', { style: 'width:' + (s.total ? (s.filled / s.total) * 100 : 0) + '%' })))) : null),
+      h('div', { class: 'card' }, h('details', {}, h('summary', {}, 'Pending in ' + t.id + ' (' + res.pending.length + ')'),
+        h('table', {}, h('tbody', {}, res.pending.map((c) => h('tr', {}, h('td', {}, h('b', {}, c.displayCode)), h('td', {}, c.name), h('td', {}, c.credits + ' cr'), h('td', { class: 'hide-sm' }, typeof c.semester === 'number' ? 'sem ' + c.semester : c.kind))))))),
+      h('div', { class: 'card' }, h('h3', {}, 'Available in ' + t.id + ' after convalidation (' + res.available.length + ')'),
+        res.available.length ? h('table', {}, h('tbody', {}, res.available.map((r) => h('tr', {}, h('td', {}, h('b', {}, r.course.displayCode)), h('td', {}, r.course.name), h('td', {}, h('span', { class: 'badge ' + r.tier }, TIER_LABEL[r.tier])), h('td', { class: 'num hide-sm' }, 'unlocks ' + r.score), h('td', { class: 'num' }, r.course.credits + ' cr'))))) : h('p', {}, 'Nothing available.')));
+    return h('div', {}, controls, result);
+  }
+
+  function exportResult(res) {
+    return {
+      schema: 'pensum-comparator/convalidation@1', source: res.sourceProgramId, target: res.targetProgramId, passingGrade: res.passingGrade,
+      convalidatedCredits: res.convalidatedCredits, totalRequiredCredits: res.totalRequiredCredits, percentage: res.percentage,
+      convalidated: res.convalidated.map((x) => ({ target: x.target.code, targetName: x.target.name, credits: x.target.credits, from: x.source.code, grade: x.source.grade, exact: x.exact })),
+      pending: res.pending.map((c) => c.code),
+      belowPassing: res.failed,
+      nonTransferring: res.nonTransferring.map((x) => ({ code: x.code, credits: x.credits, grade: x.grade })),
+      slots: res.slots.map((s) => ({ code: s.code, slotType: s.slotType, filled: s.filled, total: s.total })),
+      available: res.available.map((r) => r.code),
+    };
+  }
+
+  // ---------- shell ----------
+  function render() {
+    const root = document.getElementById('app');
+    const scroll = window.scrollY;
+    const tabs = [['progress', 'Progress'], ['sections', 'Sections'], ['convalidation', 'Convalidation']];
+    const view = state.tab === 'progress' ? progressTab() : state.tab === 'sections' ? sectionsTab() : convalidationTab();
+    root.replaceChildren(header(),
+      h('main', {}, h('nav', { class: 'tabs', role: 'tablist' }, tabs.map(([id, label]) => h('button', { role: 'tab', 'aria-selected': state.tab === id ? 'true' : 'false', onclick: () => { state.tab = id; render(); } }, label))), view));
+    window.scrollTo(0, scroll);
+  }
+
+  window.PensumApp = { state, store, render };
+  render();
+})();
+
+</script>
+</body>
+</html>
