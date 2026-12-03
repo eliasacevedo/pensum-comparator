@@ -111,5 +111,9 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 4. Confirm the inferred exam level-to-course mapping with the Escuela de Idiomas (EN 0230/0240, 1250/1260, 2230/2240; FR 0510/0520, 1510/1520, 2510/2520).
 5. Confirm defaults: "Keep both" on pensum import id conflict; fuzzy auto-accept at 90% or above in the grade-record importer; highest score band wins for placement exams.
 
+- Final review (all consent granted, all APPROVED + acknowledged): c94bee6..4bf6f29 review-087aefc3d95e616b, 504de42 review-824813de958d37b9, e3c53ef review-ca400791fccd582d, 2020074 review-f185f3d5d421f25b. Reviewed boundary → 2020074. 21 advisory findings: odd/reviews/2026-12-03-final-advisory-findings.md.
+- [ ] F4 (optional) Fix final advisory findings — awaiting product owner.
+- Engram mirror: still PENDING (ambiguous_project: Engram server runs from parent dir and cannot resolve this repo).
+
 ## Next step
 Product-owner inputs above. Delivery (push, PR strategy for the ~2k-line chain) is the user's decision; nothing has been pushed.
