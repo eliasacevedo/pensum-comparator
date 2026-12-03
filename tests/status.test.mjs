@@ -252,10 +252,16 @@ test('grade scale hook: index stays pending until a scale is registered', () => 
   assert.equal(C.indexPending, true);
   assert.equal(C.isIndexPending(), true);
   assert.throws(() => C.registerGradeScale({ id: 'x' }));
-  C.registerGradeScale({ id: 'test-scale', toPoints: (g) => g / 25 });
-  assert.equal(C.getGradeScale('test-scale').toPoints(100), 4);
-  assert.equal(C.isIndexPending(), false);
-  assert.equal(C.listGradeScales().length, 1);
+  try {
+    C.registerGradeScale({ id: 'test-scale', toPoints: (g) => g / 25 });
+    assert.equal(C.getGradeScale('test-scale').toPoints(100), 4);
+    assert.equal(C.isIndexPending(), false);
+    assert.equal(C.listGradeScales().length, 1);
+  } finally {
+    assert.equal(C.unregisterGradeScale('test-scale'), true); // the registry is module-global: never leak into other tests
+  }
+  assert.equal(C.isIndexPending(), true);
+  assert.equal(C.unregisterGradeScale('test-scale'), false);
 });
 
 // ---- progress summary ------------------------------------------------------
@@ -297,4 +303,64 @@ test('progressSummary works on an empty document without a settings object', () 
   assert.equal(s.average, null);
   assert.equal(s.semesters.completed, 0);
   assert.equal(s.warnings.count, 0);
+});
+
+// ---- advisory fixes (F2) ----------------------------------------------------------------
+
+const mkC = (code, credits, over = {}) => ({ code, name: code, credits, kind: 'required', semester: 1, equivalents: [], prereq: { groups: [], all: false }, ...over });
+
+test('recommendNextTerm: interest breaks ties inside the same tier and score (synthetic, never vacuous)', () => {
+  const p = { id: 'T', courses: [mkC('AAA0001', 3), mkC('BBB0001', 3), mkC('CCC0001', 3)] };
+  const st = C.programStatus(C.buildContext([p]), 'T', new Set());
+  const plain = C.recommendNextTerm(p, st, { creditCap: 100 }).items.map((i) => i.code);
+  assert.deepEqual(plain, ['AAA0001', 'BBB0001', 'CCC0001']); // no interest: code order
+  const starred = C.recommendNextTerm(p, st, { creditCap: 100, interested: ['CCC0001'] });
+  assert.deepEqual(starred.items.map((i) => i.code), ['CCC0001', 'AAA0001', 'BBB0001']);
+  assert.match(starred.items[0].reason, /marked as interested/);
+});
+
+test('recommendNextTerm: malformed credits never break the cap, and an unknown tier has a readable reason', () => {
+  const p = { id: 'T', courses: [mkC('AAA0001', undefined), mkC('BBB0001', 'x'), mkC('CCC0001', 5), mkC('DDD0001', 5), mkC('EEE0001', -2)] };
+  const st = C.programStatus(C.buildContext([p]), 'T', new Set());
+  const r = C.recommendNextTerm(p, st, { creditCap: 6 });
+  assert.deepEqual(r.items.map((i) => i.code), ['CCC0001']); // 5 fits, the second 5 does not: the cap still holds
+  assert.equal(r.credits, 5);
+  assert.ok(Number.isFinite(r.credits));
+  assert.deepEqual(r.skipped.sort(), ['AAA0001', 'BBB0001', 'EEE0001']);
+  const odd = { ...st, available: st.available.map((x) => ({ ...x, tier: 'mystery' })) };
+  const r2 = C.recommendNextTerm(p, odd, { creditCap: 100 });
+  assert.ok(r2.items.length > 0);
+  assert.ok(r2.items.every((i) => !/^undefined/.test(i.reason) && /^mystery:/.test(i.reason)));
+});
+
+test('credit cap falls back to 18 when missing, NaN, zero, negative or not a number', () => {
+  const p = { id: 'T', courses: Array.from({ length: 10 }, (_, i) => mkC('AAA000' + i, 3)) };
+  const st = C.programStatus(C.buildContext([p]), 'T', new Set());
+  for (const creditCap of [undefined, null, NaN, 0, -5, 'abc', Infinity]) {
+    const r = C.recommendNextTerm(p, st, { creditCap });
+    assert.equal(r.cap, 18, String(creditCap));
+    assert.equal(r.credits, 18, String(creditCap));
+    const left = C.semestersLeft(p, st, { creditCap });
+    assert.equal(left.byCredits, Math.ceil(30 / 18), String(creditCap));
+    assert.ok(Number.isFinite(left.estimate));
+  }
+  assert.equal(C.recommendNextTerm(p, st, { creditCap: 6 }).cap, 6);
+  assert.equal(C.recommendNextTerm(p, st).cap, 18);
+});
+
+test('averageGrade: a zero-credit program course carries no weight and is not reported as assumed', () => {
+  const p = { id: 'T', courses: [mkC('AAA0001', 4), mkC('BBB0001', 0)] };
+  const r = C.averageGrade(p, { completed: [{ code: 'AAA0001', grade: 90 }, { code: 'BBB0001', grade: 50 }] });
+  assert.equal(r.weighted, 90); // 0 credits: no weight
+  assert.equal(r.simple, 70);
+  assert.equal(r.count, 2);
+  assert.equal(r.credits, 4);
+  assert.deepEqual(r.assumedCredits, []);
+  // only zero-credit courses: no 0/0
+  const only = C.averageGrade(p, { completed: [{ code: 'BBB0001', grade: 60 }] });
+  assert.equal(only.weighted, 60);
+  assert.ok(Number.isFinite(only.weighted));
+  // an explicit 0 from creditsByCode is also a stated value
+  const by = C.averageGrade(p, { completed: [{ code: 'ZZZ9999', grade: 80 }] }, { creditsByCode: { ZZZ9999: 0 } });
+  assert.deepEqual(by.assumedCredits, []);
 });
