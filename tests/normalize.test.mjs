@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -157,8 +157,13 @@ test('run: the same program id twice in one run is an error', () => {
   assert.equal(existsSync(out), false);
 });
 
-test('normalize() is pure: importing the module has no side effects and the field mapping is tested on an inline fixture', () => {
-  // The module was imported at the top of this file; the committed data must be untouched by that.
+test('normalize() is pure: importing the module has no side effects and the field mapping is tested on an inline fixture', async () => {
+  // Importing the CLI module again (fresh URL, so it really re-executes) must not run it or touch the committed data.
+  const dataFiles = ['../data/uasd/programs.json', '../data/uasd/raw-extract.json'].map((f) => fileURLToPath(new URL(f, import.meta.url)));
+  const snap = () => dataFiles.map((f) => ({ f, text: readFileSync(f, 'utf8'), mtimeMs: statSync(f).mtimeMs }));
+  const before = snap();
+  await import('../scripts/normalize.mjs?side-effect-check=' + Date.now());
+  assert.deepEqual(snap(), before, 'data files changed (content or mtime) by importing the module');
   const np = normalizeProgram(synthetic('P-PURE'), uasd);
   assert.equal(np.id, 'P-PURE');
   assert.equal(np.university, 'UASD');
