@@ -236,7 +236,7 @@ test('extension points: a module can add a view and a Data action without touchi
   UI.registerDataAction({ id: 'extra-action', label: 'Do extra', order: 5, run: (ctx) => { ran = ctx; } });
   b.render();
   const tabs = find(b.app, (n) => n.attrs && n.attrs.role === 'tab').map((n) => textOf(n).trim());
-  assert.equal(tabs.join(','), 'Resumen,Extra,Mapa,Plan,Secciones,Exams,Convalidación');
+  assert.equal(tabs.join(','), 'Resumen,Extra,Mapa,Plan,Secciones,Exámenes,Convalidación');
   assert.ok(b.button(b.app, 'Do extra'));
   assert.equal(find(b.app, (n) => n.tag === 'button' && /^(Do extra|Importar progreso|Exportar progreso|Restablecer progreso)$/.test(textOf(n).trim())).map((n) => textOf(n).trim()).join(), 'Do extra,Importar progreso,Exportar progreso,Restablecer progreso');
   b.click(b.button(b.app, 'Do extra'));
@@ -486,10 +486,10 @@ test('exams: a failed save of a definition change shows a banner instead of fail
   b.ctx.navigate('exams');
   const real = b.sandbox.localStorage.setItem;
   b.sandbox.localStorage.setItem = () => { throw new Error('denied'); };
-  b.click(b.button(b.app, 'Delete'));
+  b.click(b.button(b.app, 'Eliminar'));
   b.sandbox.localStorage.setItem = real;
   assert.ok(b.state.banners.some((x) => x.id === 'exams-save'));
-  assert.match(textOf(b.app), /Could not save exam definitions/);
+  assert.match(textOf(b.app), /No se pudieron guardar las definiciones de exámenes/);
   // invalid stored definitions are reported at boot (and kept raw)
   const bad = lemiBoot(examsStorage(examDef(), examDef({ id: 'bad', grants: [] })));
   assert.ok(bad.state.banners.some((x) => x.id === 'exams-load'));

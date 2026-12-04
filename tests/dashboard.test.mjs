@@ -209,7 +209,7 @@ test('Warnings card renders an exam-limit warning through the real shell context
   const t = textOf(b.app);
   assert.match(t, /Avisos/);
   assert.match(t, /Límites de exámenes/);
-  assert.match(t, /Placement X": score 10 is below the minimum 50/);
+  assert.match(t, /Placement X": el puntaje 10 está por debajo del mínimo de 50/);
 });
 
 test('Warnings card falls back to the global PensumCore when the shell context has no C (R3-004)', () => {
@@ -223,7 +223,7 @@ test('Warnings card falls back to the global PensumCore when the shell context h
   b.ctx.C = undefined; // primary branch unavailable: the fallback must still produce the exam limits
   assert.equal(b.ctx.C, undefined);
   b.ctx.render();
-  assert.match(textOf(b.app), /Placement X": score 10 is below the minimum 50/);
+  assert.match(textOf(b.app), /Placement X": el puntaje 10 está por debajo del mínimo de 50/);
   // and with neither source the card degrades to "no exam limits" without throwing
   const saved = b.sandbox.PensumCore;
   b.sandbox.PensumCore = undefined;

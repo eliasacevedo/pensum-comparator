@@ -10,7 +10,7 @@
         "P-LEMI",
         "P-LEMF"
       ],
-      "name": "English levels 1-2 placement exam (Lenguas Modernas)",
+      "name": "Examen de ubicación de inglés, niveles 1-2 (Lenguas Modernas)",
       "grants": [
         {
           "code": "IDI0230"
@@ -58,7 +58,7 @@
         "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
       },
       "mappingConfidence": "inferred",
-      "mappingNote": "Inferred: level N = Nth course of the English sequence in the pensum (Inglés Elemental I, Inglés Elemental II). Confirm with Escuela de Idiomas.",
+      "mappingNote": "Inferido: el nivel N corresponde a la N.ª materia de la secuencia de inglés del pensum (Inglés Elemental I, Inglés Elemental II). Confirma con la Escuela de Idiomas.",
       "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
       "source": {
         "kind": "official",
@@ -75,7 +75,7 @@
         "P-LEMI",
         "P-LEMF"
       ],
-      "name": "English levels 3-4 placement exam (Lenguas Modernas)",
+      "name": "Examen de ubicación de inglés, niveles 3-4 (Lenguas Modernas)",
       "grants": [
         {
           "code": "IDI1250"
@@ -127,7 +127,7 @@
         "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
       },
       "mappingConfidence": "inferred",
-      "mappingNote": "Inferred: level N = Nth course of the English sequence in the pensum (Inglés Intermedio I, Inglés Intermedio II). Confirm with Escuela de Idiomas.",
+      "mappingNote": "Inferido: el nivel N corresponde a la N.ª materia de la secuencia de inglés del pensum (Inglés Intermedio I, Inglés Intermedio II). Confirma con la Escuela de Idiomas.",
       "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
       "source": {
         "kind": "official",
@@ -144,7 +144,7 @@
         "P-LEMI",
         "P-LEMF"
       ],
-      "name": "English levels 5-6 placement exam (Lenguas Modernas)",
+      "name": "Examen de ubicación de inglés, niveles 5-6 (Lenguas Modernas)",
       "grants": [
         {
           "code": "IDI2230"
@@ -196,7 +196,7 @@
         "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
       },
       "mappingConfidence": "inferred",
-      "mappingNote": "Inferred: level N = Nth course of the English sequence in the pensum (Inglés Intermedio III, Inglés Avanzado I). Confirm with Escuela de Idiomas.",
+      "mappingNote": "Inferido: el nivel N corresponde a la N.ª materia de la secuencia de inglés del pensum (Inglés Intermedio III, Inglés Avanzado I). Confirma con la Escuela de Idiomas.",
       "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
       "source": {
         "kind": "official",
@@ -213,7 +213,7 @@
         "P-LEMI",
         "P-LEMF"
       ],
-      "name": "French levels 1-2 placement exam (Lenguas Modernas)",
+      "name": "Examen de ubicación de francés, niveles 1-2 (Lenguas Modernas)",
       "grants": [
         {
           "code": "IDI0510"
@@ -261,7 +261,7 @@
         "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
       },
       "mappingConfidence": "inferred",
-      "mappingNote": "Inferred: level N = Nth course of the French sequence in the pensum (Francés Elemental I, Francés Elemental II). Confirm with Escuela de Idiomas.",
+      "mappingNote": "Inferido: el nivel N corresponde a la N.ª materia de la secuencia de francés del pensum (Francés Elemental I, Francés Elemental II). Confirma con la Escuela de Idiomas.",
       "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
       "source": {
         "kind": "official",
@@ -278,7 +278,7 @@
         "P-LEMI",
         "P-LEMF"
       ],
-      "name": "French levels 3-4 placement exam (Lenguas Modernas)",
+      "name": "Examen de ubicación de francés, niveles 3-4 (Lenguas Modernas)",
       "grants": [
         {
           "code": "IDI1510"
@@ -330,7 +330,7 @@
         "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
       },
       "mappingConfidence": "inferred",
-      "mappingNote": "Inferred: level N = Nth course of the French sequence in the pensum (Francés Intermedio I, Francés Intermedio II). Confirm with Escuela de Idiomas.",
+      "mappingNote": "Inferido: el nivel N corresponde a la N.ª materia de la secuencia de francés del pensum (Francés Intermedio I, Francés Intermedio II). Confirma con la Escuela de Idiomas.",
       "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
       "source": {
         "kind": "official",
@@ -347,7 +347,7 @@
         "P-LEMI",
         "P-LEMF"
       ],
-      "name": "French levels 5-6 placement exam (Lenguas Modernas)",
+      "name": "Examen de ubicación de francés, niveles 5-6 (Lenguas Modernas)",
       "grants": [
         {
           "code": "IDI2510"
@@ -399,7 +399,7 @@
         "note": "Autorización digital: indicar nombre, matrícula, carrera y niveles de los que se examinará."
       },
       "mappingConfidence": "inferred",
-      "mappingNote": "Inferred: level N = Nth course of the French sequence in the pensum (Francés Avanzado I, Francés Avanzado II). Confirm with Escuela de Idiomas.",
+      "mappingNote": "Inferido: el nivel N corresponde a la N.ª materia de la secuencia de francés del pensum (Francés Avanzado I, Francés Avanzado II). Confirma con la Escuela de Idiomas.",
       "requirements": "Presentar en la Escuela Kardex académico o historial de inscripción para obtener autorización de pago. Luego de tener la autorización, pagar en caja 200 pesos por cada examen. Debe pasar cada examen con 85 puntos o más para poder optar por el siguiente examen. Para recibir los exámenes debe presentar Cédula, Kardex académico y recibo de pago. El pago de derecho a examen podrá realizarse en cualquier recinto previa autorización de la Escuela.",
       "source": {
         "kind": "official",

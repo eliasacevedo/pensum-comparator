@@ -87,11 +87,11 @@
   function normGrant(g, errors, where) {
     const raw = isObj(g) ? g.code : g;
     const code = normCode(raw);
-    if (!CODE_RE.test(code)) { errors.push(where + ': invalid course code "' + str(raw) + '"'); return null; }
+    if (!CODE_RE.test(code)) { errors.push(where + ': código de materia no válido "' + str(raw) + '"'); return null; }
     const out = { code };
     if (isObj(g) && g.credits != null && g.credits !== '') {
       const cr = num(g.credits);
-      if (!(cr > 0)) errors.push(where + ': credits of ' + code + ' must be a positive number'); else out.credits = cr;
+      if (!(cr > 0)) errors.push(where + ': los créditos de ' + code + ' deben ser un número positivo'); else out.credits = cr;
     }
     return out;
   }
@@ -105,36 +105,36 @@
   /** Validate and normalize one definition. Unknown codes in a program are warnings, bad shape is an error. */
   function validateExam(def, ctx) {
     const errors = [], warnings = [];
-    if (!isObj(def)) return { ok: false, exam: null, errors: ['Exam definition must be an object.'], warnings };
+    if (!isObj(def)) return { ok: false, exam: null, errors: ['La definición del examen debe ser un objeto.'], warnings };
     const id = str(def.id);
-    if (!id) errors.push('Exam id is required.');
+    if (!id) errors.push('Se requiere el id del examen.');
     const name = str(def.name);
-    const label = 'Exam "' + (id || name || '?') + '"';
-    if (!name) errors.push(label + ': name is required.');
+    const label = 'Examen "' + (id || name || '?') + '"';
+    if (!name) errors.push(label + ': el nombre es obligatorio.');
     let programIds = Array.isArray(def.programIds) ? def.programIds.map(str).filter(Boolean) : [];
-    if (!programIds.length) errors.push(label + ': programIds must list at least one program id or "*".');
+    if (!programIds.length) errors.push(label + ': programIds debe incluir al menos un id de carrera o "*".');
     if (programIds.includes('*')) programIds = ['*'];
     const grants = [];
     const seen = new Set();
     for (const g of Array.isArray(def.grants) ? def.grants : []) {
       const n = normGrant(g, errors, label);
       if (!n) continue;
-      if (seen.has(n.code)) { warnings.push(label + ': duplicate grant ' + n.code + ' ignored.'); continue; }
+      if (seen.has(n.code)) { warnings.push(label + ': materia duplicada ' + n.code + ' (se ignoró).'); continue; }
       seen.add(n.code); grants.push(n);
     }
     let levelRule = null;
     if (def.levelRule != null) {
       const lr = def.levelRule;
       if (!isObj(lr) || lr.type !== 'score-bands' || !Array.isArray(lr.bands) || !lr.bands.length) {
-        errors.push(label + ': levelRule must be { type: "score-bands", bands: [...] } with at least one band.');
+        errors.push(label + ': levelRule debe ser { type: "score-bands", bands: [...] } con al menos una banda.');
       } else {
         const bands = [];
         lr.bands.forEach((b, i) => {
-          const where = label + ' band ' + (i + 1);
+          const where = label + ' banda ' + (i + 1);
           const min = isObj(b) ? num(b.min) : null, max = isObj(b) ? num(b.max) : null;
-          if (min === null || Number.isNaN(min)) { errors.push(where + ': min must be a number.'); return; }
-          if (Number.isNaN(max)) { errors.push(where + ': max must be a number.'); return; }
-          if (max !== null && max < min) { errors.push(where + ': max is lower than min.'); return; }
+          if (min === null || Number.isNaN(min)) { errors.push(where + ': min debe ser un número.'); return; }
+          if (Number.isNaN(max)) { errors.push(where + ': max debe ser un número.'); return; }
+          if (max !== null && max < min) { errors.push(where + ': max es menor que min.'); return; }
           const gs = [];
           for (const code of Array.isArray(b.grants) ? b.grants : []) {
             const n = normGrant(code, errors, where);
@@ -145,43 +145,43 @@
         if (bands.length) levelRule = { type: 'score-bands', bands: bands.sort((a, b) => a.min - b.min) };
       }
     }
-    if (!grants.length && !levelRule) errors.push(label + ': the exam must grant at least one course (grants) or define levelRule bands.');
+    if (!grants.length && !levelRule) errors.push(label + ': el examen debe eximir al menos una materia (grants) o definir bandas en levelRule.');
     const maxAttempts = def.maxAttempts == null || def.maxAttempts === '' ? null : num(def.maxAttempts);
-    if (maxAttempts !== null && !(Number.isInteger(maxAttempts) && maxAttempts > 0)) errors.push(label + ': maxAttempts must be a positive integer.');
-    if (def.schema != null && def.schema !== '' && !EXAM_SCHEMAS.includes(def.schema)) errors.push(label + ': unsupported schema "' + str(def.schema) + '".');
+    if (maxAttempts !== null && !(Number.isInteger(maxAttempts) && maxAttempts > 0)) errors.push(label + ': maxAttempts debe ser un entero positivo.');
+    if (def.schema != null && def.schema !== '' && !EXAM_SCHEMAS.includes(def.schema)) errors.push(label + ': esquema no compatible "' + str(def.schema) + '".');
     const minScore = def.minScore == null || def.minScore === '' ? null : num(def.minScore);
-    if (minScore !== null && !(Number.isFinite(minScore) && minScore >= 0)) errors.push(label + ': minScore must be a number of at least 0.');
+    if (minScore !== null && !(Number.isFinite(minScore) && minScore >= 0)) errors.push(label + ': minScore debe ser un número mayor o igual que 0.');
     const maxScore = def.maxScore == null || def.maxScore === '' ? null : num(def.maxScore);
-    if (maxScore !== null && !(Number.isFinite(maxScore) && maxScore > 0)) errors.push(label + ': maxScore must be a number greater than 0.');
-    else if (maxScore !== null && minScore !== null && Number.isFinite(minScore) && minScore > maxScore) errors.push(label + ': minScore cannot be higher than maxScore.');
+    if (maxScore !== null && !(Number.isFinite(maxScore) && maxScore > 0)) errors.push(label + ': maxScore debe ser un número mayor que 0.');
+    else if (maxScore !== null && minScore !== null && Number.isFinite(minScore) && minScore > maxScore) errors.push(label + ': minScore no puede ser mayor que maxScore.');
     let requiresExams = [];
     if (def.requiresExams != null) {
-      if (!Array.isArray(def.requiresExams)) errors.push(label + ': requiresExams must be a list of exam ids.');
+      if (!Array.isArray(def.requiresExams)) errors.push(label + ': requiresExams debe ser una lista de ids de exámenes.');
       else requiresExams = [...new Set(def.requiresExams.map(str).filter(Boolean))];
-      if (requiresExams.includes(id)) errors.push(label + ': requiresExams cannot include the exam itself.');
+      if (requiresExams.includes(id)) errors.push(label + ': requiresExams no puede incluir el propio examen.');
     }
     const eligibility = {};
     if (def.eligibility != null) {
-      if (!isObj(def.eligibility)) errors.push(label + ': eligibility must be an object.');
+      if (!isObj(def.eligibility)) errors.push(label + ': eligibility debe ser un objeto.');
       else {
         const notes = Array.isArray(def.eligibility.notes) ? def.eligibility.notes.map(str).filter(Boolean) : [];
         if (notes.length) eligibility.notes = notes;
         const blocked = [];
         for (const raw of Array.isArray(def.eligibility.blockedIfEnrolledIn) ? def.eligibility.blockedIfEnrolledIn : []) {
           const code = normCode(raw);
-          if (!CODE_RE.test(code)) errors.push(label + ': invalid course code in blockedIfEnrolledIn "' + str(raw) + '"');
+          if (!CODE_RE.test(code)) errors.push(label + ': código de materia no válido en blockedIfEnrolledIn "' + str(raw) + '"');
           else if (!blocked.includes(code)) blocked.push(code);
         }
         if (blocked.length) eligibility.blockedIfEnrolledIn = blocked;
       }
     }
     const sessions = [];
-    if (def.sessions != null && !Array.isArray(def.sessions)) errors.push(label + ': sessions must be a list.');
+    if (def.sessions != null && !Array.isArray(def.sessions)) errors.push(label + ': sessions debe ser una lista.');
     (Array.isArray(def.sessions) ? def.sessions : []).forEach((s, i) => {
-      const where = label + ' session ' + (i + 1);
-      if (!isObj(s) || !validDate(s.date)) { errors.push(where + ': date must be a real YYYY-MM-DD date.'); return; }
+      const where = label + ' sesión ' + (i + 1);
+      if (!isObj(s) || !validDate(s.date)) { errors.push(where + ': date debe ser una fecha real con formato AAAA-MM-DD.'); return; }
       const out = { date: str(s.date) };
-      if (str(s.time)) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(str(s.time))) { errors.push(where + ': time must be HH:MM (24 h).'); return; } out.time = str(s.time); }
+      if (str(s.time)) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(str(s.time))) { errors.push(where + ': time debe tener el formato HH:MM (24 h).'); return; } out.time = str(s.time); }
       for (const k of ['place', 'note']) if (str(s[k])) out[k] = str(s[k]);
       sessions.push(out);
     });
@@ -189,38 +189,38 @@
     let fee = null;
     if (def.fee != null) {
       const amount = isObj(def.fee) ? num(def.fee.amount) : null;
-      if (!(Number.isFinite(amount) && amount >= 0)) errors.push(label + ': fee.amount must be a number of at least 0.');
+      if (!(Number.isFinite(amount) && amount >= 0)) errors.push(label + ': fee.amount debe ser un número mayor o igual que 0.');
       else { fee = { amount }; for (const k of ['currency', 'per']) if (str(def.fee[k])) fee[k] = str(def.fee[k]); }
     }
     const deadlines = [];
-    if (def.deadlines != null && !Array.isArray(def.deadlines)) errors.push(label + ': deadlines must be a list.');
+    if (def.deadlines != null && !Array.isArray(def.deadlines)) errors.push(label + ': deadlines debe ser una lista.');
     (Array.isArray(def.deadlines) ? def.deadlines : []).forEach((d, i) => {
-      const where = label + ' deadline ' + (i + 1);
-      if (!isObj(d) || !str(d.kind)) { errors.push(where + ': kind is required.'); return; }
-      if (!validDate(d.date)) { errors.push(where + ': date must be a real YYYY-MM-DD date.'); return; }
+      const where = label + ' fecha límite ' + (i + 1);
+      if (!isObj(d) || !str(d.kind)) { errors.push(where + ': kind es obligatorio.'); return; }
+      if (!validDate(d.date)) { errors.push(where + ': date debe ser una fecha real con formato AAAA-MM-DD.'); return; }
       const out = { kind: str(d.kind), date: str(d.date) };
       if (str(d.note)) out.note = str(d.note);
       deadlines.push(out);
     });
     let contact = null;
     if (def.contact != null) {
-      if (!isObj(def.contact)) errors.push(label + ': contact must be an object.');
+      if (!isObj(def.contact)) errors.push(label + ': contact debe ser un objeto.');
       else {
         contact = {};
         const email = str(def.contact.email);
-        if (email) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push(label + ': contact.email is not a valid address.'); else contact.email = email; }
+        if (email) { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push(label + ': contact.email no es una dirección válida.'); else contact.email = email; }
         if (str(def.contact.note)) contact.note = str(def.contact.note);
         if (!Object.keys(contact).length) contact = null;
       }
     }
     let mappingConfidence = str(def.mappingConfidence);
-    if (mappingConfidence && !MAPPING_CONFIDENCE.includes(mappingConfidence)) { warnings.push(label + ': unknown mappingConfidence "' + mappingConfidence + '", ignored.'); mappingConfidence = ''; }
+    if (mappingConfidence && !MAPPING_CONFIDENCE.includes(mappingConfidence)) { warnings.push(label + ': mappingConfidence desconocido "' + mappingConfidence + '", se ignoró.'); mappingConfidence = ''; }
     const sIn = isObj(def.source) ? def.source : {};
     let kind = str(sIn.kind) || 'user';
-    if (!EXAM_SOURCE_KINDS.includes(kind)) { warnings.push(label + ': unknown source kind "' + kind + '", using "user".'); kind = 'user'; }
+    if (!EXAM_SOURCE_KINDS.includes(kind)) { warnings.push(label + ': tipo de fuente desconocido "' + kind + '", se usará "user".'); kind = 'user'; }
     const source = { kind };
     for (const k of ['url', 'file', 'note', 'verifiedAt']) if (str(sIn[k])) source[k] = str(sIn[k]);
-    if (kind === 'official' && !source.url && !source.file) warnings.push(label + ': an "official" exam should cite a source url or file.');
+    if (kind === 'official' && !source.url && !source.file) warnings.push(label + ': un examen "official" debe citar una url o un archivo de fuente.');
 
     if (errors.length) return { ok: false, exam: null, errors, warnings };
     const exam = { schema: EXAM_SCHEMA, id, university: str(def.university) || 'UASD', programIds, name, grants };
@@ -241,12 +241,12 @@
 
     if (ctx && ctx.programs) {
       const progs = programIds.includes('*') ? ctx.programs : programIds.map((p) => ctx.byId.get(p)).filter(Boolean);
-      for (const pid of programIds) if (pid !== '*' && !ctx.byId.has(pid)) warnings.push(label + ': unknown program "' + pid + '".');
+      for (const pid of programIds) if (pid !== '*' && !ctx.byId.has(pid)) warnings.push(label + ': carrera desconocida "' + pid + '".');
       const allCodes = [...grants.map((g) => g.code), ...(levelRule ? levelRule.bands.flatMap((b) => b.grants) : [])];
       for (const code of new Set(allCodes)) {
-        if (!ctx.isKnownCode(code)) { warnings.push(label + ': ' + code + ' is not a known course in any loaded program.'); continue; }
+        if (!ctx.isKnownCode(code)) { warnings.push(label + ': ' + code + ' no es una materia conocida en ninguna carrera cargada.'); continue; }
         if (programIds.includes('*')) continue;
-        for (const p of progs) if (!programCourse(ctx, p, code)) warnings.push(label + ': ' + code + ' is not part of ' + p.id + ' (it will be ignored there).');
+        for (const p of progs) if (!programCourse(ctx, p, code)) warnings.push(label + ': ' + code + ' no forma parte de ' + p.id + ' (se ignorará allí).');
       }
     }
     return { ok: true, exam, errors, warnings };
@@ -265,13 +265,13 @@
       const r = validateExam(def, ctx);
       warnings.push(...r.warnings);
       if (!r.ok) { errors.push(...r.errors); continue; }
-      if (ids.has(r.exam.id)) { errors.push('Duplicate exam id "' + r.exam.id + '": the later definition was ignored.'); continue; }
+      if (ids.has(r.exam.id)) { errors.push('Id de examen duplicado "' + r.exam.id + '": se ignoró la definición posterior.'); continue; }
       ids.add(r.exam.id); exams.push(r.exam);
     }
     const byId = new Map(exams.map((x) => [x.id, x]));
     for (const e of exams) {
-      for (const req of e.requiresExams || []) if (!ids.has(req)) warnings.push('Exam "' + e.id + '" requires unknown exam "' + req + '"; it can never be granted until that definition exists.');
-      if (hasCycle(e, byId)) warnings.push('Exam "' + e.id + '" is part of a requiresExams cycle; it can never be granted.');
+      for (const req of e.requiresExams || []) if (!ids.has(req)) warnings.push('Examen "' + e.id + '" requiere un examen desconocido "' + req + '"; nunca se podrá acreditar hasta que exista esa definición.');
+      if (hasCycle(e, byId)) warnings.push('Examen "' + e.id + '" forma parte de un ciclo de requiresExams; nunca se podrá acreditar.');
     }
     return { exams, errors, warnings };
   }
@@ -422,7 +422,7 @@
 
   // ---- limits ----
 
-  const internalExemptNote = (university) => 'Internal ' + (str(university) || 'university') + ' exams; the 49% external-convalidation cap does not apply.';
+  const internalExemptNote = (university) => 'Exámenes internos de ' + (str(university) || 'la universidad') + '; no se aplica el tope de 49% de convalidación externa.';
   /**
    * Official exam of the program's own university: an internal exam, outside the external-convalidation cap.
    * The id must be vouched for (`trustedIds`, default: those registered by setExamDefs): a user-created or
@@ -451,16 +451,16 @@
     const claimed = new Map(); // program course code -> [exam names]
     for (const rec of passedRecords(doc)) {
       const exam = byId.get(str(rec.examId));
-      if (!exam) { out.push({ level: 'warn', kind: 'unknown-exam', message: 'Passed exam "' + rec.examId + '" has no definition (import or re-create it).' }); continue; }
-      if (!examAppliesTo(exam, program.id)) { out.push({ level: 'warn', kind: 'not-applicable', message: '"' + exam.name + '" is not defined for ' + program.id + '; its courses are ignored here.' }); continue; }
+      if (!exam) { out.push({ level: 'warn', kind: 'unknown-exam', message: 'Examen aprobado "' + rec.examId + '" no tiene definición (impórtala o créala de nuevo).' }); continue; }
+      if (!examAppliesTo(exam, program.id)) { out.push({ level: 'warn', kind: 'not-applicable', message: '"' + exam.name + '" no está definido para ' + program.id + '; sus materias se ignoran aquí.' }); continue; }
       const st = stateOf(exam, doc, byId, new Set());
-      if (st.state === 'attempted') { out.push({ level: 'warn', kind: 'attempted', message: '"' + exam.name + '": score ' + st.score + ' is below the minimum ' + st.minScore + ', so it counts as attempted and grants nothing.' }); continue; }
+      if (st.state === 'attempted') { out.push({ level: 'warn', kind: 'attempted', message: '"' + exam.name + '": el puntaje ' + st.score + ' está por debajo del mínimo de ' + st.minScore + ', por lo que cuenta como intentado y no exime nada.' }); continue; }
       if (st.state === 'locked') {
-        for (const id of st.missing) out.push({ level: 'warn', kind: 'requires', message: '"' + exam.name + '" requires "' + ((byId.get(id) || {}).name || id) + '" first; it grants nothing until that one is passed.' });
+        for (const id of st.missing) out.push({ level: 'warn', kind: 'requires', message: '"' + exam.name + '" requiere "' + ((byId.get(id) || {}).name || id) + '" primero; no exime nada hasta que se apruebe ese.' });
         continue;
       }
-      if (st.scoreMissing) out.push({ level: 'warn', kind: 'score-not-recorded', message: '"' + exam.name + '" has a minimum score of ' + exam.minScore + ' but no score is recorded: counted as passed, score not recorded.' });
-      if (exam.levelRule && (rec.score == null || rec.score === '')) out.push({ level: 'info', kind: 'score-missing', message: '"' + exam.name + '" decides courses by score; record the score to apply its bands.' });
+      if (st.scoreMissing) out.push({ level: 'warn', kind: 'score-not-recorded', message: '"' + exam.name + '" tiene un puntaje mínimo de ' + exam.minScore + ' pero no hay puntaje registrado: se cuenta como aprobado, sin puntaje registrado.' });
+      if (exam.levelRule && (rec.score == null || rec.score === '')) out.push({ level: 'info', kind: 'score-missing', message: '"' + exam.name + '" define las materias según el puntaje; registra el puntaje para aplicar sus bandas.' });
       for (const g of grantedCodes(exam, rec)) {
         const course = programCourse(cx, program, g.code);
         if (!course) continue;
@@ -469,11 +469,11 @@
       }
     }
     for (const [code, names] of claimed) {
-      if (names.length > 1) out.push({ level: 'warn', kind: 'granted-twice', message: code + ' is granted by more than one exam (' + names.join(', ') + '); it counts once.' });
+      if (names.length > 1) out.push({ level: 'warn', kind: 'granted-twice', message: code + ' es eximida por más de un examen (' + names.join(', ') + '); se cuenta una sola vez.' });
     }
     const realPassed = new Set(C.passingEntries(doc.completed || [], doc.passingGrade).keys());
     for (const code of claimed.keys()) {
-      if (cx.anyIn(code, realPassed)) out.push({ level: 'info', kind: 'already-passed', message: code + ' is already passed with a real record; the exam grant adds nothing.' });
+      if (cx.anyIn(code, realPassed)) out.push({ level: 'info', kind: 'already-passed', message: code + ' ya está aprobada con un registro real; la exención del examen no aporta nada.' });
     }
 
     const isConv = (e) => e && (e.via === 'convalidation' || e.source === 'convalidation');
@@ -492,9 +492,9 @@
     const pct = Math.round(EXTERNAL_CAP * 100);
     if (internalNote.length) out.push({ level: 'info', kind: 'internal-exempt', message: internalExemptNote(program.university) });
     if (total && used > cap) {
-      out.push({ level: 'warn', kind: 'cap', message: used + ' credits by exam/convalidation exceed ' + pct + '% of the pensum (' + cap + ' of ' + total + '). External convalidation rule (UASD DVET, ' + DVET_URL + ') - may not apply to internal exams.' });
+      out.push({ level: 'warn', kind: 'cap', message: used + ' créditos por examen o convalidación superan el ' + pct + '% del pensum (' + cap + ' de ' + total + '). Regla de convalidación externa (DVET de la UASD, ' + DVET_URL + '); puede no aplicar a los exámenes internos.' });
     } else if (total && used > 0) {
-      out.push({ level: 'info', kind: 'cap-usage', message: used + ' of ' + cap + ' credits (' + pct + '% of ' + total + ') used by exam/convalidation. External convalidation rule (UASD DVET) - may not apply to internal exams.' });
+      out.push({ level: 'info', kind: 'cap-usage', message: used + ' de ' + cap + ' créditos (' + pct + '% de ' + total + ') usados por examen o convalidación. Regla de convalidación externa (DVET de la UASD); puede no aplicar a los exámenes internos.' });
     }
     return out;
   }
@@ -521,9 +521,9 @@
 
   function parseExamsFile(text, ctx) {
     let data;
-    try { data = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { return { ok: false, exams: [], errors: ['Not valid JSON: ' + e.message], warnings: [] }; }
-    if (!isObj(data) || !EXAMS_FILE_SCHEMAS.includes(data.schema)) return { ok: false, exams: [], errors: ['Not an exam definitions file (expected schema "' + EXAMS_FILE_SCHEMA + '").'], warnings: [] };
-    if (!Array.isArray(data.exams)) return { ok: false, exams: [], errors: ['"exams" must be a list.'], warnings: [] };
+    try { data = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { return { ok: false, exams: [], errors: ['JSON no válido: ' + e.message], warnings: [] }; }
+    if (!isObj(data) || !EXAMS_FILE_SCHEMAS.includes(data.schema)) return { ok: false, exams: [], errors: ['No es un archivo de definiciones de exámenes (se esperaba el esquema "' + EXAMS_FILE_SCHEMA + '").'], warnings: [] };
+    if (!Array.isArray(data.exams)) return { ok: false, exams: [], errors: ['"exams" debe ser una lista.'], warnings: [] };
     const r = validateExams(data.exams, ctx);
     return { ok: r.exams.length > 0 || !r.errors.length, ...r };
   }
@@ -541,7 +541,7 @@
     const bands = [], errors = [];
     String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).forEach((line, i) => {
       const m = /^(\d+(?:\.\d+)?)\s*(?:-\s*(\d+(?:\.\d+)?)|\+)?\s*:\s*(.*)$/.exec(line);
-      if (!m) { errors.push('Band line ' + (i + 1) + ' must look like "50-79: IDI0230, IDI0240" or "80+: IDI0230".'); return; }
+      if (!m) { errors.push('La línea de banda ' + (i + 1) + ' debe tener la forma "50-79: IDI0230, IDI0240" o "80+: IDI0230".'); return; }
       const grants = m[3].split(/[\s,;]+/).filter(Boolean);
       bands.push(m[2] != null ? { min: Number(m[1]), max: Number(m[2]), grants } : { min: Number(m[1]), grants });
     });

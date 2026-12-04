@@ -31,39 +31,39 @@ test('validateExam normalizes codes and defaults', () => {
 
 test('validateExam rejects bad shape with clear errors', () => {
   assert.equal(C.validateExam(null).ok, false);
-  assert.match(C.validateExam(exam({ id: '' })).errors.join(), /id is required/);
+  assert.match(C.validateExam(exam({ id: '' })).errors.join(), /Se requiere el id/);
   assert.match(C.validateExam(exam({ programIds: [] })).errors.join(), /programIds/);
-  assert.match(C.validateExam(exam({ grants: [{ code: 'nope' }] })).errors.join(), /invalid course code/);
-  assert.match(C.validateExam(exam({ grants: [] })).errors.join(), /at least one course/);
+  assert.match(C.validateExam(exam({ grants: [{ code: 'nope' }] })).errors.join(), /código de materia no válido/);
+  assert.match(C.validateExam(exam({ grants: [] })).errors.join(), /al menos una materia/);
   assert.match(C.validateExam(exam({ maxAttempts: 0 })).errors.join(), /maxAttempts/);
-  assert.match(C.validateExam(exam({ grants: [{ code: 'IDI0230', credits: -1 }] })).errors.join(), /credits/);
+  assert.match(C.validateExam(exam({ grants: [{ code: 'IDI0230', credits: -1 }] })).errors.join(), /créditos/);
 });
 
 test('validateExam reports codes that are not in the program and unknown programs as warnings', () => {
   const r = C.validateExam(exam({ grants: [{ code: 'IDI0230' }, { code: 'ZZZ9999' }, { code: 'EST2250' }], programIds: ['P-LEMI', 'P-NOPE'] }), ctx);
   assert.ok(r.ok);
   const w = r.warnings.join('\n');
-  assert.match(w, /ZZZ9999 is not a known course/);
-  assert.match(w, /unknown program "P-NOPE"/);
-  assert.match(w, /EST2250 is not part of P-LEMI/);
+  assert.match(w, /ZZZ9999 no es una materia conocida/);
+  assert.match(w, /carrera desconocida "P-NOPE"/);
+  assert.match(w, /EST2250 no forma parte de P-LEMI/);
 });
 
 test('validateExam: unknown source kind falls back to user; official without url warns', () => {
   assert.equal(C.validateExam(exam({ source: { kind: 'rumor' } })).exam.source.kind, 'user');
   const r = C.validateExam(exam({ source: { kind: 'official' } }));
-  assert.match(r.warnings.join(), /should cite a source url/);
+  assert.match(r.warnings.join(), /debe citar una url/);
 });
 
 test('validateExams: duplicate ids keep the first and are reported', () => {
   const r = C.validateExams([exam(), exam({ name: 'Other' }), exam({ id: 'ok2' })], ctx);
   assert.deepEqual(r.exams.map((e) => e.id), ['ex-en', 'ok2']);
   assert.equal(r.exams[0].name, 'English placement');
-  assert.match(r.errors.join(), /Duplicate exam id "ex-en"/);
+  assert.match(r.errors.join(), /Id de examen duplicado "ex-en"/);
 });
 
 test('validateExam: levelRule bands are validated and sorted', () => {
   const bad = C.validateExam(exam({ grants: [], levelRule: { type: 'score-bands', bands: [{ min: 50, max: 40, grants: ['IDI0230'] }] } }));
-  assert.match(bad.errors.join(), /max is lower than min/);
+  assert.match(bad.errors.join(), /max es menor que min/);
   const ok = C.validateExam(exam({ grants: [], levelRule: { type: 'score-bands', bands: [{ min: 80, grants: ['IDI0230', 'IDI0240'] }, { min: 50, max: 79, grants: ['IDI0230'] }] } }));
   assert.ok(ok.ok, ok.errors.join());
   assert.deepEqual(ok.exam.levelRule.bands.map((b) => b.min), [50, 80]);
@@ -166,7 +166,7 @@ test('limits: usage info when under the 49% cap, citing DVET as external-only', 
   const w = C.examLimits(lemi, docWith({ exams: [{ examId: 'ex-en' }] }), defs, undefined, ctx);
   const u = w.find((x) => x.kind === 'cap-usage');
   assert.ok(u);
-  assert.match(u.message, /may not apply to internal exams/);
+  assert.match(u.message, /puede no aplicar a los exámenes internos/);
   assert.ok(!w.some((x) => x.kind === 'cap'));
 });
 
@@ -182,7 +182,7 @@ test('limits: exceeding 49% of the pensum credits warns', () => {
   const w = C.examLimits(lemi, doc, defs, undefined, ctx);
   const warn = w.find((x) => x.kind === 'cap');
   assert.ok(warn, JSON.stringify(w));
-  assert.match(warn.message, new RegExp('of ' + total));
+  assert.match(warn.message, new RegExp(' de ' + total));
   assert.match(warn.message, /DVET/);
 });
 

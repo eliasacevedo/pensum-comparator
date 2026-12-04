@@ -63,7 +63,7 @@ test('exams UI persistence: invalid or unreadable stored data is reported and a 
   globalThis.localStorage = fakeStorage();
   localStorage.setItem(KEY, '{nope');
   assert.deepEqual(X.load(), []);
-  assert.match(X.problems.join(), /unreadable/);
+  assert.match(X.problems.join(), /No se pudieron leer/);
   assert.equal(localStorage.getItem(localStorage.keys().find((k) => k.startsWith(KEY + '.invalid-'))), '{nope');
   // clean data: no problems, no copy
   globalThis.localStorage = fakeStorage();

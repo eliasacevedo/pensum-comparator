@@ -38,7 +38,7 @@ test('data/uasd/exams.json validates: six official exams, no errors or warnings'
     assert.deepEqual(e.fee, { amount: 200, currency: 'DOP', per: 'exam' });
     assert.equal(e.contact.email, 'escidiomas@uasd.edu.do');
     assert.equal(e.mappingConfidence, 'inferred');
-    assert.match(e.mappingNote, /Confirm with Escuela de Idiomas/);
+    assert.match(e.mappingNote, /Confirma con la Escuela de Idiomas/);
     assert.equal(e.source.kind, 'official');
     assert.equal(e.source.verifiedAt, '2026-12-03');
     assert.ok(existsSync(join(root, e.source.file)), 'source image is in the repo');
@@ -59,7 +59,7 @@ test('exam@1 definitions still validate and normalize to exam@2; unknown schema 
   assert.ok(r.ok);
   assert.equal(r.exam.schema, 'pensum-comparator/exam@2');
   assert.equal(r.exam.minScore, undefined);
-  assert.match(C.validateExam(base({ schema: 'pensum-comparator/exam@9' })).errors.join(), /unsupported schema/);
+  assert.match(C.validateExam(base({ schema: 'pensum-comparator/exam@9' })).errors.join(), /esquema no compatible/);
   // both file containers parse
   for (const schema of ['pensum-comparator/exams@1', 'pensum-comparator/exams@2']) {
     assert.ok(C.parseExamsFile(JSON.stringify({ schema, exams: [base()] }), ctx).ok);
@@ -70,28 +70,28 @@ test('exam@2 field validation', () => {
   const errs = (over) => C.validateExam(base(over)).errors.join('\n');
   assert.match(errs({ minScore: -1 }), /minScore/);
   assert.match(errs({ minScore: 'abc' }), /minScore/);
-  assert.match(errs({ requiresExams: 'a' }), /requiresExams must be a list/);
-  assert.match(errs({ requiresExams: ['x'] }), /cannot include the exam itself/);
+  assert.match(errs({ requiresExams: 'a' }), /requiresExams debe ser una lista/);
+  assert.match(errs({ requiresExams: ['x'] }), /no puede incluir el propio examen/);
   assert.match(errs({ eligibility: { blockedIfEnrolledIn: ['nope'] } }), /blockedIfEnrolledIn/);
-  assert.match(errs({ sessions: [{ date: '2026-13-40' }] }), /session 1: date/);
-  assert.match(errs({ sessions: [{ date: '2026-10-06', time: '25:00' }] }), /time must be HH:MM/);
+  assert.match(errs({ sessions: [{ date: '2026-13-40' }] }), /sesión 1: date/);
+  assert.match(errs({ sessions: [{ date: '2026-10-06', time: '25:00' }] }), /time debe tener el formato HH:MM/);
   assert.match(errs({ fee: { amount: -5 } }), /fee.amount/);
-  assert.match(errs({ deadlines: [{ kind: '', date: '2026-10-02' }] }), /kind is required/);
-  assert.match(errs({ deadlines: [{ kind: 'pay', date: 'soon' }] }), /deadline 1: date/);
+  assert.match(errs({ deadlines: [{ kind: '', date: '2026-10-02' }] }), /kind es obligatorio/);
+  assert.match(errs({ deadlines: [{ kind: 'pay', date: 'soon' }] }), /fecha límite 1: date/);
   assert.match(errs({ contact: { email: 'not-an-email' } }), /contact.email/);
   const ok = C.validateExam(base({ minScore: '85', sessions: [{ date: '2026-10-07', time: '10:00' }, { date: '2026-10-06' }], mappingConfidence: 'guess', contact: { email: 'a@b.do' } }));
   assert.ok(ok.ok);
   assert.equal(ok.exam.minScore, 85);
   assert.deepEqual(ok.exam.sessions.map((s) => s.date), ['2026-10-06', '2026-10-07'], 'sessions sorted');
   assert.equal(ok.exam.mappingConfidence, undefined);
-  assert.match(ok.warnings.join(), /unknown mappingConfidence/);
+  assert.match(ok.warnings.join(), /mappingConfidence desconocido/);
 });
 
 test('validateExams warns on unknown required exams and cycles', () => {
   const r = C.validateExams([base({ id: 'a', requiresExams: ['zzz'] }), base({ id: 'b', requiresExams: ['c'] }), base({ id: 'c', requiresExams: ['b'] })]);
   const w = r.warnings.join('\n');
-  assert.match(w, /requires unknown exam "zzz"/);
-  assert.match(w, /"b" is part of a requiresExams cycle/);
+  assert.match(w, /requiere un examen desconocido "zzz"/);
+  assert.match(w, /"b" forma parte de un ciclo de requiresExams/);
   // cyclic exams never grant (and never loop)
   const d = { ...C.emptyProgress('P-LEMI', 'UASD'), exams: [{ examId: 'b' }, { examId: 'c' }] };
   assert.deepEqual(C.examEntries(ctx.byId.get('P-LEMI'), d, r.exams, ctx), []);
@@ -104,7 +104,7 @@ test('chain gating: 3-4 without 1-2 grants nothing and warns; with 1-2 both gran
   const locked = docWith(ids('en-3-4'));
   assert.deepEqual(codes(sim(locked)), []);
   const warn = C.examLimits(lemi, locked, defs, [], ctx).map((w) => w.message).join('\n');
-  assert.match(warn, /requires "English levels 1-2 placement exam \(Lenguas Modernas\)" first/);
+  assert.match(warn, /requiere "Examen de ubicación de inglés, niveles 1-2 \(Lenguas Modernas\)" primero/);
   assert.equal(C.examState(defs[1], locked, defs).state, 'locked');
 
   const r = sim(docWith(ids('en-1-2', 'en-3-4')));
@@ -122,7 +122,7 @@ test('minScore gating: 84 is attempted (grants nothing, blocks the chain), 85 gr
   const low = docWith(ids('en-1-2'), 84);
   assert.equal(C.examState(defs[0], low, defs).state, 'attempted');
   assert.deepEqual(codes(sim(low)), []);
-  assert.match(C.examLimits(lemi, low, defs, [], ctx).map((w) => w.message).join(), /score 84 is below the minimum 85/);
+  assert.match(C.examLimits(lemi, low, defs, [], ctx).map((w) => w.message).join(), /el puntaje 84 está por debajo del mínimo de 85/);
   // a failed 1-2 keeps 3-4 locked even with a high 3-4 score
   const mixed = { ...docWith(ids('en-3-4'), 95), exams: [{ examId: ids('en-1-2')[0], score: 70 }, { examId: ids('en-3-4')[0], score: 95 }] };
   assert.deepEqual(codes(sim(mixed)), []);
@@ -135,7 +135,7 @@ test('minScore gating: 84 is attempted (grants nothing, blocks the chain), 85 gr
   assert.equal(C.examState(defs[0], none, defs).scoreMissing, true);
   const w = C.examLimits(lemi, none, defs, undefined, ctx).filter((x) => x.kind === 'score-not-recorded');
   assert.equal(w.length, 1);
-  assert.match(w[0].message, /score not recorded/);
+  assert.match(w[0].message, /sin puntaje registrado/);
 });
 
 test('exams without minScore / requiresExams behave as before (exam@1 compatibility)', () => {
@@ -294,7 +294,7 @@ test('limits: official internal exams skip the 49% cap and show only the info no
   const note = w.filter((x) => x.kind === 'internal-exempt');
   assert.equal(note.length, 1);
   assert.equal(note[0].level, 'info');
-  assert.match(note[0].message, /Internal UASD exams; the 49% external-convalidation cap does not apply/);
+  assert.match(note[0].message, /Exámenes internos de UASD; no se aplica el tope de 49% de convalidación externa/);
 });
 
 test('limits: internal exams never trip the cap warning even with every official exam passed', () => {
@@ -309,7 +309,7 @@ test('limits: a user-defined exam still counts toward the 49% cap, and mixed lis
   const doc = { ...docWith(ids('en-1-2'), 90), exams: [{ examId: 'uasd-lm-en-1-2', score: 90 }, { examId: 'mine' }] };
   const w = C.examLimits(lemi, doc, [...defs, ...user], undefined, ctx, TRUST);
   assert.ok(w.some((x) => x.kind === 'internal-exempt'));
-  assert.match(w.find((x) => x.kind === 'cap-usage').message, /^3 of /); // only the user exam's 3 credits count
+  assert.match(w.find((x) => x.kind === 'cap-usage').message, /^3 de /); // only the user exam's 3 credits count
   assert.ok(C.isInternalExam(defs[0], lemi, TRUST.trustedIds));
   assert.ok(!C.isInternalExam(user[0], lemi, TRUST.trustedIds));
   assert.ok(!C.isInternalExam({ ...defs[0], university: 'PUCMM' }, lemi, TRUST.trustedIds), 'an official exam of another university is external');
@@ -338,7 +338,7 @@ test('R3-001: a definition that merely labels itself official is NOT an internal
   const doc = { ...C.emptyProgress('P-LEMI', 'UASD'), exams: [{ examId: 'fake-official' }] };
   const w = C.examLimits(lemi, doc, [...defs, ...fake], undefined, ctx, TRUST);
   assert.ok(!w.some((x) => x.kind === 'internal-exempt'), 'no exemption note for the self-labelled exam');
-  assert.ok(w.some((x) => x.kind === 'cap-usage' && /^7 of /.test(x.message)), 'its credits count toward the cap: ' + JSON.stringify(w.map((x) => x.message)));
+  assert.ok(w.some((x) => x.kind === 'cap-usage' && /^7 de /.test(x.message)), 'its credits count toward the cap: ' + JSON.stringify(w.map((x) => x.message)));
   // registering through setExamDefs: built-in ids vouched for, the same id replaced by a user definition is not
   C.setExamDefs([...defs], { trustedIds: ['uasd-lm-en-1-2'] });
   assert.equal(C.isInternalExam(defs[0], lemi), true, 'the registered built-in id is vouched for');
@@ -356,7 +356,7 @@ test('R3-002: the internal-exempt note names the program\'s own university, not 
   const w = C.examLimits(octx.byId.get('P-X'), doc, exam, undefined, octx, { trustedIds: new Set(['pucmm-own']) });
   const note = w.find((x) => x.kind === 'internal-exempt');
   assert.ok(note, JSON.stringify(w));
-  assert.match(note.message, /^Internal PUCMM exams; the 49% external-convalidation cap does not apply\.$/);
+  assert.match(note.message, /^Exámenes internos de PUCMM; no se aplica el tope de 49% de convalidación externa\.$/);
   assert.doesNotMatch(note.message, /UASD/);
-  assert.equal(C.internalExemptNote('UASD'), 'Internal UASD exams; the 49% external-convalidation cap does not apply.');
+  assert.equal(C.internalExemptNote('UASD'), 'Exámenes internos de UASD; no se aplica el tope de 49% de convalidación externa.');
 });

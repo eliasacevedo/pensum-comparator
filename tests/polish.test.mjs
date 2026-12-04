@@ -382,7 +382,7 @@ test('a11y: every button, input, select, textarea, link and widget has an access
   assert.deepEqual(seen, ['overview', 'map', 'progress', 'sections', 'exams', 'convalidation']);
   // exam form open + a selected map card + the open semester popover are covered too
   b.ctx.navigate('exams');
-  b.click(btn(b.app, 'Add exam'));
+  b.click(btn(b.app, 'Agregar examen'));
   assert.deepEqual(plain(A.auditNames(b.app)), [], 'exam form');
   b.ctx.navigate('map');
   const card = find(b.app, (n) => n.attrs.role === 'gridcell' && n.attrs['data-state'] === 'available')[0];
