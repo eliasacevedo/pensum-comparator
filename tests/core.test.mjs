@@ -368,3 +368,8 @@ test('parsePaste: CODE [grade] with mixed separators, blanks and comments', () =
   ]);
   assert.deepEqual(r.errors.map((e) => e.line), [2, 8, 9]);
 });
+
+test('formatDate: valid dates render in es-DO; out-of-range months and days come back unchanged', () => {
+  assert.equal(C.formatDate('2026-12-03'), '3 de diciembre de 2026');
+  for (const bad of ['2026-13-01', '2026-00-10', '2026-02-30', 'not a date']) assert.equal(C.formatDate(bad), bad, bad);
+});

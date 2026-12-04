@@ -36,8 +36,14 @@ test('views stay Spanish after marking progress (status labels, panels, toasts)'
   b.ctx.navigate('map');
   b.render();
   const card = find(b.app, (n) => n.attrs && n.attrs['data-code'])[0];
-  if (card) { b.click(card); b.render(); }
-  assert.deepEqual(leftovers(strings(b.app)), []);
+  assert.ok(card, 'the map renders course cards');
+  const code = card.attrs['data-code'];
+  b.ctx.update(() => { b.ctx.doc().completed.push({ code, via: 'passed' }); });
+  b.render();
+  assert.ok(b.ctx.passed().has ? b.ctx.passed().has(code) : b.ctx.passed().includes(code), code + ' is marked passed');
+  const texts = strings(b.app);
+  assert.match(texts, /Aprobada/, 'a passed status label is rendered');
+  assert.deepEqual(leftovers(texts), []);
 });
 
 test('Data menu actions and the import dialogs are Spanish', () => {
@@ -55,4 +61,16 @@ test('Data menu actions and the import dialogs are Spanish', () => {
     assert.deepEqual(leftovers(strings(dlg)), [], 'dialog ' + label);
     dlg.close(); dlg.remove();
   }
+});
+
+test('merge message pluralizes the whole phrase ("2 materias completadas", "1 materia completada")', () => {
+  const b = boot();
+  b.render();
+  const ctx = b.ctx;
+  const doImport = b.sandbox.PensumUI.progressIO.doImport;
+  const file = (codes) => JSON.stringify({ schema: 2, kind: 'pensum-comparator/progress', programId: ctx.state.store.current, completed: codes.map((code) => ({ code, grade: 90 })) });
+  assert.equal(doImport(ctx, file(['DOP1000', 'EFS0110']), false), true);
+  assert.match(ctx.state.message.text, /Se combinaron 2 materias completadas en /);
+  assert.equal(doImport(ctx, file(['FIL0110']), false), true);
+  assert.match(ctx.state.message.text, /Se combinaron 1 materia completada en /);
 });

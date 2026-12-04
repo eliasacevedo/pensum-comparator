@@ -33,7 +33,7 @@
       if (replaceExisting || !existing) store.docs[target].passingGrade = p.passingGrade;
       store.current = target;
       const list = [...r.warnings, ...(known || !p.programId ? [] : ['El archivo corresponde a una carrera desconocida ("' + p.programId + '"); se importó en la carrera actual.']), ...(r.unknownCodes.length ? ['Códigos desconocidos (se conservaron): ' + r.unknownCodes.join(', ')] : [])];
-      state.message = { kind: list.length ? '' : 'ok', text: (replaceExisting ? 'Se reemplazó el progreso de ' : 'Se combinaron ' + UI.plural(p.completed.length, 'materia completada') + ' en ') + core.byId.get(target).name + '.', list };
+      state.message = { kind: list.length ? '' : 'ok', text: (replaceExisting ? 'Se reemplazó el progreso de ' : 'Se combinaron ' + UI.plural(p.completed.length, 'materia completada', 'materias completadas') + ' en ') + core.byId.get(target).name + '.', list };
     } else {
       const r = C.parsePaste(t);
       const d = ctx.doc();
@@ -69,6 +69,7 @@
     UI.a11y.showModal(dlg, { focus: ta });
   }
 
+  UI.progressIO = { doImport };
   UI.registerDataAction({ id: 'import-progress', label: 'Importar progreso', order: 10, run: importDialog });
   UI.registerDataAction({ id: 'export-progress', label: 'Exportar progreso', order: 20, run: (ctx) => download('progress-' + ctx.state.store.current + '.json', ctx.doc()) });
   UI.registerDataAction({
