@@ -43,10 +43,10 @@
 
   function migrateInfo(doc, opts) {
     const unsupported = (warning) => ({ doc, kind: 'unsupported', migrated: false, warning });
-    if (!isObj(doc)) return unsupported('Not a document object; left untouched.');
+    if (!isObj(doc)) return unsupported('No es un objeto de documento; no se modificó.');
     const s = doc.schema;
     if (s === SCHEMA_V2) return { doc, kind: 'v2', migrated: false, warning: null };
-    if (typeof s === 'number') return unsupported('Document schema ' + s + ' is newer than this app understands; left untouched.');
+    if (typeof s === 'number') return unsupported('El esquema del documento (' + s + ') es más reciente de lo que esta aplicación entiende; no se modificó.');
     if (s === SCHEMA_V1 || (s === undefined && Array.isArray(doc.completed))) {
       return { doc: progressV1toV2(doc, opts), kind: 'progress', migrated: true, warning: null };
     }
@@ -61,7 +61,7 @@
       const settings = { schema: SCHEMA_V2, passingGrade: cur && cur.passingGrade != null ? cur.passingGrade : 70, creditCap: 18, theme: 'auto', currentProgram: current };
       return { doc: { schema: SCHEMA_V2, settings, progress }, kind: 'store', migrated: true, warning: null };
     }
-    return unsupported('Unrecognized document schema ' + JSON.stringify(s) + '; left untouched.');
+    return unsupported('Esquema de documento no reconocido (' + JSON.stringify(s) + '); no se modificó.');
   }
 
   function migrate(doc, opts) { return migrateInfo(doc, opts).doc; }

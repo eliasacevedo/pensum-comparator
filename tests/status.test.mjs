@@ -316,7 +316,7 @@ test('recommendNextTerm: interest breaks ties inside the same tier and score (sy
   assert.deepEqual(plain, ['AAA0001', 'BBB0001', 'CCC0001']); // no interest: code order
   const starred = C.recommendNextTerm(p, st, { creditCap: 100, interested: ['CCC0001'] });
   assert.deepEqual(starred.items.map((i) => i.code), ['CCC0001', 'AAA0001', 'BBB0001']);
-  assert.match(starred.items[0].reason, /marked as interested/);
+  assert.match(starred.items[0].reason, /marcada como de interés/);
 });
 
 test('recommendNextTerm: malformed credits never break the cap, and an unknown tier has a readable reason', () => {

@@ -148,7 +148,7 @@ test('all token inside an OR group is ignored with a warning; alone it sets the 
   assert.equal(r.all, false);
   assert.deepEqual(r.groups, [['ABC1234']]);
   assert.equal(r.warnings.length, 1);
-  assert.match(r.warnings[0], /inside an OR group/);
+  assert.match(r.warnings[0], /dentro de un grupo de alternativas/);
   const alone = C.parsePrereq('IDI0000');
   assert.equal(alone.all, true);
   assert.deepEqual(alone.warnings, []);
@@ -223,7 +223,7 @@ test('sanitizeStore repairs or drops corrupted stores and never throws', () => {
   assert.deepEqual(r.store.docs.T.interested, []);
   assert.deepEqual(r.store.docs.T.plan, { term: null, sections: [] });
   assert.equal(r.store.docs.U.completed[0].invalid, true);
-  assert.ok(r.problems.some((p) => /unknown program "GONE"/.test(p)));
+  assert.ok(r.problems.some((p) => /carrera desconocida \("GONE"\)/.test(p)));
   assert.equal(C.sanitizeStore({ current: 'U', docs: {} }, ctx).store.current, 'U');
 });
 

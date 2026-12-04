@@ -109,7 +109,7 @@
     const r = C().parseProgress(info.doc, null);
     if (!r.ok) return null;
     if (programId) r.progress.programId = programId;
-    return { progress: decorate(r.progress, info.doc), warnings: r.warnings.filter((w) => !/^Unexpected schema/.test(w)) };
+    return { progress: decorate(r.progress, info.doc), warnings: r.warnings.filter((w) => !/^Esquema inesperado/.test(w)) };
   }
 
   function toV2(doc, programId) {

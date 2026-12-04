@@ -133,7 +133,8 @@
   // Next-term recommendation
   // ---------------------------------------------------------------------
 
-  const tierLabel = { critical: 'critical', high: 'high-impact', medium: 'medium-impact', terminal: 'terminal' };
+  const SLOT_LABEL = { language: 'idiomas', 'other-department': 'otro departamento', generic: 'general' };
+  const tierLabel = { critical: 'crítica', high: 'de alta importancia', medium: 'de importancia media', terminal: 'terminal' };
 
   /**
    * Greedy selection over AVAILABLE required courses (electives only via slot placeholders).
@@ -162,9 +163,9 @@
       if (raw == null || (typeof raw === 'string' && raw.trim() === '') || typeof raw === 'boolean' || !Number.isFinite(cr) || cr < 0) { skipped.push(r.code); continue; }
       if (used + cr > cap) continue;
       used += cr;
-      const star = interested.has(r.code) ? ', marked as interested' : '';
-      const unlocks = r.score ? 'unlocks ' + r.score + ' course' + (r.score === 1 ? '' : 's') : 'unlocks nothing further';
-      items.push({ code: r.code, name: r.course.name, credits: cr, tier: r.tier, score: r.score, interested: interested.has(r.code), reason: (tierLabel[r.tier] || r.tier || 'other') + ': ' + unlocks + star });
+      const star = interested.has(r.code) ? ', marcada como de interés' : '';
+      const unlocks = r.score ? 'desbloquea ' + r.score + (r.score === 1 ? ' materia' : ' materias') : 'no desbloquea nada más';
+      items.push({ code: r.code, name: r.course.name, credits: cr, tier: r.tier, score: r.score, interested: interested.has(r.code), reason: (tierLabel[r.tier] || r.tier || 'otra') + ': ' + unlocks + star });
     }
     for (const s of status.slots) {
       const open = s.total - s.filled;
@@ -172,7 +173,7 @@
       if (open <= 0 || room <= 0) continue;
       const cr = Math.min(open, room);
       used += cr;
-      items.push({ code: s.code, name: s.name, credits: cr, placeholder: true, slotType: s.slotType, reason: 'fill elective slot (' + s.slotType + '), ' + open + ' credit' + (open === 1 ? '' : 's') + ' open' });
+      items.push({ code: s.code, name: s.name, credits: cr, placeholder: true, slotType: s.slotType, reason: 'completar cupo de electiva (' + (SLOT_LABEL[s.slotType] || s.slotType) + '), ' + open + (open === 1 ? ' crédito pendiente' : ' créditos pendientes') });
     }
     return { items, credits: used, cap, skipped };
   }

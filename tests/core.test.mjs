@@ -91,8 +91,8 @@ test('OR groups: any token satisfies, AND groups all required', () => {
 });
 
 test('formatMissing renders groups human-readable', () => {
-  assert.equal(C.formatMissing([['IDI0240'], ['IDI1250', 'IDI1210']], false), 'needs IDI0240 and (IDI1250 or IDI1210)');
-  assert.match(C.formatMissing([], true), /all required courses/);
+  assert.equal(C.formatMissing([['IDI0240'], ['IDI1250', 'IDI1210']], false), 'requiere IDI0240 y (IDI1250 o IDI1210)');
+  assert.match(C.formatMissing([], true), /todas las materias obligatorias/);
 });
 
 // ---- importance --------------------------------------------------------
@@ -334,7 +334,7 @@ test('parseProgress tolerates unknown fields and reports unknown codes (kept)', 
   assert.equal(mat.invalid, true);
   assert.equal(mat.rawGrade, 'abc');
   assert.ok(!C.passedCodes(r.progress.completed, 70).has('MAT0140'));
-  assert.ok(r.warnings.some((w) => /MAT0140/.test(w) && /not counted as passed/.test(w)));
+  assert.ok(r.warnings.some((w) => /MAT0140/.test(w) && /no cuenta como aprobada/.test(w)));
   assert.deepEqual(r.unknownCodes, ['ZZZ9999']);
   assert.deepEqual(r.progress.plan, { term: '2027-1', sections: [{ courseCode: 'IDI0240', section: '1' }] });
   assert.deepEqual(r.progress.interested, ['IDI0240']);

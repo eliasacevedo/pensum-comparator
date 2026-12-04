@@ -55,7 +55,7 @@ test('XXX0000 inside an OR group with usable alternatives is ignored with a warn
   const r = parsePrereq('IDI0000 / ABC1234');
   assert.deepEqual(r.groups, [['ABC1234']]);
   assert.equal(r.all, false);
-  assert.match(r.warnings.join('\n'), /inside an OR group/);
+  assert.match(r.warnings.join('\n'), /dentro de un grupo de alternativas/);
 });
 
 test('XXX0000 in an OR group with only unparsable tokens fails closed as the all rule (never an empty passing group)', () => {
@@ -63,7 +63,7 @@ test('XXX0000 in an OR group with only unparsable tokens fails closed as the all
     const r = parsePrereq('MAT0140, ' + raw);
     assert.deepEqual(r.groups, [['MAT0140']], raw);
     assert.equal(r.all, true, raw);
-    assert.match(r.warnings.join('\n'), /treated as "all required courses"/, raw);
+    assert.match(r.warnings.join('\n'), /se trata como "todas las materias obligatorias"/, raw);
   }
   // an OR group of only unparsable tokens (no all-token) keeps the documented "dropped and warned" behaviour
   const plain = parsePrereq('bpLEMI-12 / bpLEMI-13');

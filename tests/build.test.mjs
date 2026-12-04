@@ -104,7 +104,7 @@ test('grade changes drive status and credits: a passing grade unlocks dependants
   assert.match(textOf(row), /por debajo de 70/);
   assert.match(textOf(b.app), /\b0 \/ \d+\s*créditos aprobados/);
   b.change(gradeInput('IDI-0230'), { value: 'abc' });
-  assert.match(textOf(b.app), /Grade must be a number from 0 to 100/);
+  assert.match(textOf(b.app), /La nota debe ser un número de 0 a 100/);
   assert.equal(b.store.docs[b.store.current].completed[0].grade, 40);
 });
 

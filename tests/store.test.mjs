@@ -83,7 +83,7 @@ test('migrate: future or unknown schema is returned untouched with a warning', (
   const info = C.migrateInfo(future);
   assert.equal(info.doc, future);
   assert.equal(info.kind, 'unsupported');
-  assert.match(info.warning, /newer/);
+  assert.match(info.warning, /más reciente/);
   assert.equal(C.migrate(future), future);
   assert.equal(C.migrateInfo({ schema: 'something/else@9' }).kind, 'unsupported');
   assert.equal(C.migrateInfo(null).kind, 'unsupported');
@@ -104,7 +104,7 @@ test('load migrates the v1 store once: v2 keys written, old key kept as .v1-back
   const bad = p1.completed.find((e) => e.code === 'CCC0001');
   assert.equal(bad.invalid, true); // invalid grade fails closed
   assert.equal(bad.rawGrade, '150');
-  assert.ok(r.problems.some((p) => /Invalid grade/.test(p)));
+  assert.ok(r.problems.some((p) => /Nota no válida/.test(p)));
   assert.ok(p1.completed.every((e) => e.via === 'passed'));
   // storage layout
   assert.equal(LS.getItem(C.SCHEMA_V1), null);

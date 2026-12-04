@@ -55,18 +55,18 @@
         const token = strip(tokenRaw);
         if (!token) continue;
         if (ALL_RE.test(token)) {
-          if (inOr) { warnings.push('Ignored "' + token + '" inside an OR group'); allInOr = true; }
+          if (inOr) { warnings.push('Se ignoró "' + token + '" dentro de un grupo de alternativas (O)'); allInOr = true; }
           else all = true;
           continue;
         }
         if (!CODE_RE.test(token)) {
-          warnings.push('Ignored prerequisite token "' + tokenRaw.trim() + '"');
+          warnings.push('Se ignoró el elemento de prerrequisito "' + tokenRaw.trim() + '"');
           continue;
         }
         if (!group.includes(token)) group.push(token);
       }
       if (!group.length) {
-        if (allInOr) { all = true; warnings.push('OR group has no usable alternative besides XXX0000: treated as "all required courses"'); }
+        if (allInOr) { all = true; warnings.push('El grupo de alternativas (O) no tiene ninguna alternativa utilizable aparte de XXX0000: se trata como "todas las materias obligatorias"'); }
         continue;
       }
       const key = group.slice().sort().join('|');
@@ -440,12 +440,12 @@
     };
   }
 
-  /** "needs IDI0240 and (IDI1250 or IDI1210)" for a list of missing OR-groups. */
+  /** "requiere IDI0240 y (IDI1250 o IDI1210)" for a list of missing OR-groups. */
   function formatMissing(groups, missingAll) {
-    const parts = groups.map((g) => (g.length > 1 ? '(' + g.join(' or ') + ')' : g[0]));
-    if (missingAll) parts.push('all required courses and elective slots');
+    const parts = groups.map((g) => (g.length > 1 ? '(' + g.join(' o ') + ')' : g[0]));
+    if (missingAll) parts.push('todas las materias obligatorias y los cupos de electivas');
     if (!parts.length) return '';
-    return 'needs ' + parts.join(' and ');
+    return 'requiere ' + parts.join(' y ');
   }
 
   // ---------------------------------------------------------------------
@@ -559,40 +559,40 @@
     const out = { sections: [], errors: [], warnings: [], university: null, term: null };
     let doc = input;
     if (typeof input === 'string') {
-      try { doc = JSON.parse(input); } catch (e) { out.errors.push({ row: null, message: 'Invalid JSON: ' + e.message }); return out; }
+      try { doc = JSON.parse(input); } catch (e) { out.errors.push({ row: null, message: 'JSON no válido: ' + e.message }); return out; }
     }
     if (!doc || typeof doc !== 'object' || Array.isArray(doc) || !Array.isArray(doc.sections)) {
-      out.errors.push({ row: null, message: 'Expected an object with a "sections" array' });
+      out.errors.push({ row: null, message: 'Se esperaba un objeto con un arreglo "sections"' });
       return out;
     }
-    if (doc.schema !== SECTIONS_SCHEMA) out.warnings.push('Unexpected schema "' + doc.schema + '" (expected ' + SECTIONS_SCHEMA + ')');
+    if (doc.schema !== SECTIONS_SCHEMA) out.warnings.push('Esquema inesperado "' + doc.schema + '" (se esperaba ' + SECTIONS_SCHEMA + ')');
     out.university = doc.university || null;
     out.term = doc.term || null;
     const ids = new Set();
     doc.sections.forEach((s, row) => {
       const err = (message) => out.errors.push({ row, message });
-      if (!s || typeof s !== 'object') return err('Row is not an object');
+      if (!s || typeof s !== 'object') return err('La fila no es un objeto');
       const courseCode = normCode(s.courseCode);
-      if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(courseCode)) return err('Invalid courseCode "' + s.courseCode + '"');
+      if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(courseCode)) return err('courseCode no válido "' + s.courseCode + '"');
       const section = String(s.section == null ? '' : s.section).trim();
-      if (!section) return err('Missing section for ' + courseCode);
+      if (!section) return err('Falta la sección de ' + courseCode);
       let capacity = null;
       if (s.capacity != null && s.capacity !== '') {
         capacity = Number(s.capacity);
-        if (!Number.isFinite(capacity) || capacity < 0) return err('Invalid capacity for ' + courseCode + '-' + section);
+        if (!Number.isFinite(capacity) || capacity < 0) return err('Capacidad no válida para ' + courseCode + '-' + section);
       }
-      if (!Array.isArray(s.meetings)) return err('Missing meetings array for ' + courseCode + '-' + section);
+      if (!Array.isArray(s.meetings)) return err('Falta el arreglo meetings de ' + courseCode + '-' + section);
       const meetings = [];
       for (const m of s.meetings) {
         const day = String((m && m.day) || '').toUpperCase();
         const a = toMin(m && m.start), b = toMin(m && m.end);
-        if (!DAYS.includes(day)) return err('Invalid day "' + (m && m.day) + '" in ' + courseCode + '-' + section);
-        if (a == null || b == null) return err('Invalid time in ' + courseCode + '-' + section);
-        if (a >= b) return err('Start must be before end in ' + courseCode + '-' + section);
+        if (!DAYS.includes(day)) return err('Día no válido "' + (m && m.day) + '" en ' + courseCode + '-' + section);
+        if (a == null || b == null) return err('Hora no válida en ' + courseCode + '-' + section);
+        if (a >= b) return err('La hora de inicio debe ser anterior a la de fin en ' + courseCode + '-' + section);
         meetings.push({ day, start: fmtTime(a), end: fmtTime(b), room: (m && m.room) || '' });
       }
       const id = courseCode + '-' + section;
-      if (ids.has(id)) return err('Duplicate section ' + id);
+      if (ids.has(id)) return err('Sección duplicada ' + id);
       ids.add(id);
       out.sections.push({
         id, courseCode, section, nrc: s.nrc == null ? '' : String(s.nrc), professor: s.professor || '',
@@ -749,7 +749,7 @@
       return { ok: true, error: null };
     }
     const g = parsePassingGrade(v);
-    if (g === null) return { ok: false, error: 'Grade must be a number from 0 to 100.' };
+    if (g === null) return { ok: false, error: 'La nota debe ser un número de 0 a 100.' };
     if (!e) { e = { code: c }; doc.completed.push(e); }
     delete e.invalid; delete e.rawGrade;
     e.grade = g;
@@ -772,16 +772,16 @@
     const first = fallbackProgramId || (ctx.programs[0] && ctx.programs[0].id);
     const store = { current: first, docs: {} };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !raw.docs || typeof raw.docs !== 'object' || Array.isArray(raw.docs)) {
-      problems.push('Saved data has an unexpected shape and was ignored.');
+      problems.push('Los datos guardados tienen una estructura inesperada y se ignoraron.');
       return { store, problems };
     }
     for (const [id, d] of Object.entries(raw.docs)) {
-      if (!ctx.byId.has(id)) { problems.push('Ignored saved progress for unknown program "' + id + '".'); continue; }
+      if (!ctx.byId.has(id)) { problems.push('Se ignoró el progreso guardado de una carrera desconocida ("' + id + '").'); continue; }
       const r = parseProgress(d, ctx);
-      if (!r.ok) { problems.push('Saved progress for ' + id + ' was unreadable and was ignored.'); continue; }
+      if (!r.ok) { problems.push('No se pudo leer el progreso guardado de ' + id + ' y se ignoró.'); continue; }
       r.progress.programId = id;
       store.docs[id] = r.progress;
-      for (const w of r.warnings) if (!/^Unexpected schema/.test(w)) problems.push(id + ': ' + w);
+      for (const w of r.warnings) if (!/^Esquema inesperado/.test(w)) problems.push(id + ': ' + w);
     }
     if (typeof raw.current === 'string' && ctx.byId.has(raw.current)) store.current = raw.current;
     return { store, problems };
@@ -795,21 +795,21 @@
   function parseProgress(input, ctx) {
     let doc = input;
     if (typeof input === 'string') {
-      try { doc = JSON.parse(input); } catch (e) { return { ok: false, error: 'Invalid JSON: ' + e.message, progress: null, warnings: [], unknownCodes: [] }; }
+      try { doc = JSON.parse(input); } catch (e) { return { ok: false, error: 'JSON no válido: ' + e.message, progress: null, warnings: [], unknownCodes: [] }; }
     }
-    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return { ok: false, error: 'Expected a JSON object', progress: null, warnings: [], unknownCodes: [] };
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return { ok: false, error: 'Se esperaba un objeto JSON', progress: null, warnings: [], unknownCodes: [] };
     const warnings = [];
-    if (doc.schema !== PROGRESS_SCHEMA) warnings.push('Unexpected schema "' + doc.schema + '" (expected ' + PROGRESS_SCHEMA + ')');
+    if (doc.schema !== PROGRESS_SCHEMA) warnings.push('Esquema inesperado "' + doc.schema + '" (se esperaba ' + PROGRESS_SCHEMA + ')');
     const progress = emptyProgress(doc.programId || null, doc.university);
     const pg = parsePassingGrade(doc.passingGrade);
     if (pg !== null) progress.passingGrade = pg;
-    else if (doc.passingGrade != null && doc.passingGrade !== '') warnings.push('Ignored invalid passingGrade');
+    else if (doc.passingGrade != null && doc.passingGrade !== '') warnings.push('Se ignoró un passingGrade no válido');
 
     const byCode = new Map();
     for (const e of Array.isArray(doc.completed) ? doc.completed : []) {
       const raw = e && typeof e === 'object' ? e : { code: e };
       const code = normCode(raw.code);
-      if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(code)) { warnings.push('Ignored entry with invalid code "' + raw.code + '"'); continue; }
+      if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(code)) { warnings.push('Se ignoró una entrada con código no válido "' + raw.code + '"'); continue; }
       const entry = { code };
       const g = parseGrade(raw.grade);
       if (g === null) {
@@ -819,7 +819,7 @@
         // Fail closed: keep the entry (so the user can fix it) but never count it as passed.
         entry.invalid = true;
         entry.rawGrade = String(raw.grade);
-        warnings.push('Invalid grade "' + raw.grade + '" for ' + code + ' (entry kept, not counted as passed)');
+        warnings.push('Nota no válida "' + raw.grade + '" para ' + code + ' (la entrada se conservó, pero no cuenta como aprobada)');
       } else entry.grade = g;
       if (raw.term) entry.term = String(raw.term);
       copyEntryExtras(raw, entry);
@@ -849,11 +849,11 @@
       if (!t || t.startsWith('#')) return;
       const [codeRaw, gradeRaw] = t.split(/[\s,;]+/).filter(Boolean);
       const code = normCode(codeRaw);
-      if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(code)) { errors.push({ line: i + 1, message: 'Invalid code "' + codeRaw + '"' }); return; }
+      if (!/^[A-Z]{3}[A-Z0-9]{4}$/.test(code)) { errors.push({ line: i + 1, message: 'Código no válido "' + codeRaw + '"' }); return; }
       const entry = { code };
       if (gradeRaw !== undefined) {
         const g = parseGrade(gradeRaw);
-        if (Number.isNaN(g) || g < 0 || g > 100) { errors.push({ line: i + 1, message: 'Invalid grade "' + gradeRaw + '" for ' + code }); return; }
+        if (Number.isNaN(g) || g < 0 || g > 100) { errors.push({ line: i + 1, message: 'Nota no válida "' + gradeRaw + '" para ' + code }); return; }
         entry.grade = g;
       }
       entries.push(entry);

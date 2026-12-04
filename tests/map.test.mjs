@@ -142,10 +142,10 @@ test('panelInfo: prerequisites with done flags, human-readable missing text, slo
   const info = M.panelInfo(model, target.code, { C, coreCtx, passed });
   assert.equal(info.state, 'blocked');
   assert.ok(info.prereqs.length > 0);
-  assert.match(info.missing, /^needs /);
+  assert.match(info.missing, /^requiere /);
   const thesis = M.panelInfo(model, 'IDI6000', { C, coreCtx, passed });
   assert.equal(thesis.all, true);
-  assert.match(thesis.missing, /all required courses/);
+  assert.match(thesis.missing, /todas las materias obligatorias/);
   const slot = M.panelInfo(model, [...model.cards.values()].find((c) => c.slot).code, { C, coreCtx, passed });
   assert.match(slot.slotText, /0 \/ \d+ créditos/);
   assert.equal(M.panelInfo(model, 'NOPE', { C, coreCtx, passed }), null);
@@ -306,7 +306,7 @@ test('render: selection and focus survive a re-render by code; selecting shows t
   const panel = find(m.rootEl, (n) => n.tag === 'aside')[0];
   assert.doesNotMatch(panel.className, /pm-empty/);
   assert.match(textOf(panel), /Prerrequisitos/);
-  assert.match(textOf(panel), /Bloqueada: needs /);
+  assert.match(textOf(panel), /Bloqueada: requiere /);
   card.listeners.focus[0]();
   const rootEl2 = m.dom.createElement('div');
   UI.map.render(rootEl2, m.ctx);
@@ -411,7 +411,7 @@ test('sheet: on mobile, tapping a card opens a labelled dialog sheet with state,
   assert.equal(side.attrs['aria-live'], 'off');
   const title = find(side, (n) => n.tag === 'h3')[0];
   assert.equal(side.attrs['aria-labelledby'], title.attrs.id);
-  assert.match(textOf(side), /Bloqueada: needs /);
+  assert.match(textOf(side), /Bloqueada: requiere /);
   assert.match(textOf(side), /Prerrequisitos/);
   assert.match(textOf(side), /Desbloquea/);
   assert.ok(btnByText(side, 'Marcar como aprobada') && btnByText(side, 'Detalles') && find(side, (n) => n.attrs['aria-label'] === 'Cerrar detalles').length === 1);
