@@ -90,7 +90,7 @@ test('credits heuristic: trailing integer <= 10 after a larger number is credits
 test('code without grade is failed with a reason', () => {
   const { a } = analyze('MAT0140 Cálculo Diferencial');
   assert.equal(a.counts.failed, 1);
-  assert.match(a.buckets.failed[0].reason, /grade/i);
+  assert.match(a.buckets.failed[0].reason, /nota/i);
 });
 
 test('letter grades are kept raw, flagged needsMapping, and never converted', () => {
@@ -129,7 +129,7 @@ test('matched by code and by equivalent; unmatched valid code; below passing goe
   assert.deepEqual(a.buckets.matched.map((i) => [i.row.code, i.via]), [['MAT0140', 'code'], ['LET0130', 'equivalent']]);
   assert.deepEqual(codes(a.buckets.unmatched), ['ZZZ9999']);
   assert.equal(a.buckets.failed.length, 1);
-  assert.match(a.buckets.failed[0].reason, /Below passing/);
+  assert.match(a.buckets.failed[0].reason, /Por debajo de la nota mínima/);
   assert.equal(a.passingGrade, 70);
 });
 
@@ -209,7 +209,7 @@ test('applyRecordEntries: keepExisting vs overwrite, pure, finishes through merg
 });
 
 test('summarizeRecordImport phrases the toast', () => {
-  assert.equal(C.summarizeRecordImport({ matched: 20, fuzzy: 2, unmatched: 1 }, { kept: 0 }), 'Imported 23 courses, 2 fuzzy accepted, 1 unmatched');
+  assert.equal(C.summarizeRecordImport({ matched: 20, fuzzy: 2, unmatched: 1 }, { kept: 0 }), 'Se importaron 23 materias, 2 aproximadas aceptadas, 1 sin coincidencia');
 });
 
 test('mixed junk record end to end', () => {

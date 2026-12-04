@@ -136,7 +136,7 @@
     row.needsMapping = !!row.letter;
     if (row.code && hasGrade) row.ok = true;
     else if (!row.code && hasGrade && /[A-Za-zÁÉÍÓÚáéíóúÑñ]{4}/.test(row.name || '')) row.ok = true; // name-only: fuzzy candidate
-    else { row.ok = false; row.reason = !row.code ? 'No course code found' : 'No grade found'; }
+    else { row.ok = false; row.reason = !row.code ? 'No se encontró un código de materia' : 'No se encontró una nota'; }
     return row;
   }
 
@@ -254,7 +254,7 @@
     if (i >= 0) recordParsers[i] = def; else recordParsers.push(def);
     return def;
   }
-  registerRecordParser({ id: 'generic-lines', label: 'Generic lines (tab / CSV / aligned text)', detect: detectGeneric, parse: parseGeneric });
+  registerRecordParser({ id: 'generic-lines', label: 'Líneas genéricas (tabuladores / CSV / texto alineado)', detect: detectGeneric, parse: parseGeneric });
 
   function detectRecordParser(text) {
     let best = null;
@@ -356,7 +356,7 @@
 
     const groups = new Map();
     for (const row of rows) {
-      if (!row.ok) { push('failed', row, { reason: row.reason || 'Unparseable line' }); continue; }
+      if (!row.ok) { push('failed', row, { reason: row.reason || 'Línea ilegible' }); continue; }
       const key = row.code ? 'c:' + normCode(row.code) : 'n:' + normalizeRecordName(row.name);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(row);
@@ -365,7 +365,7 @@
       const { kept, dropped } = pickAttempt(list, pg);
       if (dropped.length) retakes.push({ key: key.slice(2), kept, dropped });
       const extra = dropped.length ? { dropped } : {};
-      if (kept.grade != null && kept.grade < pg) { push('failed', kept, { reason: 'Below passing grade (' + kept.grade + ' < ' + pg + ')', failedAttempt: true, ...extra }); continue; }
+      if (kept.grade != null && kept.grade < pg) { push('failed', kept, { reason: 'Por debajo de la nota mínima (' + kept.grade + ' < ' + pg + ')', failedAttempt: true, ...extra }); continue; }
       if (kept.code) {
         const hit = courses.find((c) => normCode(c.code) === normCode(kept.code)) || courses.find((c) => ctx.equivalent(c.code, kept.code));
         if (hit) { push('matched', kept, { course: hit, via: normCode(hit.code) === normCode(kept.code) ? 'code' : 'equivalent', ...extra }); continue; }
@@ -373,7 +373,7 @@
       const candidates = kept.name ? courses.map((c) => ({ code: c.code, name: c.name, confidence: nameSimilarity(kept.name, c.name) })).filter((c) => c.confidence >= CANDIDATE_FLOOR).sort((a, b) => b.confidence - a.confidence || (a.code < b.code ? -1 : 1)).slice(0, 3) : [];
       if (candidates.length && candidates[0].confidence >= threshold) push('fuzzy', kept, { candidates, ...extra });
       else if (kept.code) push('unmatched', kept, extra);
-      else push('failed', kept, { reason: 'No course code and no similar course name', ...extra });
+      else push('failed', kept, { reason: 'Sin código de materia ni nombre de materia similar', ...extra });
     }
     for (const k of Object.keys(buckets)) buckets[k].sort((a, b) => a.row.line - b.row.line);
     const counts = Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, v.length]));
@@ -459,10 +459,10 @@
 
   function summarizeRecordImport(counts, stats) {
     const n = (counts.matched || 0) + (counts.fuzzy || 0) + (counts.unmatched || 0);
-    const parts = ['Imported ' + n + ' course' + (n === 1 ? '' : 's')];
-    if (counts.fuzzy) parts.push(counts.fuzzy + ' fuzzy accepted');
-    if (counts.unmatched) parts.push(counts.unmatched + ' unmatched');
-    if (stats && stats.kept) parts.push(stats.kept + ' kept as already saved');
+    const parts = [n === 1 ? 'Se importó 1 materia' : 'Se importaron ' + n + ' materias'];
+    if (counts.fuzzy) parts.push(counts.fuzzy + (counts.fuzzy === 1 ? ' aproximada aceptada' : ' aproximadas aceptadas'));
+    if (counts.unmatched) parts.push(counts.unmatched + ' sin coincidencia');
+    if (stats && stats.kept) parts.push(stats.kept + (stats.kept === 1 ? ' se conservó como ya estaba guardada' : ' se conservaron como ya estaban guardadas'));
     return parts.join(', ');
   }
 
