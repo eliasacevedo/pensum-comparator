@@ -138,5 +138,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 
 - 2026-12-03: history rewritten (author email → personal) before publishing to GitHub; commit hashes cited above are pre-rewrite — see odd/reviews/commit-hash-map.md.
 
+- Layout/T11/T12 reviews (2026-12-04): full range exceeded lens budget; reviewed in 6 slices, 5 APPROVED + acknowledged, 1 escalated (R3-stale-import-button-label: untested Overview button, fixed a36bd03). Follow-up fixes: plural phrase, formatDate month rollover, vacuous i18n test. Findings: odd/reviews/2026-12-04-advisory-findings.md.
+
 ## Next step
 Product-owner inputs above. Delivery (push, PR strategy for the ~2k-line chain) is the user's decision; nothing has been pushed.
