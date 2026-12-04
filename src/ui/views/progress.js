@@ -27,7 +27,7 @@
     function setPassed(code, on) {
       C.setPassed(doc(), ctx, code, on);
       const byExam = on ? [] : examIdsFor(code);
-      if (byExam.length) state.message = { kind: '', text: C.displayCode(code) + ' is still credited by exam ' + byExam.join(', ') + '. Unmark the exam in the Exams tab to remove it.' };
+      if (byExam.length) state.message = { kind: '', text: C.displayCode(code) + ' sigue acreditada por el examen ' + byExam.join(', ') + '. Desmarca el examen en la pestaña Exámenes para quitarla.' };
       commit();
     }
     function setGrade(code, value) {
@@ -55,15 +55,15 @@
       const d = doc();
       return h('div', { class: 'card' },
         h('div', { class: 'stats' },
-          h('div', { class: 'stat' }, h('b', {}, st.credits.passed + ' / ' + st.credits.total), 'credits passed'),
-          h('div', { class: 'stat' }, h('b', {}, pct + '%'), 'of the program'),
-          h('div', { class: 'stat' }, h('b', {}, sem.done + ' / ' + sem.total), 'semesters completed'),
-          h('div', { class: 'stat' }, h('b', {}, st.available.length), 'courses available now')),
+          h('div', { class: 'stat' }, h('b', {}, st.credits.passed + ' / ' + st.credits.total), 'créditos aprobados'),
+          h('div', { class: 'stat' }, h('b', {}, pct + '%'), 'de la carrera'),
+          h('div', { class: 'stat' }, h('b', {}, sem.done + ' / ' + sem.total), 'semestres completados'),
+          h('div', { class: 'stat' }, h('b', {}, st.available.length), 'materias disponibles ahora')),
         h('div', { class: 'bar', style: 'margin:.75rem 0' }, h('span', { style: 'width:' + pct + '%' })),
         h('div', { class: 'row' },
-          h('label', {}, 'Passing grade ', h('input', { type: 'number', class: 'grade', min: 0, max: 100, value: d.passingGrade, onchange: (e) => { const v = C.parsePassingGrade(e.target.value); d.passingGrade = v === null ? C.DEFAULT_PASSING_GRADE : v; commit(); } })),
-          h('span', { class: 'muted' }, 'Courses without a grade count as passed; grades below the passing grade do not.')),
-        st.assumedCredits.length ? h('p', { class: 'muted' }, 'Credits assumed as ' + C.ASSUMED_OTHER_CREDITS + ' for unknown courses: ' + st.assumedCredits.join(', ')) : null);
+          h('label', {}, 'Nota mínima de aprobación ', h('input', { type: 'number', class: 'grade', min: 0, max: 100, value: d.passingGrade, onchange: (e) => { const v = C.parsePassingGrade(e.target.value); d.passingGrade = v === null ? C.DEFAULT_PASSING_GRADE : v; commit(); } })),
+          h('span', { class: 'muted' }, 'Las materias sin nota cuentan como aprobadas; las notas por debajo de la nota mínima no.')),
+        st.assumedCredits.length ? h('p', { class: 'muted' }, 'Créditos supuestos (' + C.ASSUMED_OTHER_CREDITS + ') para materias desconocidas: ' + st.assumedCredits.join(', ')) : null);
     }
 
     function availableCard(st) {
@@ -73,17 +73,17 @@
       const sections = ['critical', 'high', 'medium', 'terminal'].filter((t) => byTier[t]).map((t) => h('div', {},
         h('div', { class: 'tier-title' }, TIER_LABEL[t] + ' (' + byTier[t].length + ')'),
         h('table', { class: 'tier-table' }, h('tbody', {}, byTier[t].map((r) => h('tr', { class: 'clickable' + (vs.highlight === r.code ? ' hl' : ''), onclick: (e) => { if (e.target.closest('button')) return; vs.highlight = vs.highlight === r.code ? null : r.code; render(); } },
-          h('td', {}, h('button', { class: 'star' + (d.interested.includes(r.code) ? ' on' : ''), title: 'Mark as interested', 'aria-label': 'Toggle interested for ' + r.code, onclick: () => toggleInterest(r.code) }, d.interested.includes(r.code) ? '★' : '☆')),
+          h('td', {}, h('button', { class: 'star' + (d.interested.includes(r.code) ? ' on' : ''), title: 'Marcar como de interés', 'aria-label': 'Alternar de interés para ' + r.code, onclick: () => toggleInterest(r.code) }, d.interested.includes(r.code) ? '★' : '☆')),
           h('td', {}, h('b', {}, r.course.displayCode)),
           h('td', { title: r.course.name }, r.course.name),
           h('td', {}, h('span', { class: 'badge ' + r.tier }, TIER_LABEL[r.tier])),
-          h('td', { class: 'num hide-sm', title: 'Distinct transitive descendants' }, 'unlocks ' + r.score),
-          h('td', { class: 'num hide-sm', title: 'Direct children' }, r.children + ' direct'),
+          h('td', { class: 'num hide-sm', title: 'Materias distintas que desbloquea, directa o indirectamente' }, 'desbloquea ' + r.score),
+          h('td', { class: 'num hide-sm', title: 'Materias que dependen directamente de ella' }, r.children + (r.children === 1 ? ' directa' : ' directas')),
           h('td', { class: 'num' }, r.course.credits + ' cr'),
-          h('td', { class: 'num hide-sm' }, typeof r.course.semester === 'number' ? 'sem ' + r.course.semester : r.course.kind)))))));
-      return h('div', { class: 'card' }, h('h2', {}, 'Available now'),
-        h('p', { class: 'muted' }, 'Sorted by importance (how many courses depend on it, directly or not). Click a course to highlight what it unlocks; use the star to mark it for section planning.'),
-        st.available.length ? sections : h('p', {}, 'Nothing available yet. Mark some courses as passed below.'),
+          h('td', { class: 'num hide-sm' }, typeof r.course.semester === 'number' ? 'sem. ' + r.course.semester : UI.label(UI.KIND_LABEL, r.course.kind))))))));
+      return h('div', { class: 'card' }, h('h2', {}, 'Disponibles ahora'),
+        h('p', { class: 'muted' }, 'Ordenadas por importancia (cuántas materias dependen de ella, directa o indirectamente). Haz clic en una materia para resaltar lo que desbloquea; usa la estrella para marcarla para la planificación de secciones.'),
+        st.available.length ? sections : h('p', {}, 'Aún no hay materias disponibles. Marca algunas materias como aprobadas más abajo.'),
         highlightPanel(st));
     }
 
@@ -91,12 +91,12 @@
       if (!vs.highlight) return null;
       const desc = C.descendantsOf(ctx, store.current, vs.highlight);
       const names = desc.map((c) => { const r = st.rows.find((x) => x.code === c); return r ? r.course.displayCode + ' ' + r.course.name : c; });
-      return h('div', { class: 'msg ok' }, vs.highlight + ' unlocks ' + desc.length + ' course(s):', h('ul', {}, names.map((n) => h('li', {}, n))));
+      return h('div', { class: 'msg ok' }, vs.highlight + ' desbloquea ' + UI.plural(desc.length, 'materia') + (desc.length ? ':' : '.'), h('ul', {}, names.map((n) => h('li', {}, n))));
     }
 
     function blockedCard(st) {
       return h('div', { class: 'card' }, h('details', { open: vs.showBlocked, ontoggle: (e) => { vs.showBlocked = e.target.open; } },
-        h('summary', {}, 'Blocked (' + st.blocked.length + ')'),
+        h('summary', {}, 'Bloqueadas (' + st.blocked.length + ')'),
         h('table', {}, h('tbody', {}, st.blocked.map((r) => h('tr', { class: 'blocked' },
           h('td', {}, h('b', {}, r.course.displayCode)), h('td', {}, r.course.name),
           h('td', {}, C.formatMissing(r.missingGroups, r.missingAll)), h('td', { class: 'num' }, r.course.credits + ' cr')))))));
@@ -104,11 +104,11 @@
 
     function slotsCard(st) {
       if (!st.slots.length) return null;
-      return h('div', { class: 'card' }, h('h2', {}, 'Elective slots'),
+      return h('div', { class: 'card' }, h('h2', {}, 'Cupos de electivas'),
         st.slots.map((s) => h('div', { class: 'slot' },
-          h('div', { class: 'row' }, h('b', {}, s.name), h('span', { class: 'muted' }, s.slotType + ' · ' + s.filled + ' / ' + s.total + ' credits' + (s.courses.length ? ' (' + s.courses.join(', ') + ')' : ''))),
+          h('div', { class: 'row' }, h('b', {}, s.name), h('span', { class: 'muted' }, UI.label(UI.SLOT_TYPE_LABEL, s.slotType) + ' · ' + s.filled + ' / ' + s.total + ' créditos' + (s.courses.length ? ' (' + s.courses.join(', ') + ')' : ''))),
           h('div', { class: 'bar' }, h('span', { style: 'width:' + (s.total ? (s.filled / s.total) * 100 : 0) + '%' })))),
-        h('p', { class: 'muted' }, 'Language slots are filled by passed courses from the electives table below; other-department slots by any passed course that is not part of this program.'));
+        h('p', { class: 'muted' }, 'Los cupos de idiomas se llenan con materias aprobadas de la tabla de electivas que aparece más abajo; los cupos de otro departamento, con cualquier materia aprobada que no forme parte de esta carrera.'));
     }
 
     function courseRow(r, hlSet) {
@@ -119,41 +119,41 @@
       const via = r.status === 'passed' && !e ? doc().completed.filter((x) => ctx.equivalent(x.code, c.code)).map((x) => x.code) : [];
       const byExam = r.status === 'passed' && !e ? examIdsFor(c.code) : [];
       return h('tr', { class: r.status + (vs.highlight === c.code || hlSet.has(c.code) ? ' hl' : '') },
-        h('td', {}, h('input', { type: 'checkbox', checked: r.status === 'passed', 'aria-label': 'Passed ' + c.displayCode, onchange: (ev) => setPassed(c.code, ev.target.checked) })),
+        h('td', {}, h('input', { type: 'checkbox', checked: r.status === 'passed', 'aria-label': 'Aprobada ' + c.displayCode, onchange: (ev) => setPassed(c.code, ev.target.checked) })),
         h('td', {}, h('b', {}, c.displayCode)),
         h('td', {}, c.name, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null,
-          via.length ? h('div', { class: 'muted' }, 'passed via ' + via.map(C.displayCode).join(', ')) : null,
-          byExam.length ? h('div', { class: 'muted' }, 'credited by exam ' + byExam.join(', ')) : null,
-          r.status === 'passed' && !r.credited ? h('div', { class: 'muted' }, 'credit counted on another course (shared equivalent)') : null),
+          via.length ? h('div', { class: 'muted' }, 'aprobada mediante ' + via.map(C.displayCode).join(', ')) : null,
+          byExam.length ? h('div', { class: 'muted' }, 'acreditada por el examen ' + byExam.join(', ')) : null,
+          r.status === 'passed' && !r.credited ? h('div', { class: 'muted' }, 'crédito contado en otra materia (equivalente compartido)') : null),
         h('td', { class: 'num' }, c.credits),
-        h('td', {}, h('input', { type: 'number', class: 'grade', min: 0, max: 100, placeholder: 'grade', value: e && e.grade != null ? e.grade : e && e.invalid && e.rawGrade != null ? e.rawGrade : '', 'aria-label': 'Grade ' + c.displayCode, onchange: (ev) => setGrade(c.code, ev.target.value) }),
-          failed ? h('span', { class: 'badge bad', style: 'margin-left:.4rem' }, e.invalid ? 'invalid grade' : 'below ' + doc().passingGrade) : null),
-        h('td', {}, h('span', { class: 'badge ' + (r.status === 'passed' ? 'ok' : r.status === 'available' ? 'medium' : 'terminal') }, r.status)),
-        h('td', { class: 'hide-sm' }, r.score ? h('span', { class: 'badge ' + r.tier, title: 'unlocks ' + r.score }, r.score) : ''),
-        h('td', {}, h('button', { class: 'btn', onclick: () => { vs.highlight = vs.highlight === c.code ? null : c.code; render(); } }, 'Unlocks')));
+        h('td', {}, h('input', { type: 'number', class: 'grade', min: 0, max: 100, placeholder: 'nota', value: e && e.grade != null ? e.grade : e && e.invalid && e.rawGrade != null ? e.rawGrade : '', 'aria-label': 'Nota ' + c.displayCode, onchange: (ev) => setGrade(c.code, ev.target.value) }),
+          failed ? h('span', { class: 'badge bad', style: 'margin-left:.4rem' }, e.invalid ? 'nota no válida' : 'por debajo de ' + doc().passingGrade) : null),
+        h('td', {}, h('span', { class: 'badge ' + (r.status === 'passed' ? 'ok' : r.status === 'available' ? 'medium' : 'terminal') }, UI.label(UI.STATUS_LABEL, r.status))),
+        h('td', { class: 'hide-sm' }, r.score ? h('span', { class: 'badge ' + r.tier, title: 'desbloquea ' + r.score }, r.score) : ''),
+        h('td', {}, h('button', { class: 'btn', onclick: () => { vs.highlight = vs.highlight === c.code ? null : c.code; render(); } }, 'Desbloquea')));
     }
 
     function pensumCard(st) {
       const hlSet = new Set(vs.highlight ? C.descendantsOf(ctx, store.current, vs.highlight) : []);
       const groups = new Map();
       for (const r of st.rows) {
-        const k = r.course.kind === 'elective' ? 'Electives' : typeof r.course.semester === 'number' ? 'Semester ' + r.course.semester : 'Thesis';
+        const k = r.course.kind === 'elective' ? 'Electivas' : typeof r.course.semester === 'number' ? 'Semestre ' + r.course.semester : 'Tesis';
         if (!groups.has(k)) groups.set(k, []);
         groups.get(k).push(r);
       }
-      const order = (k) => (k === 'Electives' ? 98 : k === 'Thesis' ? 99 : Number(k.split(' ')[1]));
-      return h('div', { class: 'card' }, h('h2', {}, 'Full pensum'),
-        [...groups.keys()].sort((a, b) => order(a) - order(b)).map((k) => h('details', { open: k !== 'Electives' },
-          h('summary', {}, k + ' (' + groups.get(k).filter((r) => r.status === 'passed').length + ' / ' + groups.get(k).length + ' passed)'),
-          h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Done'), h('th', {}, 'Code'), h('th', {}, 'Course'), h('th', { class: 'num' }, 'Cr'), h('th', {}, 'Grade'), h('th', {}, 'Status'), h('th', { class: 'hide-sm' }, 'Unlocks'), h('th', {}, ''))),
+      const order = (k) => (k === 'Electivas' ? 98 : k === 'Tesis' ? 99 : Number(k.split(' ')[1]));
+      return h('div', { class: 'card' }, h('h2', {}, 'Pensum completo'),
+        [...groups.keys()].sort((a, b) => order(a) - order(b)).map((k) => h('details', { open: k !== 'Electivas' },
+          h('summary', {}, k + ' (' + groups.get(k).filter((r) => r.status === 'passed').length + ' / ' + groups.get(k).length + ' aprobadas)'),
+          h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Hecha'), h('th', {}, 'Código'), h('th', {}, 'Materia'), h('th', { class: 'num' }, 'Cr'), h('th', {}, 'Nota'), h('th', {}, 'Estado'), h('th', { class: 'hide-sm' }, 'Desbloquea'), h('th', {}, ''))),
             h('tbody', {}, groups.get(k).map((r) => courseRow(r, hlSet)))))));
     }
 
     function warningsCard() {
       const w = program().courses.filter((c) => c.warnings && c.warnings.length);
       if (!w.length) return null;
-      return h('details', { class: 'muted' }, h('summary', {}, 'Data notes (' + w.length + ')'),
-        h('ul', {}, w.map((c) => h('li', {}, c.displayCode + ' (prerequisites "' + c.prereqRaw + '"): ' + c.warnings.join('; ')))));
+      return h('details', { class: 'muted' }, h('summary', {}, 'Notas de datos (' + w.length + ')'),
+        h('ul', {}, w.map((c) => h('li', {}, c.displayCode + ' (prerrequisitos "' + c.prereqRaw + '"): ' + c.warnings.join('; ')))));
     }
 
     function progressTab() {

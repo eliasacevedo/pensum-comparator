@@ -77,32 +77,32 @@ test('app boots in a fake DOM and renders Overview first, then Plan, Sections an
   const { app, ctx, store: st, render } = boot();
   assert.equal(ctx.state.view, 'progress');
   assert.match(textOf(app), /Comparador de pensums/);
-  assert.match(textOf(app), /Available now/);
-  assert.match(textOf(app), /Full pensum/);
+  assert.match(textOf(app), /Disponibles ahora/);
+  assert.match(textOf(app), /Pensum completo/);
   // fresh LEMF/LEMI student has available courses
   assert.ok(find(app, (n) => n.tag === 'tr' && /clickable/.test(n.className)).length > 0);
   st.docs[st.current] = { ...st.docs[st.current], completed: [{ code: 'IDI0230', grade: 85 }] };
   render();
   ctx.navigate('sections');
-  assert.match(textOf(app), /converter for the real UASD offering will come later/);
+  assert.match(textOf(app), /conversor para la oferta real de la UASD/);
   ctx.navigate('convalidation');
-  assert.match(textOf(app), /required credits convalidated/);
-  assert.match(textOf(app), /Available in/);
+  assert.match(textOf(app), /créditos obligatorios convalidados/);
+  assert.match(textOf(app), /Disponibles en/);
 });
 
 test('grade changes drive status and credits: a passing grade unlocks dependants, a failing one does not', () => {
   const b = boot();
   b.ctx.navigate('progress');
-  const gradeInput = (code) => find(b.app, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Grade ' + code)[0];
+  const gradeInput = (code) => find(b.app, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Nota ' + code)[0];
   b.change(gradeInput('IDI-0230'), { value: '85' });
-  assert.match(textOf(b.app), /Available now/);
+  assert.match(textOf(b.app), /Disponibles ahora/);
   assert.equal(b.store.docs[b.store.current].completed[0].grade, 85);
-  assert.match(textOf(b.app), /\b6 \/ \d+\s*credits passed/);
+  assert.match(textOf(b.app), /\b6 \/ \d+\s*créditos aprobados/);
   b.change(gradeInput('IDI-0230'), { value: '40' });
   const row = find(b.app, (n) => n.tag === 'tr' && /^(passed|available|blocked)/.test(n.className) && /IDI-0230/.test(textOf(n)))[0];
   assert.doesNotMatch(row.className, /passed/);
-  assert.match(textOf(row), /below 70/);
-  assert.match(textOf(b.app), /\b0 \/ \d+\s*credits passed/);
+  assert.match(textOf(row), /por debajo de 70/);
+  assert.match(textOf(b.app), /\b0 \/ \d+\s*créditos aprobados/);
   b.change(gradeInput('IDI-0230'), { value: 'abc' });
   assert.match(textOf(b.app), /Grade must be a number from 0 to 100/);
   assert.equal(b.store.docs[b.store.current].completed[0].grade, 40);
@@ -122,7 +122,7 @@ test('passing grade: empty/invalid input falls back to 70 (never 0/NaN), in Prog
   b.ctx.navigate('convalidation');
   b.change(passing(), { value: '' });
   assert.equal(b.ctx.viewState('convalidation').passing, null);
-  assert.match(textOf(b.app), /required credits convalidated/);
+  assert.match(textOf(b.app), /créditos obligatorios convalidados/);
 });
 
 test('Done checkbox reflects passes through equivalents and unchecking clears them', () => {
@@ -130,9 +130,9 @@ test('Done checkbox reflects passes through equivalents and unchecking clears th
   b.store.current = 'P-LEMI';
   b.store.docs['P-LEMI'] = { ...b.store.docs['P-LEMI'] || {}, schema: 'pensum-comparator/progress@1', programId: 'P-LEMI', passingGrade: 70, completed: [{ code: 'OSI0310' }], plan: { term: null, sections: [] }, interested: [] };
   b.render();
-  const box = () => find(b.app, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Passed DOP-1000')[0];
+  const box = () => find(b.app, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Aprobada DOP-1000')[0];
   assert.equal(box().checked, true);
-  assert.match(textOf(b.app), /passed via OSI-0310/);
+  assert.match(textOf(b.app), /aprobada mediante OSI-0310/);
   b.change(box(), { checked: false });
   assert.equal(JSON.stringify(b.store.docs['P-LEMI'].completed), '[]');
   assert.ok(!box().checked);
@@ -141,7 +141,7 @@ test('Done checkbox reflects passes through equivalents and unchecking clears th
 test('corrupted localStorage never bricks the app: banner with reset, app still renders', () => {
   for (const raw of ['{not json', '"str"', '[]', '{"docs":{"P-LEMI":{"completed":"x","interested":3,"plan":{"sections":1}},"P-GONE":1},"current":"nope"}']) {
     const b = boot({ [STORE_KEY]: raw });
-    assert.match(textOf(b.app), /Available now/, raw);
+    assert.match(textOf(b.app), /Disponibles ahora/, raw);
     assert.match(textOf(b.app), /datos guardados no se pudieron leer o no eran válidos/, raw);
     assert.ok(b.button(b.app, 'Restablecer datos guardados'), raw);
     // the raw v1 text is never lost: kept as a .corrupt-<ts> copy, or as the .v1-backup of a migrated store
@@ -212,18 +212,18 @@ test('Sections: choose, conflict display, week grid, and an empty-meetings plan 
   ]);
   b.ctx.viewState('sections').showAllSections = true;
   b.ctx.navigate('sections');
-  assert.match(textOf(b.app), /3 valid sections/);
-  const choose = () => find(b.app, (n) => n.tag === 'button' && textOf(n).trim() === 'Choose');
+  assert.match(textOf(b.app), /3 secciones válidas/);
+  const choose = () => find(b.app, (n) => n.tag === 'button' && textOf(n).trim() === 'Elegir');
   assert.equal(choose().length, 3);
   b.click(choose()[0]);
   b.click(choose()[0]);
-  assert.match(textOf(b.app), /1 conflict\(s\)/);
-  assert.match(textOf(b.app), /overlap on LU 09:00-10:00/);
+  assert.match(textOf(b.app), /1 choque de horario/);
+  assert.match(textOf(b.app), /coinciden el LU 09:00-10:00/);
   assert.ok(find(b.app, (n) => /\bblock\b/.test(n.className)).length >= 2);
   // plan with only a section that has no meetings: no NaN/Infinity layout, clear message
   b.store.docs['P-LEMI'].plan.sections = [{ courseCode: 'FIL0110', section: '01' }];
   b.render();
-  assert.match(textOf(b.app), /no meeting times/);
+  assert.match(textOf(b.app), /no tienen horario/);
   assert.equal(find(b.app, (n) => /grid-wrap/.test(n.className)).length, 0);
 });
 
@@ -236,7 +236,7 @@ test('extension points: a module can add a view and a Data action without touchi
   UI.registerDataAction({ id: 'extra-action', label: 'Do extra', order: 5, run: (ctx) => { ran = ctx; } });
   b.render();
   const tabs = find(b.app, (n) => n.attrs && n.attrs.role === 'tab').map((n) => textOf(n).trim());
-  assert.equal(tabs.join(','), 'Resumen,Extra,Mapa,Plan,Sections,Exams,Convalidation');
+  assert.equal(tabs.join(','), 'Resumen,Extra,Mapa,Plan,Secciones,Exams,Convalidación');
   assert.ok(b.button(b.app, 'Do extra'));
   assert.equal(find(b.app, (n) => n.tag === 'button' && /^(Do extra|Importar progreso|Exportar progreso|Restablecer progreso)$/.test(textOf(n).trim())).map((n) => textOf(n).trim()).join(), 'Do extra,Importar progreso,Exportar progreso,Restablecer progreso');
   b.click(b.button(b.app, 'Do extra'));
@@ -323,7 +323,7 @@ test('exams reach the shell status: a passed exam unlocks dependants and counts 
   assert.ok(dependants.some((r) => r.status === 'available' || r.status === 'passed'));
   // the progress view shows where the pass came from
   b.ctx.navigate('progress');
-  assert.match(textOf(b.app), /credited by exam ex-en/);
+  assert.match(textOf(b.app), /acreditada por el examen ex-en/);
   // average: only the graded real entry counts
   const avg = b.ctx.C.averageGrade(b.ctx.program(), { ...b.ctx.doc(), completed: b.ctx.completed() }, { ctx: b.ctx.core });
   assert.equal(avg.count, 1);
@@ -339,10 +339,10 @@ test('unmarking a course credited by an exam says so instead of silently doing n
   const b = lemiBoot(examsStorage(examDef()));
   b.ctx.update(() => { b.ctx.C.setExamPassed(b.ctx.doc('P-LEMI'), 'ex-en', {}); });
   b.ctx.navigate('progress');
-  const box = find(b.app, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Passed IDI-0240')[0];
+  const box = find(b.app, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Aprobada IDI-0240')[0];
   assert.equal(box.checked, true);
   b.change(box, { checked: false });
-  assert.match(textOf(b.app), /still credited by exam ex-en/);
+  assert.match(textOf(b.app), /sigue acreditada por el examen ex-en/);
 });
 
 test('convalidation "saved progress" source includes exam-granted courses', () => {
@@ -352,7 +352,7 @@ test('convalidation "saved progress" source includes exam-granted courses', () =
   const cv = b.ctx.viewState('convalidation');
   cv.sourceId = 'P-LEMI'; cv.targetId = 'P-PSIC'; cv.mode = 'current';
   b.render();
-  assert.match(textOf(b.app), /Use saved progress of the source program \(1 courses\)/);
+  assert.match(textOf(b.app), /Usar el progreso guardado de la carrera de origen \(1 materia\)/);
 });
 
 test('reload round trip: exams[] and entry fields (credits, via, source, recordCode, term, rawGrade) survive', () => {
@@ -443,13 +443,13 @@ test('render guard: a throwing header, banner or tab bar never blanks the page',
   UI.programPicker = () => { throw new Error('picker boom'); };
   b.render();
   assert.match(textOf(b.app), /Comparador de pensums/);
-  assert.match(textOf(b.app), /Available now/); // the view still renders
+  assert.match(textOf(b.app), /Disponibles ahora/); // the view still renders
   UI.programPicker = picker;
   // a malformed banner (list is not an array) must not take the page down either
   b.ctx.addBanner({ id: 'bad', kind: 'bad', text: 'broken banner', list: { length: 1 } });
   b.render();
   assert.match(textOf(b.app), /No se pudieron mostrar los avisos/);
-  assert.match(textOf(b.app), /Available now/);
+  assert.match(textOf(b.app), /Disponibles ahora/);
   assert.ok(b.button(b.app, 'Restablecer datos guardados'));
   b.ctx.removeBanner('bad');
   b.render();

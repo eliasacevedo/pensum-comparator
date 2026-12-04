@@ -27,10 +27,10 @@
       const data = sectionsData();
       const d = doc();
       const st = status();
-      const body = [h('div', { class: 'msg' }, 'Section offerings are loaded from a generic JSON file (schema ' + C.SECTIONS_SCHEMA + '). A converter for the real UASD offering will come later.')];
-      body.push(h('div', { class: 'card' }, h('h2', {}, 'Load sections'), sectionsLoader(), msgBox(vs.sectionsMsg),
-        data ? h('p', { class: 'muted' }, data.sections.length + ' valid sections' + (data.term ? ' for ' + data.term : '') + (data.errors.length ? ', ' + data.errors.length + ' rows with errors' : '') + '.') : null,
-        data && data.errors.length ? h('details', {}, h('summary', {}, 'Row errors'), h('ul', {}, data.errors.slice(0, 50).map((e) => h('li', {}, (e.row == null ? '' : 'Row ' + e.row + ': ') + e.message)))) : null));
+      const body = [h('div', { class: 'msg' }, 'La oferta de secciones se carga desde un archivo JSON genérico (esquema ' + C.SECTIONS_SCHEMA + '). Más adelante habrá un conversor para la oferta real de la UASD.')];
+      body.push(h('div', { class: 'card' }, h('h2', {}, 'Cargar secciones'), sectionsLoader(), msgBox(vs.sectionsMsg),
+        data ? h('p', { class: 'muted' }, UI.plural(data.sections.length, 'sección válida', 'secciones válidas') + (data.term ? ' para ' + data.term : '') + (data.errors.length ? ', ' + UI.plural(data.errors.length, 'fila con errores', 'filas con errores') : '') + '.') : null,
+        data && data.errors.length ? h('details', {}, h('summary', {}, 'Errores de filas'), h('ul', {}, data.errors.slice(0, 50).map((e) => h('li', {}, (e.row == null ? '' : 'Fila ' + e.row + ': ') + e.message)))) : null));
       if (!data || !data.sections.length) return h('div', {}, body);
 
       const avail = new Map(st.available.map((r) => [r.code, r]));
@@ -50,26 +50,26 @@
       const conflictIds = new Set(conflicts.flatMap((c) => [c.a, c.b]));
       const credits = C.planCredits(ctx, chosen);
 
-      body.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { style: 'margin:0' }, 'Choose sections'),
-        h('label', {}, h('input', { type: 'checkbox', checked: vs.showAllSections, onchange: (e) => { vs.showAllSections = e.target.checked; render(); } }), ' Show all courses (not just interested + available)')),
-        !byCourse.size ? h('p', {}, 'No sections match your interested + available courses. Star courses in the Plan tab, or show all courses.') : null,
+      body.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { style: 'margin:0' }, 'Elegir secciones'),
+        h('label', {}, h('input', { type: 'checkbox', checked: vs.showAllSections, onchange: (e) => { vs.showAllSections = e.target.checked; render(); } }), ' Mostrar todas las materias (no solo las de interés y disponibles)')),
+        !byCourse.size ? h('p', {}, 'Ninguna sección coincide con tus materias de interés y disponibles. Marca materias con la estrella en la pestaña Plan, o muestra todas las materias.') : null,
         [...byCourse.entries()].map(([code, list]) => {
           const info = ctx.courseInfo(code);
-          return h('div', {}, h('div', { class: 'tier-title' }, C.displayCode(code) + (info ? ' ' + info.name + ' (' + info.credits + ' cr)' : ' (unknown course)')),
+          return h('div', {}, h('div', { class: 'tier-title' }, C.displayCode(code) + (info ? ' ' + info.name + ' (' + info.credits + ' cr)' : ' (materia desconocida)')),
             list.map((s) => h('div', { class: 'sec' + (chosenIds.has(s.id) ? ' chosen' : '') },
-              h('button', { class: 'btn' + (chosenIds.has(s.id) ? ' primary' : ''), onclick: () => toggleSection(s) }, chosenIds.has(s.id) ? 'Chosen' : 'Choose'),
-              h('b', {}, 'Sec ' + s.section), h('span', {}, s.meetings.map((m) => m.day + ' ' + m.start + '-' + m.end).join(', ')),
-              h('span', { class: 'muted' }, [s.professor, s.campus, s.modality, s.capacity != null ? 'cap ' + s.capacity : '', s.nrc ? 'NRC ' + s.nrc : ''].filter(Boolean).join(' · ')))));
+              h('button', { class: 'btn' + (chosenIds.has(s.id) ? ' primary' : ''), onclick: () => toggleSection(s) }, chosenIds.has(s.id) ? 'Elegida' : 'Elegir'),
+              h('b', {}, 'Secc. ' + s.section), h('span', {}, s.meetings.map((m) => m.day + ' ' + m.start + '-' + m.end).join(', ')),
+              h('span', { class: 'muted' }, [s.professor, s.campus, s.modality, s.capacity != null ? 'cupo ' + s.capacity : '', s.nrc ? 'NRC ' + s.nrc : ''].filter(Boolean).join(' · ')))));
         })));
 
-      body.push(h('div', { class: 'card' }, h('h2', {}, 'Weekly plan'),
-        h('div', { class: 'row' }, h('span', { class: 'badge ' + (conflicts.length ? 'bad' : 'ok') }, conflicts.length ? conflicts.length + ' conflict(s)' : 'No conflicts'),
-          h('b', {}, credits.credits + ' credits'), h('span', { class: 'muted' }, chosen.length + ' section(s)' + (credits.unknown.length ? ', unknown credits for ' + credits.unknown.join(', ') : '')),
+      body.push(h('div', { class: 'card' }, h('h2', {}, 'Plan semanal'),
+        h('div', { class: 'row' }, h('span', { class: 'badge ' + (conflicts.length ? 'bad' : 'ok') }, conflicts.length ? UI.plural(conflicts.length, 'choque de horario', 'choques de horario') : 'Sin choques de horario'),
+          h('b', {}, credits.credits + ' créditos'), h('span', { class: 'muted' }, UI.plural(chosen.length, 'sección', 'secciones') + (credits.unknown.length ? ', créditos desconocidos para ' + credits.unknown.join(', ') : '')),
           h('span', { class: 'spacer' }),
-          h('button', { class: 'btn', onclick: () => { d.plan.term = data.term || d.plan.term; saveStore(); download('plan-' + store.current + '.json', d); } }, 'Export plan')),
-        conflicts.length ? h('ul', {}, conflicts.map((c) => h('li', {}, c.courseA + ' and ' + c.courseB + ' overlap on ' + c.day + ' ' + c.start + '-' + c.end))) : null,
+          h('button', { class: 'btn', onclick: () => { d.plan.term = data.term || d.plan.term; saveStore(); download('plan-' + store.current + '.json', d); } }, 'Exportar plan')),
+        conflicts.length ? h('ul', {}, conflicts.map((c) => h('li', {}, c.courseA + ' y ' + c.courseB + ' coinciden el ' + c.day + ' ' + c.start + '-' + c.end))) : null,
         weekGrid(chosen, conflictIds),
-        d.plan.sections.length !== chosen.length ? h('p', { class: 'muted' }, (d.plan.sections.length - chosen.length) + ' saved section(s) are not in the loaded file.') : null));
+        d.plan.sections.length !== chosen.length ? h('p', { class: 'muted' }, (d.plan.sections.length - chosen.length === 1 ? '1 sección guardada no está en el archivo cargado.' : (d.plan.sections.length - chosen.length) + ' secciones guardadas no están en el archivo cargado.')) : null));
       return h('div', {}, body);
     }
 
@@ -86,25 +86,25 @@
     }
 
     function sectionsLoader() {
-      const ta = h('textarea', { 'aria-label': 'Sections JSON', placeholder: 'Paste sections JSON here' });
+      const ta = h('textarea', { 'aria-label': 'JSON de secciones', placeholder: 'Pega aquí el JSON de secciones' });
       const load = (text) => {
         const r = C.normalizeSections(text);
-        if (!r.sections.length && r.errors.length) { vs.sectionsMsg = { kind: 'bad', text: 'Could not load sections.', list: r.errors.map((e) => e.message) }; return render(); }
+        if (!r.sections.length && r.errors.length) { vs.sectionsMsg = { kind: 'bad', text: 'No se pudieron cargar las secciones.', list: r.errors.map((e) => e.message) }; return render(); }
         try { ui.state.sectionsRaw = JSON.parse(text); } catch (_) { return; }
-        vs.sectionsMsg = { kind: r.errors.length ? '' : 'ok', text: 'Loaded ' + r.sections.length + ' sections.', list: [...r.warnings, ...r.errors.map((e) => 'Row ' + e.row + ': ' + e.message)] };
+        vs.sectionsMsg = { kind: r.errors.length ? '' : 'ok', text: 'Se cargaron ' + UI.plural(r.sections.length, 'sección', 'secciones') + '.', list: [...r.warnings, ...r.errors.map((e) => 'Fila ' + e.row + ': ' + e.message)] };
         commit(); // persists the loaded sections too
       };
       return h('div', {},
-        h('div', { class: 'row' }, h('input', { type: 'file', 'aria-label': 'Sections file', accept: '.json,application/json', onchange: async (e) => { if (e.target.files[0]) load(await readFile(e.target.files[0])); } }),
-          ui.state.sectionsRaw ? h('button', { class: 'btn danger', onclick: () => { ui.state.sectionsRaw = null; vs.sectionsMsg = null; commit(); } }, 'Clear loaded sections') : null),
-        ta, h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'btn primary', onclick: () => load(ta.value) }, 'Load pasted JSON')));
+        h('div', { class: 'row' }, h('input', { type: 'file', 'aria-label': 'Archivo de secciones', accept: '.json,application/json', onchange: async (e) => { if (e.target.files[0]) load(await readFile(e.target.files[0])); } }),
+          ui.state.sectionsRaw ? h('button', { class: 'btn danger', onclick: () => { ui.state.sectionsRaw = null; vs.sectionsMsg = null; commit(); } }, 'Quitar secciones cargadas') : null),
+        ta, h('div', { style: 'margin-top:.5rem' }, h('button', { class: 'btn primary', onclick: () => load(ta.value) }, 'Cargar JSON pegado')));
     }
 
     function weekGrid(chosen, conflictIds) {
-      if (!chosen.length) return h('p', { class: 'muted' }, 'Choose sections to see your week.');
+      if (!chosen.length) return h('p', { class: 'muted' }, 'Elige secciones para ver tu semana.');
       const toMin = (t) => { const [a, b] = t.split(':').map(Number); return a * 60 + b; };
       const meetings = chosen.flatMap((s) => s.meetings.map((m) => ({ s, m })));
-      if (!meetings.length) return h('p', { class: 'muted' }, 'The chosen sections have no meeting times (for example online sections), so there is nothing to draw.');
+      if (!meetings.length) return h('p', { class: 'muted' }, 'Las secciones elegidas no tienen horario (por ejemplo, las secciones en línea), así que no hay nada que dibujar.');
       const days = C.DAYS.filter((dd) => dd !== 'DO' || meetings.some((x) => x.m.day === 'DO'));
       const first = Math.floor(Math.min(...meetings.map((x) => toMin(x.m.start))) / 60);
       const last = Math.ceil(Math.max(...meetings.map((x) => toMin(x.m.end))) / 60);
@@ -127,5 +127,5 @@
     return sectionsTab();
   }
 
-  UI.registerView({ id: 'sections', label: 'Sections', order: 40, render: (mount, ui) => sectionsView(ui) });
+  UI.registerView({ id: 'sections', label: 'Secciones', order: 40, render: (mount, ui) => sectionsView(ui) });
 })(globalThis);
