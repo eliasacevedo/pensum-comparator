@@ -26,6 +26,8 @@
  * (see docs/ARCHITECTURE.md). Contract:
  *   id, codeShape (RegExp), normalizeCode(raw), displayCode(code),
  *   parsePrereq(raw) -> { groups, all, warnings }, inferSlotType(name)
+ * Optional: mergeUnsatisfiableGroups (default true; false disables the repair in
+ * repairUnsatisfiableGroups, see docs/programs.md).
  */
 (function (root) {
   'use strict';
@@ -67,8 +69,45 @@
     return errors;
   }
 
+  /**
+   * Repair AND groups no token of which can ever be satisfied inside the program.
+   * Some sources split a legacy alternative off its OR group with a comma
+   * ("A / B / C, D" -> [[A,B,C],[D]]); when D is neither a course of the program nor an
+   * equivalent of one, the course could never become available. Such a group is merged as
+   * extra OR alternatives into the preceding group (the next one if it is first). A lone
+   * group is kept and only warned about. Pure: returns { groups, warnings }.
+   */
+  function repairUnsatisfiableGroups(groups, known) {
+    const dead = groups.map((g) => g.length > 0 && !g.some((t) => known.has(t)));
+    if (!dead.some(Boolean)) return { groups, warnings: [] };
+    const live = (i) => !dead[i];
+    const out = groups.map((g) => [...g]);
+    const keep = groups.map(() => true);
+    const warnings = [];
+    dead.forEach((isDead, i) => {
+      if (!isDead) return;
+      const label = groups[i].join(' / ');
+      let t = i - 1;
+      while (t >= 0 && !live(t)) t--;
+      const before = t >= 0;
+      if (!before) { t = i + 1; while (t < groups.length && !live(t)) t++; }
+      if (t >= groups.length) { warnings.push(`Prerequisite group "${label}" has no course in this program; kept as is`); return; }
+      for (const tok of groups[i]) if (!out[t].includes(tok)) out[t].push(tok);
+      keep[i] = false;
+      warnings.push(`Prerequisite group "${label}" has no course in this program; treated as an alternative of the ${before ? 'previous' : 'next'} group`);
+    });
+    return { groups: out.filter((_, i) => keep[i]), warnings };
+  }
+
   /** Normalize one raw program with the given adapter. */
   function normalizeProgram(p, adapter) {
+    // Program-wide code set: course codes plus their declared equivalents.
+    const known = new Set();
+    for (const c of p.courses) {
+      known.add(adapter.normalizeCode(c.code));
+      for (const e of c.equivalents || []) known.add(adapter.normalizeCode(e));
+    }
+    const repair = adapter.mergeUnsatisfiableGroups !== false;
     return {
       id: p.id,
       number: p.number ?? null,
@@ -80,7 +119,14 @@
       extractedAt: p.extractedAt ?? null,
       courses: p.courses.map((c) => {
         const code = adapter.normalizeCode(c.code);
-        const { groups, all, warnings } = adapter.parsePrereq(c.prereqRaw);
+        const parsed = adapter.parsePrereq(c.prereqRaw);
+        const { all } = parsed;
+        let { groups, warnings } = parsed;
+        if (repair) {
+          const r = repairUnsatisfiableGroups(groups, known);
+          groups = r.groups;
+          warnings = [...warnings, ...r.warnings];
+        }
         const out = {
           code,
           displayCode: adapter.displayCode(code),

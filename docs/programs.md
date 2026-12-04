@@ -21,3 +21,9 @@ The snippet is embedded in `src/ui/programs.js` (`EXTRACTOR_LINES`) because the 
 
 ## Public API (core, `PensumCore`)
 `detectInput`, `parseProgramsInput`, `withSource`, `sourceOf`, `describeSource`, `previewSummary`, `diffPrograms`, `uniqueId`, `orphanedCodes` (see the header of `normalize.js`).
+
+## Unsatisfiable prerequisite groups
+
+Some sources split a legacy alternative off its OR group with a comma, for example `BIO0110 / BIO0140 / BIO0170, BIO0180` parses to `[[BIO0110, BIO0140, BIO0170], [BIO0180]]`. When the second code is neither a course of the program nor an equivalent of one, the course could never become available. `normalizeProgram` (src/core/normalize.js, after the program-wide code set is known) merges every AND group with no in-program token into the nearest preceding group as extra OR alternatives (the next group when it is first) and adds a per-course warning, shown as a data note: `Prerequisite group "BIO0180" has no course in this program; treated as an alternative of the previous group`. A group that is the only one is kept and warned about, so a course never silently becomes prerequisite-free. `prereqRaw` is untouched.
+
+The step lives in the generic normalizer, not in an adapter, because the symptom (a code outside the program) is detectable without university syntax and the in-app importer, the CLI and every adapter share it. It is on by default; an adapter sets `mergeUnsatisfiableGroups: false` to opt out. Prerequisites that legitimately point outside the program inside a multi-group string are merged the same way (the data note makes it visible).

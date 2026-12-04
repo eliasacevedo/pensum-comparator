@@ -29,7 +29,7 @@ Layout: `src/core/` (pure logic, `globalThis.PensumCore`, classic scripts; tests
 
 ## Domain rules
 
-- **Prerequisites**: `,` = AND, `/` = OR, and OR binds tighter than AND. `IDI0230 / IDI0210, IDI0240` = (IDI0230 or IDI0210) and IDI0240. Parsed to CNF (array of OR-groups, duplicates removed). Parentheses are stripped; tokens that are not `AAA9999` (for example `bpLEMI-12`) are dropped and shown as data notes. An `XXX0000` token inside an OR group (`IDI0000 / ABC1234`) is ignored with a warning.
+- **Prerequisites**: `,` = AND, `/` = OR, and OR binds tighter than AND. `IDI0230 / IDI0210, IDI0240` = (IDI0230 or IDI0210) and IDI0240. Parsed to CNF (array of OR-groups, duplicates removed). Parentheses are stripped; tokens that are not `AAA9999` (for example `bpLEMI-12`) are dropped and shown as data notes. An `XXX0000` token inside an OR group (`IDI0000 / ABC1234`) is ignored with a warning. **Unsatisfiable groups**: when the source splits a legacy alternative off its OR group with a comma (`BIO0110 / BIO0140 / BIO0170, BIO0180`) and an AND group has no token that is a course of the program or an equivalent of one, the normalizer merges it as extra OR alternatives into the preceding group (the next one if it is first), with a data note; a lone such group is kept and only warned about. `prereqRaw` is never changed. Adapters can opt out with `mergeUnsatisfiableGroups: false`.
 - **All rule**: a token `XXX0000` (thesis) means all required courses passed and all elective-slot credits filled. It is not a graph edge.
 - **Codes** are normalized to uppercase without dash (`IDI-0230` and `idi 0230` become `IDI0230`).
 - **Equivalence**: if course A lists B as equivalent, A and B satisfy each other (courses, prerequisites, convalidation) across all loaded programs. It is symmetric but deliberately **not transitive**: the source data has hub codes (LET0130 is listed by both LET0110 and LET0120), and a transitive closure would wrongly make those two the same course.
@@ -112,5 +112,6 @@ University-specific parsing lives in `src/core/adapters/<id>.js`, which calls `P
 | `normalizeCode(raw)` / `displayCode(code)` | code normalization / display form |
 | `parsePrereq(raw)` | returns `{ groups: string[][], all: boolean, warnings: string[] }` (CNF: array of OR-groups) |
 | `inferSlotType(name)` | slot type for `elective-slot` courses (`language`, `other-department`, `generic`) |
+| `mergeUnsatisfiableGroups` | optional; `false` disables the generic repair of prerequisite groups with no course in the program (default on) |
 
 The UASD adapter (`src/core/adapters/uasd.js`) reuses `PensumCore.parsePrereq` so the prerequisite grammar has a single source of truth. The generic `XXX0000` rule ("all required courses and elective slots") works for any 3-letter prefix. See `docs/ARCHITECTURE.md` for the module layout and how to add views and Data actions.

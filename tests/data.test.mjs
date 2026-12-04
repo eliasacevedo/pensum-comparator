@@ -41,3 +41,36 @@ test('thesis in LEMI has the all rule; the bp token warning is kept', () => {
   const psi = lemi.courses.find((c) => c.code === 'PSI2350');
   assert.equal(psi.warnings.length, 1);
 });
+
+test('no program has an unsatisfiable prerequisite group (legacy alternative split by a comma)', () => {
+  const C = globalThis.PensumCore;
+  for (const p of programs) {
+    const known = new Set(p.courses.flatMap((c) => [c.code, ...c.equivalents]));
+    for (const c of p.courses) {
+      for (const g of c.prereq.groups) assert.ok(g.some((t) => known.has(t)), `${p.id} ${c.code}: group ${g.join('/')} is unsatisfiable`);
+    }
+  }
+  // Courses that had none are untouched: groups equal the plain parse of prereqRaw, no repair warning.
+  const adapter = C.getAdapter('UASD');
+  for (const id of ['P-LEMI', 'P-LEMF']) {
+    for (const c of programs.find((p) => p.id === id).courses) {
+      assert.deepEqual(c.prereq.groups, adapter.parsePrereq(c.prereqRaw).groups, `${id} ${c.code}`);
+      assert.ok(!c.warnings.some((w) => /has no course in this program/.test(w)), `${id} ${c.code}`);
+    }
+  }
+});
+
+test('P-PSIC: PSI1130 and BIO1300 become available once an in-program alternative is passed', () => {
+  const C = globalThis.PensumCore;
+  const ctx = C.buildContext(programs);
+  const status = (passed, code) => C.programStatus(ctx, 'P-PSIC', passed).rows.find((r) => r.code === code).status;
+  assert.equal(status([], 'PSI1130'), 'blocked');
+  assert.equal(status(['BIO0140'], 'PSI1130'), 'available');
+  assert.equal(status(['BIO0140'], 'BIO1300'), 'blocked'); // still needs the QUI group
+  assert.equal(status(['BIO0140', 'QUI0140'], 'BIO1300'), 'available');
+  const psic = programs.find((p) => p.id === 'P-PSIC');
+  const psi1130 = psic.courses.find((c) => c.code === 'PSI1130');
+  assert.deepEqual(psi1130.prereq.groups, [['BIO0110', 'BIO0140', 'BIO0170', 'BIO0180']]);
+  assert.equal(psi1130.warnings.length, 1);
+  assert.equal(psi1130.prereqRaw, 'BIO0110 / BIO0140 / BIO0170, BIO0180');
+});

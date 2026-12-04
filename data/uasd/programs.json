@@ -3775,9 +3775,7 @@
             [
               "BIO0140",
               "BIO0110",
-              "BIO0170"
-            ],
-            [
+              "BIO0170",
               "BIO0180"
             ],
             [
@@ -3791,7 +3789,9 @@
         "equivalents": [
           "CFI1140"
         ],
-        "warnings": []
+        "warnings": [
+          "Prerequisite group \"BIO0180\" has no course in this program; treated as an alternative of the previous group"
+        ]
       },
       {
         "code": "EFS0110",
@@ -3935,16 +3935,16 @@
             [
               "BIO0110",
               "BIO0140",
-              "BIO0170"
-            ],
-            [
+              "BIO0170",
               "BIO0180"
             ]
           ],
           "all": false
         },
         "equivalents": [],
-        "warnings": []
+        "warnings": [
+          "Prerequisite group \"BIO0180\" has no course in this program; treated as an alternative of the previous group"
+        ]
       },
       {
         "code": "SOC0110",
@@ -4853,9 +4853,7 @@
           "groups": [
             [
               "BIO0140",
-              "BIO0170"
-            ],
-            [
+              "BIO0170",
               "BIO0180"
             ],
             [
@@ -4892,9 +4890,7 @@
             ],
             [
               "FIS0140",
-              "FIS0180"
-            ],
-            [
+              "FIS0180",
               "FIS0200"
             ],
             [
@@ -5025,7 +5021,10 @@
           "all": false
         },
         "equivalents": [],
-        "warnings": []
+        "warnings": [
+          "Prerequisite group \"BIO0180\" has no course in this program; treated as an alternative of the previous group",
+          "Prerequisite group \"FIS0200\" has no course in this program; treated as an alternative of the previous group"
+        ]
       },
       {
         "code": "PSI7020",

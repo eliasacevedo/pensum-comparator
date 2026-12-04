@@ -266,3 +266,65 @@ test('extractor parsePensumDocument works on a minimal fake DOM (empty rows incl
   assert.equal(p.courses.length, 1);
   assert.equal(p.courses[0].semester, 1);
 });
+
+// --- unsatisfiable prerequisite groups (legacy alternative split off with a comma) ---
+const withPrereqs = (prereqs) => ({
+  id: 'P-UNSAT', number: '1', university: 'UASD', name: 'Sintética', school: 'E', plan: '1', sourceUrl: 'u', extractedAt: '2026-01-01',
+  courses: [
+    course('ABC0100'), course('ABC0110'), course('ABC0120', { equivalents: ['LEG0120'] }),
+    ...prereqs.map((raw, i) => course('XYZ' + (1000 + i), { semester: 2, prereqRaw: raw })),
+  ],
+});
+const groupsOf = (np, code) => np.courses.find((c) => c.code === code).prereq.groups;
+const warnsOf = (np, code) => np.courses.find((c) => c.code === code).warnings;
+
+test('unsatisfiable AND group is merged into the previous OR group with a warning (PSI1130 shape)', () => {
+  const np = normalizeProgram(withPrereqs(['ABC0100 / ABC0110 / ABC0120, LEG0999']), uasd);
+  assert.deepEqual(groupsOf(np, 'XYZ1000'), [['ABC0100', 'ABC0110', 'ABC0120', 'LEG0999']]);
+  assert.equal(warnsOf(np, 'XYZ1000').length, 1);
+  assert.match(warnsOf(np, 'XYZ1000')[0], /"LEG0999" has no course in this program; treated as an alternative of the previous group/);
+  assert.equal(np.courses.find((c) => c.code === 'XYZ1000').prereqRaw, 'ABC0100 / ABC0110 / ABC0120, LEG0999');
+  const ctx = C.buildContext([np]);
+  assert.equal(C.programStatus(ctx, 'P-UNSAT', ['ABC0110']).rows.find((r) => r.code === 'XYZ1000').status, 'available');
+  assert.equal(C.programStatus(ctx, 'P-UNSAT', []).rows.find((r) => r.code === 'XYZ1000').status, 'blocked');
+});
+
+test('unsatisfiable first group merges into the next group; a lone group is kept with a warning', () => {
+  const np = normalizeProgram(withPrereqs(['LEG0999, ABC0100 / ABC0110', 'LEG0999 / LEG0998']), uasd);
+  assert.deepEqual(groupsOf(np, 'XYZ1000'), [['ABC0100', 'ABC0110', 'LEG0999']]);
+  assert.match(warnsOf(np, 'XYZ1000')[0], /next group/);
+  assert.deepEqual(groupsOf(np, 'XYZ1001'), [['LEG0999', 'LEG0998']]);
+  assert.match(warnsOf(np, 'XYZ1001')[0], /kept as is/);
+});
+
+test('a group with an in-program token or an equivalent is not merged; duplicates are not repeated', () => {
+  const np = normalizeProgram(withPrereqs(['ABC0100, LEG0120 / LEG0999', 'ABC0100 / ABC0110, ABC0110 / LEG0999, LEG0999']), uasd);
+  assert.deepEqual(groupsOf(np, 'XYZ1000'), [['ABC0100'], ['LEG0120', 'LEG0999']]);
+  assert.deepEqual(warnsOf(np, 'XYZ1000'), []);
+  // second string: groups [[ABC0100,ABC0110],[ABC0110,LEG0999],[LEG0999]]; only the last is dead
+  assert.deepEqual(groupsOf(np, 'XYZ1001'), [['ABC0100', 'ABC0110'], ['ABC0110', 'LEG0999']]);
+  assert.equal(warnsOf(np, 'XYZ1001').length, 1);
+});
+
+test('consecutive unsatisfiable groups all merge into the nearest live group before them', () => {
+  const np = normalizeProgram(withPrereqs(['ABC0100, LEG0998, LEG0999']), uasd);
+  assert.deepEqual(groupsOf(np, 'XYZ1000'), [['ABC0100', 'LEG0998', 'LEG0999']]);
+  assert.equal(warnsOf(np, 'XYZ1000').length, 2);
+});
+
+test('the all rule and ordinary warnings are unchanged; an adapter can disable the repair', () => {
+  const np = normalizeProgram(withPrereqs(['ABC0100, XYZ0000', 'ABC0100, ABC0110 / bpFOO-1']), uasd);
+  assert.deepEqual(np.courses.find((c) => c.code === 'XYZ1000').prereq, { groups: [['ABC0100']], all: true });
+  assert.deepEqual(warnsOf(np, 'XYZ1000'), []);
+  assert.equal(warnsOf(np, 'XYZ1001').length, 1);
+  assert.match(warnsOf(np, 'XYZ1001')[0], /bpFOO-1/);
+  const off = normalizeProgram(withPrereqs(['ABC0100, LEG0999']), { ...uasd, mergeUnsatisfiableGroups: false });
+  assert.deepEqual(groupsOf(off, 'XYZ1000'), [['ABC0100'], ['LEG0999']]);
+  assert.deepEqual(warnsOf(off, 'XYZ1000'), []);
+});
+
+test('the in-app importer applies the same repair', () => {
+  const r = C.parseProgramsInput(JSON.stringify(withPrereqs(['ABC0100 / ABC0110, LEG0999'])));
+  assert.equal(r.ok, true, r.errors.join('; '));
+  assert.deepEqual(groupsOf(r.programs[0], 'XYZ1000'), [['ABC0100', 'ABC0110', 'LEG0999']]);
+});
