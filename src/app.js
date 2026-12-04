@@ -50,15 +50,15 @@
 
   function addBanner(b) { state.banners = [...state.banners.filter((x) => x.id !== b.id), b]; }
   function removeBanner(id) { state.banners = state.banners.filter((x) => x.id !== id); }
-  UI.store.setNotifier(addBanner); // quota errors show a "Storage full" banner
+  UI.store.setNotifier(addBanner); // quota errors show a storage-full banner
   if (Array.isArray(root.PENSUM_PROGRAM_PROBLEMS) && root.PENSUM_PROGRAM_PROBLEMS.length) {
-    addBanner({ id: 'programs', kind: 'bad', text: 'Some imported programs could not be loaded and were ignored.', list: root.PENSUM_PROGRAM_PROBLEMS });
+    addBanner({ id: 'programs', kind: 'bad', text: 'No se pudieron cargar algunas carreras importadas y se ignoraron.', list: root.PENSUM_PROGRAM_PROBLEMS });
   }
   if (UI.exams && UI.exams.problems.length) {
-    addBanner({ id: 'exams-load', kind: 'bad', text: 'Some saved exam definitions were invalid and ignored (a raw copy was kept in browser storage).', list: UI.exams.problems });
+    addBanner({ id: 'exams-load', kind: 'bad', text: 'Algunas definiciones de exámenes guardadas no eran válidas y se ignoraron (se conservó una copia sin procesar en el almacenamiento del navegador).', list: UI.exams.problems });
   }
   if (loaded.problems.length) {
-    addBanner({ id: 'storage', kind: 'bad', text: 'Some saved data was unreadable or invalid and was ignored or repaired (a raw copy was kept in browser storage).', list: loaded.problems, reset: true });
+    addBanner({ id: 'storage', kind: 'bad', text: 'Algunos datos guardados no se pudieron leer o no eran válidos, y se ignoraron o repararon (se conservó una copia sin procesar en el almacenamiento del navegador).', list: loaded.problems, reset: true });
   }
 
   /**
@@ -77,7 +77,7 @@
         else {
           // never let the empty fallback silently replace saved progress: keep a raw copy and say so
           UI.store.backupCorrupt(JSON.stringify(saved));
-          addBanner({ id: 'progress-' + id, kind: 'bad', text: 'Saved progress for ' + id + ' could not be read; a raw copy was kept in browser storage and an empty progress was started.', list: r.error ? [r.error] : [] });
+          addBanner({ id: 'progress-' + id, kind: 'bad', text: 'No se pudo leer el progreso guardado de ' + id + '; se conservó una copia sin procesar en el almacenamiento del navegador y se inició un progreso vacío.', list: r.error ? [r.error] : [] });
         }
       }
       state.store.docs[id] = d || C.emptyProgress(id, core.byId.get(id).university);
@@ -123,7 +123,7 @@
       if (!opts || opts.persist !== false) {
         let ok = UI.store.save(state.store);
         if (state.sectionsRaw !== savedSections) { ok = UI.store.saveSections(state.sectionsRaw) && ok; savedSections = state.sectionsRaw; }
-        if (!ok) addBanner({ id: 'save', kind: 'bad', text: 'Could not save to browser storage (full or disabled). Export your progress to keep it.' });
+        if (!ok) addBanner({ id: 'save', kind: 'bad', text: 'No se pudo guardar en el almacenamiento del navegador (lleno o desactivado). Exporta tu progreso para conservarlo.' });
       }
       bus.emit('change', { state });
       if (!opts || opts.render !== false) render();
@@ -155,21 +155,21 @@
     },
   };
 
-  function confirmReset() { if (confirm('Delete ALL saved progress and sections in this browser?')) ctx.resetSavedData(); }
+  function confirmReset() { if (confirm('¿Eliminar TODO el progreso y las secciones guardados en este navegador?')) ctx.resetSavedData(); }
 
   function bannerBox(b) {
     return h('div', { class: 'msg ' + (b.kind || ''), role: 'alert' }, b.text,
       b.list && b.list.length ? h('ul', {}, b.list.slice(0, 10).map((x) => h('li', {}, x))) : null,
       h('div', { class: 'row', style: 'margin-top:.4rem' },
-        b.reset ? h('button', { class: 'btn danger', onclick: confirmReset }, 'Reset saved data') : null,
+        b.reset ? h('button', { class: 'btn danger', onclick: confirmReset }, 'Restablecer datos guardados') : null,
         (b.actions || []).map((a) => h('button', { class: 'btn', onclick: () => a.run() }, a.label)),
-        h('button', { class: 'btn', onclick: () => { removeBanner(b.id); if (b.onDismiss) { try { b.onDismiss(); } catch (_) { /* best effort */ } } render(); } }, 'Dismiss')));
+        h('button', { class: 'btn', onclick: () => { removeBanner(b.id); if (b.onDismiss) { try { b.onDismiss(); } catch (_) { /* best effort */ } } render(); } }, 'Descartar')));
   }
 
   function dataMenu() {
     const actions = UI.getDataActions();
     if (!actions.length) return null;
-    const menu = h('details', { class: 'menu' }, h('summary', {}, 'Data'),
+    const menu = h('details', { class: 'menu' }, h('summary', {}, 'Datos'),
       h('div', { class: 'menu-items' }, actions.map((a) => h('button', {
         class: 'btn' + (a.danger ? ' danger' : ''),
         onclick: () => { menu.open = false; a.run(ctx); },
@@ -179,7 +179,7 @@
 
   function header() {
     return h('header', { class: 'top' },
-      h('h1', {}, 'Pensum Comparator'),
+      h('h1', {}, 'Comparador de pensums'),
       UI.programPicker ? UI.programPicker(ctx) : null,
       h('span', { class: 'spacer' }),
       dataMenu());
@@ -193,8 +193,8 @@
       return mount;
     } catch (err) {
       // Never leave a blank page: show the error and a way out.
-      return h('div', { class: 'msg bad', role: 'alert' }, 'This view could not be displayed (' + (err && err.message) + '). Your saved data may be damaged.',
-        h('div', { class: 'row', style: 'margin-top:.4rem' }, h('button', { class: 'btn danger', onclick: confirmReset }, 'Reset saved data')));
+      return h('div', { class: 'msg bad', role: 'alert' }, 'No se pudo mostrar esta vista (' + (err && err.message) + '). Es posible que tus datos guardados estén dañados.',
+        h('div', { class: 'row', style: 'margin-top:.4rem' }, h('button', { class: 'btn danger', onclick: confirmReset }, 'Restablecer datos guardados')));
     }
   }
 
@@ -202,7 +202,7 @@
   function guarded(build, fallback) {
     try { return build(); } catch (err) { return fallback(err); }
   }
-  const resetRow = () => h('div', { class: 'row', style: 'margin-top:.4rem' }, h('button', { class: 'btn danger', onclick: confirmReset }, 'Reset saved data'));
+  const resetRow = () => h('div', { class: 'row', style: 'margin-top:.4rem' }, h('button', { class: 'btn danger', onclick: confirmReset }, 'Restablecer datos guardados'));
 
   const tabId = (id) => 'tab-' + id;
   const panelId = (id) => 'view-' + id;
@@ -227,7 +227,7 @@
     };
     // Only the selected tab points at its panel: render mounts just the current view's tabpanel, so
     // aria-controls on the other tabs would reference ids that are not in the DOM.
-    return h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Views' }, views.map((v, i) => h('button', {
+    return h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Vistas' }, views.map((v, i) => h('button', {
       type: 'button', role: 'tab', id: tabId(v.id), 'aria-selected': v.id === state.view ? 'true' : 'false',
       'aria-controls': v.id === state.view ? panelId(v.id) : null,
       tabindex: v.id === state.view ? '0' : '-1', onclick: () => ctx.navigate(v.id), onkeydown: (e) => onKey(e, i),
@@ -240,15 +240,15 @@
     const views = UI.getViews();
     const current = views.find((v) => v.id === state.view) || views[0];
     state.view = current ? current.id : null;
-    const top = guarded(header, () => h('header', { class: 'top' }, h('h1', {}, 'Pensum Comparator')));
-    const banners = guarded(() => state.banners.map(bannerBox), (err) => [h('div', { class: 'msg bad', role: 'alert' }, 'Notices could not be displayed (' + (err && err.message) + ').', resetRow())]);
-    const tabs = guarded(() => tabBar(views), () => h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Views' }));
+    const top = guarded(header, () => h('header', { class: 'top' }, h('h1', {}, 'Comparador de pensums')));
+    const banners = guarded(() => state.banners.map(bannerBox), (err) => [h('div', { class: 'msg bad', role: 'alert' }, 'No se pudieron mostrar los avisos (' + (err && err.message) + ').', resetRow())]);
+    const tabs = guarded(() => tabBar(views), () => h('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Vistas' }));
     // keyboard users: a re-render must not drop focus from the tab they just used
     const ae = document.activeElement;
     const tabHadFocus = !!(ae && ae.getAttribute && ae.getAttribute('role') === 'tab');
     mountPoint.replaceChildren(top,
       h('main', { id: 'main-content', tabindex: '-1' }, banners, tabs,
-        current ? renderView(current) : h('div', { class: 'msg' }, 'No views registered.')));
+        current ? renderView(current) : h('div', { class: 'msg' }, 'No hay vistas registradas.')));
     if (tabHadFocus) { const sel = findTab(mountPoint, state.view); if (sel && sel.focus) sel.focus(); }
     root.scrollTo(0, scroll);
     bus.emit('render', { view: state.view });

@@ -447,8 +447,8 @@ test('after the reload: "Imported backup from <date>" banner with Restore previo
 test('Dismiss on the import banner clears the notice', () => {
   const d = app({ 'pc/v2/settings': JSON.stringify({ schema: 2, onboardingDone: true }), 'pc/v2/backup.notice': JSON.stringify({ at: '2026-12-03T10:00:00.000Z', backupExportedAt: '2026-12-01T00:00:00.000Z', snapshot: 'pc/v2/backup.pre-import-1' }) });
   assert.match(textOf(d.app), /Imported backup from 2026-12-01\./);
-  const box = find(d.app, (n) => n.tag === 'div' && /Imported backup from/.test(textOf(n)) && btn(n, 'Dismiss')).pop();
-  d.click(btn(box, 'Dismiss'));
+  const box = find(d.app, (n) => n.tag === 'div' && /Imported backup from/.test(textOf(n)) && btn(n, 'Descartar')).pop();
+  d.click(btn(box, 'Descartar'));
   assert.equal(d.storage['pc/v2/backup.notice'], undefined);
   assert.doesNotMatch(textOf(d.app), /Imported backup from/);
 });
@@ -476,7 +476,7 @@ test('shell banners: extra action buttons and onDismiss', () => {
   b.ctx.render();
   b.click(btn(b.app, 'Do it'));
   assert.equal(ran, 1);
-  b.click(find(b.app, (n) => n.tag === 'div' && n.className === 'msg ok').map((m) => btn(m, 'Dismiss'))[0]);
+  b.click(find(b.app, (n) => n.tag === 'div' && n.className === 'msg ok').map((m) => btn(m, 'Descartar'))[0]);
   assert.equal(dismissed, 1);
   assert.doesNotMatch(textOf(b.app), /hello/);
 });

@@ -215,7 +215,7 @@ test('a newer-schema doc is never destroyed: it is copied aside before being ove
   LS.setItem('pc/v2/progress/P1', future);
   const r = store().load(core, 'P1');
   assert.deepEqual(r.store.docs, {});
-  assert.ok(r.problems.some((p) => /newer version/.test(p)));
+  assert.ok(r.problems.some((p) => /versión más reciente/.test(p)));
   assert.equal(LS.getItem('pc/v2/progress/P1'), future); // load never touches it
   const doc = C.emptyProgress('P1', 'UASD');
   doc.completed.push({ code: 'AAA0001' });
@@ -229,13 +229,13 @@ test('storage unavailable: load returns defaults and a problem, save returns fal
   globalThis.localStorage = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() {}, key() { return null; }, length: 0 };
   const r = store().load(core, 'P1');
   assert.deepEqual(r.store, { current: 'P1', docs: {} });
-  assert.match(r.problems[0], /unavailable/);
+  assert.match(r.problems[0], /no está disponible/);
   assert.equal(store().save({ current: 'P1', docs: { P1: C.emptyProgress('P1') } }), false);
 });
 
 // ---- quota -----------------------------------------------------------------------------
 
-test('quota error on write: no throw, returns false, "Storage full" banner via the notifier', () => {
+test('quota error on write: no throw, returns false, "Almacenamiento lleno" banner via the notifier', () => {
   reset();
   const banners = [];
   store().setNotifier((b) => banners.push(b));
@@ -246,8 +246,8 @@ test('quota error on write: no throw, returns false, "Storage full" banner via t
   assert.equal(store().saveSections({ a: 1 }), false);
   assert.ok(banners.length >= 1);
   assert.equal(banners[0].id, 'storage-full');
-  assert.match(banners[0].text, /Storage full/);
-  assert.match(banners[0].text, /export your progress/);
+  assert.match(banners[0].text, /Almacenamiento lleno/);
+  assert.match(banners[0].text, /exporta tu progreso/);
   // after space frees up the same doc saves (the failed write was not cached as written)
   LS.failWrites = null;
   assert.equal(store().save(st), true);
@@ -420,7 +420,7 @@ test('a partial v1 migration is retried on the next load and never overwrites mi
   LS.failKey = null;
   LS.failKey = (k) => (k === 'pc/v2/progress/P2' || k === 'pc/v2/settings' ? quotaError() : null);
   const first = store().load(core, 'P1');
-  assert.ok(first.problems.some((p) => /Could not finish migrating/.test(p)));
+  assert.ok(first.problems.some((p) => /No se pudo terminar de migrar/.test(p)));
   assert.equal(LS.getItem(C.SCHEMA_V1), raw); // old data untouched
   assert.deepEqual(store().listProgressIds(), ['P1']);
   // user data written in v2 meanwhile must survive the retry

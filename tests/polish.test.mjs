@@ -294,7 +294,7 @@ test('sheet motion: the swipe transform is applied directly (no CSS transition o
 
 test('dialogs: role=dialog, aria-modal, labelled by their heading, focus trapped and returned to the opener', () => {
   const b = boot(LEMI, { view: null });
-  const opener = btn(b.app, 'Data') || find(b.app, (n) => n.tag === 'summary')[0];
+  const opener = btn(b.app, 'Datos') || find(b.app, (n) => n.tag === 'summary')[0];
   const actions = b.sandbox.PensumUI.getDataActions();
   opener.focus();
   actions.find((a) => a.id === 'import-progress').run(b.ctx);
@@ -313,7 +313,7 @@ test('dialogs: role=dialog, aria-modal, labelled by their heading, focus trapped
   const back = b.key(dlg, 'Tab', { shiftKey: true });
   assert.equal(back.defaultPrevented, true);
   assert.equal(b.doc.activeElement, items[items.length - 1], 'Shift+Tab at the first wraps to the last');
-  b.click(btn(dlg, 'Cancel'));
+  b.click(btn(dlg, 'Cancelar'));
   assert.equal(b.doc.activeElement, opener, 'focus returns to the opener');
 });
 
@@ -335,7 +335,7 @@ test('every dialog the app opens passes the dialog contract and has only named c
 test('tab bar: tablist with roving tabindex, panels labelled by their tab, arrows/Home/End switch and keep focus', () => {
   const b = boot(LEMI, { view: null });
   const tabs = () => find(b.app, (n) => n.attrs.role === 'tab');
-  assert.equal(find(b.app, (n) => n.attrs.role === 'tablist')[0].attrs['aria-label'], 'Views');
+  assert.equal(find(b.app, (n) => n.attrs.role === 'tablist')[0].attrs['aria-label'], 'Vistas');
   assert.deepEqual(tabs().map((t) => t.attrs.tabindex), ['0', '-1', '-1', '-1', '-1', '-1']);
   const panel = find(b.app, (n) => n.attrs.role === 'tabpanel')[0];
   assert.equal(panel.attrs['aria-labelledby'], tabs()[0].attrs.id);

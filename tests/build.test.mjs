@@ -72,11 +72,11 @@ const PROGRESS_PREFIX = 'pc/v2/progress/';
 test('app boots in a fake DOM and renders Overview first, then Plan, Sections and Convalidation tabs', () => {
   const first = boot({}, { view: null });
   assert.equal(first.state.view, 'overview'); // default landing view
-  assert.match(textOf(first.app), /Pensum Comparator/);
+  assert.match(textOf(first.app), /Comparador de pensums/);
   assert.match(textOf(first.app), /Overview/);
   const { app, ctx, store: st, render } = boot();
   assert.equal(ctx.state.view, 'progress');
-  assert.match(textOf(app), /Pensum Comparator/);
+  assert.match(textOf(app), /Comparador de pensums/);
   assert.match(textOf(app), /Available now/);
   assert.match(textOf(app), /Full pensum/);
   // fresh LEMF/LEMI student has available courses
@@ -142,34 +142,34 @@ test('corrupted localStorage never bricks the app: banner with reset, app still 
   for (const raw of ['{not json', '"str"', '[]', '{"docs":{"P-LEMI":{"completed":"x","interested":3,"plan":{"sections":1}},"P-GONE":1},"current":"nope"}']) {
     const b = boot({ [STORE_KEY]: raw });
     assert.match(textOf(b.app), /Available now/, raw);
-    assert.match(textOf(b.app), /saved data was unreadable or invalid/, raw);
-    assert.ok(b.button(b.app, 'Reset saved data'), raw);
+    assert.match(textOf(b.app), /datos guardados no se pudieron leer o no eran válidos/, raw);
+    assert.ok(b.button(b.app, 'Restablecer datos guardados'), raw);
     // the raw v1 text is never lost: kept as a .corrupt-<ts> copy, or as the .v1-backup of a migrated store
     const kept = Object.keys(b.storage).filter((k) => k.startsWith(STORE_KEY + '.corrupt-') || k === STORE_KEY + '.v1-backup');
     assert.ok(kept.some((k) => b.storage[k] === raw), raw);
-    b.click(b.button(b.app, 'Reset saved data'));
+    b.click(b.button(b.app, 'Restablecer datos guardados'));
     assert.equal(b.storage[STORE_KEY], undefined);
     assert.deepEqual(Object.keys(b.storage).filter((k) => k.startsWith(PROGRESS_PREFIX) || k === 'pc/v2/settings'), [], raw); // v2 data cleared
     assert.ok(kept.every((k) => b.storage[k] !== undefined), raw); // the safety copies survive a reset
-    assert.doesNotMatch(textOf(b.app), /unreadable or invalid/);
+    assert.doesNotMatch(textOf(b.app), /no eran válidos/);
   }
   // an unexpected render error shows a recoverable message instead of a blank page
   const b = boot();
   b.store.docs['P-LEMF'] = { completed: null };
   b.store.current = 'P-LEMF';
   b.render();
-  assert.match(textOf(b.app), /could not be displayed/);
-  assert.ok(b.button(b.app, 'Reset saved data'));
-  assert.match(textOf(b.app), /Pensum Comparator/); // header still there
+  assert.match(textOf(b.app), /No se pudo mostrar esta vista/);
+  assert.ok(b.button(b.app, 'Restablecer datos guardados'));
+  assert.match(textOf(b.app), /Comparador de pensums/); // header still there
 });
 
 test('JSON import merges by default (higher grade wins) and replace asks for confirmation', () => {
   const imp = (b, json, replace) => {
-    b.click(b.button(b.app, 'Import progress'));
+    b.click(b.button(b.app, 'Importar progreso'));
     const dlg = find(b.doc.body, (n) => n.tag === 'dialog').pop();
     find(dlg, (n) => n.tag === 'textarea')[0].value = json;
     if (replace) find(dlg, (n) => n.tag === 'input' && n.attrs.type === 'checkbox')[0].checked = true;
-    b.click(b.button(dlg, 'Import'));
+    b.click(b.button(dlg, 'Importar'));
   };
   const doc = (b) => b.store.docs['P-LEMI'];
   const b = boot({}, { confirm: false });
@@ -196,7 +196,7 @@ test('JSON import merges by default (higher grade wins) and replace asks for con
   assert.ok(g('HIS1130'));
   const dialogs = find(b.doc.body, (n) => n.tag === 'dialog');
   assert.ok(dialogs.length > 0);
-  assert.match(textOf(b.app), /unknown program "P-NOPE"/);
+  assert.match(textOf(b.app), /carrera desconocida \("P-NOPE"\)/);
 });
 
 const sectionsDoc = (sections) => ({ schema: 'pensum-comparator/sections@1', university: 'UASD', term: '2027-1', sections });
@@ -238,7 +238,7 @@ test('extension points: a module can add a view and a Data action without touchi
   const tabs = find(b.app, (n) => n.attrs && n.attrs.role === 'tab').map((n) => textOf(n).trim());
   assert.equal(tabs.join(','), 'Overview,Extra,Map,Plan,Sections,Exams,Convalidation');
   assert.ok(b.button(b.app, 'Do extra'));
-  assert.equal(find(b.app, (n) => n.tag === 'button' && /^(Do extra|Import progress|Export progress|Reset progress)$/.test(textOf(n).trim())).map((n) => textOf(n).trim()).join(), 'Do extra,Import progress,Export progress,Reset progress');
+  assert.equal(find(b.app, (n) => n.tag === 'button' && /^(Do extra|Importar progreso|Exportar progreso|Restablecer progreso)$/.test(textOf(n).trim())).map((n) => textOf(n).trim()).join(), 'Do extra,Importar progreso,Exportar progreso,Restablecer progreso');
   b.click(b.button(b.app, 'Do extra'));
   assert.equal(ran, b.ctx); // actions receive the shared ctx
   // navigate renders the plugged-in view and emits 'view'
@@ -268,8 +268,8 @@ test('ctx.update persists, emits change and renders; returning false aborts; fai
   assert.match(b.storage[progressKey], /IDI0230/); // not persisted
   b.sandbox.PensumUI.registerView({ id: 'broken', label: 'Broken', order: 1, render() { throw new Error('kaboom'); } });
   b.ctx.navigate('broken');
-  assert.match(textOf(b.app), /This view could not be displayed \(kaboom\)/);
-  assert.match(textOf(b.app), /Pensum Comparator/);
+  assert.match(textOf(b.app), /No se pudo mostrar esta vista \(kaboom\)/);
+  assert.match(textOf(b.app), /Comparador de pensums/);
 });
 
 test('committed index.html is up to date with sources', () => {
@@ -431,7 +431,7 @@ test('storage quota: the shell shows the "Storage full" banner through the store
   const real = b.sandbox.localStorage.setItem;
   b.sandbox.localStorage.setItem = () => { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e; };
   b.ctx.update((s) => { b.ctx.doc().completed.push({ code: 'IDI0230' }); });
-  assert.match(textOf(b.app), /Storage full/);
+  assert.match(textOf(b.app), /Almacenamiento lleno/);
   assert.ok(b.state.banners.some((x) => x.id === 'storage-full'));
   b.sandbox.localStorage.setItem = real;
 });
@@ -442,18 +442,18 @@ test('render guard: a throwing header, banner or tab bar never blanks the page',
   const picker = UI.programPicker;
   UI.programPicker = () => { throw new Error('picker boom'); };
   b.render();
-  assert.match(textOf(b.app), /Pensum Comparator/);
+  assert.match(textOf(b.app), /Comparador de pensums/);
   assert.match(textOf(b.app), /Available now/); // the view still renders
   UI.programPicker = picker;
   // a malformed banner (list is not an array) must not take the page down either
   b.ctx.addBanner({ id: 'bad', kind: 'bad', text: 'broken banner', list: { length: 1 } });
   b.render();
-  assert.match(textOf(b.app), /Notices could not be displayed/);
+  assert.match(textOf(b.app), /No se pudieron mostrar los avisos/);
   assert.match(textOf(b.app), /Available now/);
-  assert.ok(b.button(b.app, 'Reset saved data'));
+  assert.ok(b.button(b.app, 'Restablecer datos guardados'));
   b.ctx.removeBanner('bad');
   b.render();
-  assert.doesNotMatch(textOf(b.app), /Notices could not be displayed/);
+  assert.doesNotMatch(textOf(b.app), /No se pudieron mostrar los avisos/);
 });
 
 test('hydration of an unparsable saved doc keeps a raw copy and tells the user instead of silently starting empty', () => {

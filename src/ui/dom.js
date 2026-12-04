@@ -10,7 +10,7 @@
   'use strict';
   const UI = root.PensumUI = root.PensumUI || {};
 
-  const TIER_LABEL = { critical: 'Critical', high: 'High', medium: 'Medium', terminal: 'Terminal' };
+  const TIER_LABEL = { critical: 'Crítica', high: 'Alta', medium: 'Media', terminal: 'Terminal' };
 
   /** Create an element. Attrs: class, onXxx handlers, checked/value/disabled/open as properties. */
   function h(tag, attrs) {
@@ -42,8 +42,13 @@
   }
   function msgBox(m) {
     if (!m) return null;
-    return h('div', { class: 'msg ' + (m.kind || ''), role: m.kind === 'bad' ? 'alert' : 'status' }, m.text, m.list && m.list.length ? h('ul', {}, m.list.slice(0, 20).map((x) => h('li', {}, x)), m.list.length > 20 ? h('li', {}, '... and ' + (m.list.length - 20) + ' more') : null) : null);
+    return h('div', { class: 'msg ' + (m.kind || ''), role: m.kind === 'bad' ? 'alert' : 'status' }, m.text, m.list && m.list.length ? h('ul', {}, m.list.slice(0, 20).map((x) => h('li', {}, x)), m.list.length > 20 ? h('li', {}, '... y ' + (m.list.length - 20) + ' más') : null) : null);
   }
 
-  Object.assign(UI, { h, append, download, readFile, msgBox, TIER_LABEL });
+  /** Spanish plural: plural(1, 'materia') -> '1 materia'; plural(2, 'materia') -> '2 materias'. `many` overrides the default 's'/'es' form. */
+  function plural(n, one, many) {
+    return n + ' ' + (n === 1 ? one : (many || (/[aeiouáéíóú]$/i.test(one) ? one + 's' : one + 'es')));
+  }
+
+  Object.assign(UI, { h, append, download, readFile, msgBox, plural, TIER_LABEL });
 })(globalThis);

@@ -32,7 +32,7 @@
   const SUFFIX_RE = /\.(corrupt|future)-\d+$/;
   const DEFAULT_SETTINGS = { schema: 2, passingGrade: 70, creditCap: 18, theme: 'auto', currentProgram: null, lastView: null, onboardingDone: false };
   const THEMES = ['auto', 'light', 'dark'];
-  const FULL_BANNER = { id: 'storage-full', kind: 'bad', text: 'Storage full — export your progress' };
+  const FULL_BANNER = { id: 'storage-full', kind: 'bad', text: 'Almacenamiento lleno: exporta tu progreso' };
 
   let notifier = null;
   const lastWritten = new Map(); // key -> serialized (sans updatedAt) to skip no-op writes
@@ -138,7 +138,7 @@
     if (p.ok) {
       const info = C().migrateInfo(p.value);
       if (info.kind === 'unsupported' && isObj(p.value) && typeof p.value.schema === 'number') {
-        return { progress: null, problems: ['Saved progress for ' + programId + ' was written by a newer version and was left untouched.'] };
+        return { progress: null, problems: ['El progreso guardado de ' + programId + ' fue escrito por una versión más reciente y no se modificó.'] };
       }
       const s = sanitizeDoc(p.value, programId);
       if (s) {
@@ -149,7 +149,7 @@
     }
     keepCopy(key, text, 'corrupt');
     rawRemove(key);
-    return { progress: null, problems: ['Saved progress for ' + programId + ' was unreadable; a raw copy was kept and defaults were used.'] };
+    return { progress: null, problems: ['No se pudo leer el progreso guardado de ' + programId + '; se conservó una copia sin procesar y se usaron valores predeterminados.'] };
   }
 
   function loadProgress(programId) {
@@ -181,12 +181,12 @@
     if (text == null) return { settings: cleanSettings(null), problems: [], present: false };
     const p = parse(text);
     if (p.ok && isObj(p.value)) {
-      if (typeof p.value.schema === 'number' && p.value.schema > 2) { return { settings: cleanSettings(p.value), problems: ['Saved settings were written by a newer version and were left untouched.'], present: true }; }
+      if (typeof p.value.schema === 'number' && p.value.schema > 2) { return { settings: cleanSettings(p.value), problems: ['La configuración guardada fue escrita por una versión más reciente y no se modificó.'], present: true }; }
       return { settings: cleanSettings(p.value), problems: [], present: true };
     }
     keepCopy(SETTINGS_KEY, text, 'corrupt');
     rawRemove(SETTINGS_KEY);
-    return { settings: cleanSettings(null), problems: ['Saved settings were unreadable; a raw copy was kept and defaults were used.'], present: false };
+    return { settings: cleanSettings(null), problems: ['No se pudo leer la configuración guardada; se conservó una copia sin procesar y se usaron valores predeterminados.'], present: false };
   }
   function loadSettings() { return readSettings().settings; }
   function saveSettings(patch) {
@@ -214,17 +214,17 @@
       keepCopy(OLD_KEY, text, 'corrupt');
       rawRemove(OLD_KEY);
       rawRemove(MIGRATION_PENDING_KEY);
-      return ['Saved data from an earlier version was unreadable; a raw copy was kept and defaults were used.'];
+      return ['No se pudieron leer los datos guardados de una versión anterior; se conservó una copia sin procesar y se usaron valores predeterminados.'];
     }
     const problems = [];
     let ok = true;
     for (const id of Object.keys(p.value.docs || {})) {
-      if (!(id in info.doc.progress)) problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).');
+      if (!(id in info.doc.progress)) problems.push('No se pudo leer el progreso guardado de ' + id + ' y se ignoró (se conserva en la copia de seguridad v1).');
     }
     for (const [id, d] of Object.entries(info.doc.progress)) {
       if (rawGet(PROGRESS_PREFIX + id) != null) continue; // already migrated (or newer v2 data): never overwrite
       const s = sanitizeDoc(d, id);
-      if (!s) { problems.push('Saved progress for ' + id + ' was unreadable and was ignored (kept in the v1 backup).'); continue; }
+      if (!s) { problems.push('No se pudo leer el progreso guardado de ' + id + ' y se ignoró (se conserva en la copia de seguridad v1).'); continue; }
       for (const w of s.warnings) problems.push(id + ': ' + w);
       ok = writeProgress(s.progress, id) && ok;
     }
@@ -235,7 +235,7 @@
       if (rawSet(OLD_KEY + '.v1-backup', text)) { rawRemove(OLD_KEY); rawRemove(MIGRATION_PENDING_KEY); }
     } else {
       rawSet(MIGRATION_PENDING_KEY, nowIso()); // best effort: lets the next load finish the job even if settings got written
-      problems.push('Could not finish migrating saved data (storage full?). Your earlier data is still stored and migration will be retried.');
+      problems.push('No se pudo terminar de migrar los datos guardados (¿almacenamiento lleno?). Tus datos anteriores siguen guardados y la migración se reintentará.');
     }
     return problems;
   }
@@ -244,7 +244,7 @@
     const problems = [];
     const first = firstProgramId || (core.programs[0] && core.programs[0].id);
     const store = { current: first, docs: {} };
-    try { ls().getItem(SETTINGS_KEY); } catch (_) { return finish({ store, problems: ['Browser storage is unavailable: progress will not be saved.'] }); }
+    try { ls().getItem(SETTINGS_KEY); } catch (_) { return finish({ store, problems: ['El almacenamiento del navegador no está disponible: el progreso no se guardará.'] }); }
 
     problems.push(...migrateV1());
     const rs = readSettings();
@@ -359,16 +359,16 @@
     const imported = { progress: 0, settings: false, programs: false, exams: false, examsHidden: false, sections: false };
     let src = obj;
     if (typeof obj === 'string') { const p = parse(obj); src = p.ok ? p.value : null; }
-    if (!isObj(src)) return { ok: false, imported, problems: ['Backup is not a JSON object.'] };
+    if (!isObj(src)) return { ok: false, imported, problems: ['La copia de seguridad no es un objeto JSON.'] };
     const info = C().migrateInfo(src);
     if (info.kind === 'unsupported') return { ok: false, imported, problems: [info.warning] };
     if (info.kind === 'store') src = info.doc; // a v1 store key dump
-    else if (info.kind === 'progress') return { ok: false, imported, problems: ['This is a single progress file, not a full backup.'] };
-    if (!isObj(src.progress)) return { ok: false, imported, problems: ['Backup has no progress section.'] };
+    else if (info.kind === 'progress') return { ok: false, imported, problems: ['Este es un archivo de progreso individual, no una copia de seguridad completa.'] };
+    if (!isObj(src.progress)) return { ok: false, imported, problems: ['La copia de seguridad no tiene sección de progreso.'] };
     let ok = true;
     for (const [id, d] of Object.entries(src.progress)) {
       const s = sanitizeDoc(d, id);
-      if (!s) { problems.push('Progress for ' + id + ' was unreadable and was skipped.'); continue; }
+      if (!s) { problems.push('No se pudo leer el progreso de ' + id + ' y se omitió.'); continue; }
       for (const w of s.warnings) problems.push(id + ': ' + w);
       if (writeProgress(s.progress, id)) imported.progress++; else ok = false;
     }
