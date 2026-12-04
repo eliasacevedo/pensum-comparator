@@ -95,13 +95,15 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 @media (min-width: 1400px) { .plan-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; } }
 /* Tier tables in Plan share column widths so they line up across tiers. */
 table.tier-table { width: 100%; }
+table.tier-table td.unlocks .ul-main, table.tier-table td.unlocks .ul-opt { display: block; white-space: nowrap; }
+table.tier-table td.unlocks .ul-opt { font-size: .82em; color: var(--muted); }
 @media (min-width: 1000px) {
   table.tier-table { table-layout: fixed; }
   table.tier-table td:nth-child(1) { width: 2.75rem; }
   table.tier-table td:nth-child(2) { width: 6.5rem; }
   table.tier-table td:nth-child(3) { overflow-wrap: anywhere; }
   table.tier-table td:nth-child(4) { width: 6rem; }
-  table.tier-table td:nth-child(5) { width: 6.5rem; }
+  table.tier-table td:nth-child(5) { width: 8rem; }
   table.tier-table td:nth-child(6) { width: 5.5rem; }
   table.tier-table td:nth-child(7) { width: 4rem; }
   table.tier-table td:nth-child(8) { width: 4.5rem; }
@@ -6915,6 +6917,13 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         st.assumedCredits.length ? h('p', { class: 'muted' }, 'Créditos supuestos (' + C.ASSUMED_OTHER_CREDITS + ') para materias desconocidas: ' + st.assumedCredits.join(', ')) : null);
     }
 
+    /** "desbloquea N" on the first line; elective count on a second, muted line so the column stays narrow. */
+    function unlocksCell(u) {
+      const e = u.electives + u.starred;
+      const opt = e ? UI.plural(e, 'optativa', 'optativas') : '';
+      if (!u.required && e) return [h('span', { class: 'ul-main' }, 'desbloquea'), ' ', h('span', { class: 'ul-opt' }, opt)];
+      return [h('span', { class: 'ul-main' }, 'desbloquea ' + u.required), e ? ' ' : null, e ? h('span', { class: 'ul-opt' }, '+ ' + opt) : null];
+    }
     function availableCard(st) {
       const d = doc();
       const byTier = {};
@@ -6926,7 +6935,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
           h('td', {}, h('b', {}, r.course.displayCode)),
           h('td', { title: r.course.name }, r.course.name, UI.isElective(r.course) ? UI.electiveBadge() : null),
           h('td', {}, h('span', { class: 'badge ' + r.tier }, TIER_LABEL[r.tier])),
-          h('td', { class: 'num hide-sm', title: 'Materias distintas que desbloquea, directa o indirectamente (las optativas se cuentan aparte)' }, 'desbloquea ' + C.describeUnlocks(r.unlocks, false)),
+          h('td', { class: 'num hide-sm unlocks', title: 'Materias distintas que desbloquea, directa o indirectamente (las optativas se cuentan aparte)' }, unlocksCell(r.unlocks)),
           h('td', { class: 'num hide-sm', title: 'Materias que dependen directamente de ella' }, r.children + (r.children === 1 ? ' directa' : ' directas')),
           h('td', { class: 'num' }, r.course.credits + ' cr'),
           h('td', { class: 'num hide-sm' }, UI.isElective(r.course) ? 'optativa' : typeof r.course.semester === 'number' ? 'sem. ' + r.course.semester : UI.label(UI.KIND_LABEL, r.course.kind))))))));
