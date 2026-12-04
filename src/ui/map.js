@@ -2,7 +2,7 @@
  * Pensum Comparator UI / map: the "Map" view (order 20), the visual pensum.
  *
  * Owner: T5u. Docs: docs/map.md. Tests: tests/map.test.mjs. Load order: after dom/registry/store, before app.js.
- * Registers PensumUI.registerView({ id: 'map', label: 'Map', order: 20 }).
+ * Registers PensumUI.registerView({ id: 'map', label: 'Mapa', order: 20 }).
  * Exports PensumUI.map: the DOM-free logic (buildModel, linkSets, navigate, filterMatch, panelInfo,
  * creditsStrip, stateOf, ...) so it can be tested in Node, plus `render`.
  *
@@ -21,16 +21,16 @@
   // ---------------------------------------------------------------------------------------------
 
   const STATE_LABEL = {
-    passed: 'Passed', convalidated: 'Convalidated', exam: 'Passed by exam', available: 'Available',
-    blocked: 'Blocked', 'in-plan': 'In plan', failed: 'Failed',
+    passed: 'Aprobada', convalidated: 'Convalidada', exam: 'Aprobada por examen', available: 'Disponible',
+    blocked: 'Bloqueada', 'in-plan': 'En el plan', failed: 'Reprobada',
   };
   const STATE_ICON = { passed: '✓', convalidated: '⇄', exam: '✎', available: '▶', blocked: '⊘', 'in-plan': '◆', failed: '!' };
   const STATES = Object.keys(STATE_LABEL);
   const DONE_STATES = ['passed', 'convalidated', 'exam'];
   const isDone = (s) => DONE_STATES.includes(s);
   const TIER_LETTER = { critical: 'C', high: 'H', medium: 'M', terminal: 'T' };
-  const TIER_NAME = { critical: 'Critical', high: 'High', medium: 'Medium', terminal: 'Terminal' };
-  const FILTERS = [['all', 'All'], ['available', 'Available'], ['blocked', 'Blocked'], ['remaining', 'Remaining']];
+  const TIER_NAME = { critical: 'Crítica', high: 'Alta', medium: 'Media', terminal: 'Terminal' };
+  const FILTERS = [['all', 'Todas'], ['available', 'Disponibles'], ['blocked', 'Bloqueadas'], ['remaining', 'Pendientes']];
 
   const isSlot = (c) => c.kind === 'elective-slot';
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -122,7 +122,7 @@
     }
     const order = (a, b) => cmp(a.code, b.code);
     const columns = [...numeric.keys()].sort((a, b) => a - b).map((n) => ({
-      key: 's' + n, semester: n, label: 'Semester ' + n, cards: numeric.get(n).sort(order),
+      key: 's' + n, semester: n, label: 'Semestre ' + n, cards: numeric.get(n).sort(order),
     }));
     const slotCards = (status.slots || []).map((s) => ({
       code: s.code, displayCode: C.displayCode(s.code), name: s.name, credits: s.total, kind: 'elective-slot', semester: 'electives',
@@ -131,9 +131,9 @@
     }));
     for (const s of slotCards) cards.set(s.code, s);
     const elective = [...slotCards, ...electives.sort(order)];
-    if (elective.length) columns.push({ key: 'electives', semester: 'electives', label: 'Electives', cards: elective });
-    if (other.length) columns.push({ key: 'other', semester: 'other', label: 'Other', cards: other.sort(order) });
-    if (thesis.length) columns.push({ key: 'thesis', semester: 'thesis', label: 'Thesis', cards: thesis.sort(order) });
+    if (elective.length) columns.push({ key: 'electives', semester: 'electives', label: 'Electivas', cards: elective });
+    if (other.length) columns.push({ key: 'other', semester: 'other', label: 'Otras', cards: other.sort(order) });
+    if (thesis.length) columns.push({ key: 'thesis', semester: 'thesis', label: 'Tesis', cards: thesis.sort(order) });
 
     let critical = input.critical;
     if (!critical && C.criticalPath) critical = C.criticalPath(program, status, { ctx: coreCtx });
@@ -211,7 +211,7 @@
     const nameOf = (c) => { const i = coreCtx.courseInfo(c); return i ? i.name : ''; };
     const info = { code, displayCode: card.displayCode, name: card.name, state: card.state, credits: card.credits, tier: card.tier, slot: card.slot, prereqs: [], all: false, missing: '', unlocks: [], unlocksTotal: 0 };
     if (card.slot) {
-      info.slotText = card.filled + ' / ' + card.credits + ' credits' + (card.courses && card.courses.length ? ' (' + card.courses.join(', ') + ')' : '');
+      info.slotText = card.filled + ' / ' + card.credits + ' créditos' + (card.courses && card.courses.length ? ' (' + card.courses.join(', ') + ')' : '');
       return info;
     }
     const row = card.row;
@@ -225,7 +225,7 @@
     return info;
   }
 
-  const cardLabel = (card) => card.displayCode + ' ' + card.name + ', ' + STATE_LABEL[card.state] + ', ' + card.credits + ' credits';
+  const cardLabel = (card) => card.displayCode + ' ' + card.name + ', ' + STATE_LABEL[card.state] + ', ' + card.credits + ' créditos';
 
   // ---------------------------------------------------------------------------------------------
   // Styles (injected once, scoped under .pm)
@@ -389,8 +389,8 @@
     // ---- card ----
     function cardEl(card) {
       const slot = card.slot;
-      const stateBtn = h('span', { class: 'pm-ico pm-sbtn', 'data-action': 'toggle-state', 'aria-hidden': 'true', title: slot ? '' : 'Toggle passed' }, STATE_ICON[card.state]);
-      const stateText = slot ? (card.state === 'passed' ? 'Complete' : 'Open') + ' ' + card.filled + '/' + card.credits : STATE_LABEL[card.state];
+      const stateBtn = h('span', { class: 'pm-ico pm-sbtn', 'data-action': 'toggle-state', 'aria-hidden': 'true', title: slot ? '' : 'Alternar aprobada' }, STATE_ICON[card.state]);
+      const stateText = slot ? (card.state === 'passed' ? 'Completo' : 'Abierto') + ' ' + card.filled + '/' + card.credits : STATE_LABEL[card.state];
       const el = h('div', {
         class: 'pm-card', role: 'gridcell', tabindex: '-1', 'data-code': card.code, 'data-state': card.state,
         'aria-label': cardLabel(card), 'aria-selected': 'false',
@@ -418,7 +418,7 @@
       },
         h('div', { class: 'pm-top' },
           h('span', { class: 'pm-code' }, card.displayCode),
-          card.tier ? h('span', { class: 'pm-badge ' + card.tier, title: TIER_NAME[card.tier] + ' importance', 'aria-hidden': 'true' }, TIER_LETTER[card.tier]) : null,
+          card.tier ? h('span', { class: 'pm-badge ' + card.tier, title: 'Importancia ' + TIER_NAME[card.tier].toLowerCase(), 'aria-hidden': 'true' }, TIER_LETTER[card.tier]) : null,
           h('span', { class: 'pm-cr' }, card.credits + ' cr')),
         h('div', { class: 'pm-name', title: card.name }, card.name),
         h('div', { class: 'pm-st' }, stateBtn, h('span', { class: 'pm-stt' }, stateText)));
@@ -471,16 +471,16 @@
       const head = h('div', { class: 'pm-head', role: 'rowheader' },
         h('span', {}, col.label),
         numeric ? h('button', {
-          type: 'button', class: 'pm-menu', 'data-action': 'semester-menu', 'aria-label': col.label + ' actions', 'aria-haspopup': 'menu', title: 'Semester actions',
+          type: 'button', class: 'pm-menu', 'data-action': 'semester-menu', 'aria-label': 'Acciones de ' + col.label, 'aria-haspopup': 'menu', title: 'Acciones del semestre',
           onclick: (e) => ctx.emit('semester:menu', { semester: col.semester, codes: col.cards.filter((c) => !c.slot).map((c) => c.code), anchor: e.currentTarget || e.target }),
         }, '⋯') : null);
       return h('div', { class: 'pm-col', role: 'row', 'data-semester': String(col.semester), 'aria-label': col.label }, head, col.cards.map(cardEl));
     });
-    const gridEl = h('div', { class: 'pm-grid', role: 'grid', 'data-map-grid': '', 'aria-label': 'Pensum map, ' + program.name }, columnEls);
+    const gridEl = h('div', { class: 'pm-grid', role: 'grid', 'data-map-grid': '', 'aria-label': 'Mapa del pensum, ' + program.name }, columnEls);
     const svg = typeof document.createElementNS === 'function' ? document.createElementNS(SVGNS, 'svg') : h('svg', {});
     svg.setAttribute('class', 'pm-links'); svg.setAttribute('aria-hidden', 'true');
     const canvas = h('div', { class: 'pm-canvas' }, svg, gridEl,
-      h('div', { class: 'pm-strip', 'aria-label': 'Credits by semester' }, model.strip.map((s) => h('div', { title: s.label + ': ' + s.passed + ' of ' + s.total + ' credits passed' },
+      h('div', { class: 'pm-strip', 'aria-label': 'Créditos por semestre' }, model.strip.map((s) => h('div', { title: s.label + ': ' + s.passed + ' de ' + s.total + ' créditos aprobados' },
         h('div', { class: 'pm-meter' }, h('span', { style: 'width:' + (s.total ? Math.round((s.passed / s.total) * 100) : 0) + '%' })),
         s.passed + ' / ' + s.total + ' cr'))));
     const board = h('div', { class: 'pm-board', onclick: (e) => { if (e.target === board || e.target === canvas || e.target === gridEl) select(null); } }, canvas);
@@ -491,16 +491,16 @@
       onclick: () => { vs.filter = id; syncChips(); refresh(); },
     }, label));
     const syncChips = () => FILTERS.forEach(([id], i) => chips[i].setAttribute('aria-pressed', String(vs.filter === id)));
-    const critLabel = 'Show critical path' + (model.critical.length ? ' (' + model.critical.length + ' semester' + (model.critical.length === 1 ? '' : 's') + ')' : '');
+    const critLabel = 'Mostrar ruta crítica' + (model.critical.length ? ' (' + UI.plural(model.critical.length, 'semestre') + ')' : '');
     const critBtn = h('button', {
       type: 'button', class: 'pm-toggle', 'data-action': 'critical-path', 'aria-pressed': String(vs.showCritical),
-      title: 'Longest chain of prerequisites still to pass: the minimum number of semesters left',
+      title: 'Cadena más larga de prerrequisitos que aún faltan por aprobar: el mínimo de semestres restantes',
       onclick: () => { vs.showCritical = !vs.showCritical; critBtn.setAttribute('aria-pressed', String(vs.showCritical)); refresh(); },
     }, critLabel);
-    const legend = h('ul', { class: 'pm-legend', 'aria-label': 'Legend' },
+    const legend = h('ul', { class: 'pm-legend', 'aria-label': 'Leyenda' },
       STATES.map((s) => h('li', {}, h('span', { class: 'pm-ico' }, STATE_ICON[s]), STATE_LABEL[s])),
       Object.keys(TIER_LETTER).map((t) => h('li', {}, h('span', { class: 'pm-badge ' + t }, TIER_LETTER[t]), ' ' + TIER_NAME[t])));
-    const side = h('aside', { class: 'pm-side pm-empty', 'aria-live': 'polite', 'aria-label': 'Course details', tabindex: '-1' });
+    const side = h('aside', { class: 'pm-side pm-empty', 'aria-live': 'polite', 'aria-label': 'Detalles de la materia', tabindex: '-1' });
     // Swipe down closes the sheet (small screens only; only when the sheet content is scrolled to the top).
     let swipeY = null, swipeDy = 0;
     const sheetOn = () => isMobile() && !!vs.selected && !!vs.sheetOpen;
@@ -524,7 +524,7 @@
       if (e.key === 'Escape' || e.key === 'Esc') { if (e.stopPropagation) e.stopPropagation(); if (vs.selected) closeDetails(); }
     });
     const main = h('div', { class: 'pm-main' },
-      h('div', { class: 'pm-bar' }, h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Filter courses' }, chips), critBtn),
+      h('div', { class: 'pm-bar' }, h('div', { class: 'pm-chips', role: 'group', 'aria-label': 'Filtrar materias' }, chips), critBtn),
       legend, board);
     const wrap = h('div', { class: 'pm' }, main, side);
 
@@ -541,27 +541,27 @@
       if (mobile) side.setAttribute('aria-modal', 'false'); else side.removeAttribute('aria-modal');
       if (!info || !open) {
         side.removeAttribute('aria-labelledby'); // the heading is gone; the aria-label names the aside
-        side.replaceChildren(h('p', { class: 'pm-hint' }, 'Select a course to see its prerequisites and what it unlocks. Hover or focus a course to draw its links.'));
+        side.replaceChildren(h('p', { class: 'pm-hint' }, 'Selecciona una materia para ver sus prerrequisitos y lo que desbloquea. Pasa el cursor o enfoca una materia para dibujar sus enlaces.'));
         return;
       }
       const titleId = 'pm-sheet-title-' + instanceId + '-' + (++titleSeq); // unique per open and per map view (two views in one document must not collide)
       const parts = [
         h('div', { class: 'pm-grip', 'aria-hidden': 'true' }),
-        h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Close details', onclick: closeDetails }, '×'),
+        h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Cerrar detalles', onclick: closeDetails }, '×'),
         h('h3', { id: titleId }, info.displayCode + ' ' + info.name),
-        h('p', {}, STATE_LABEL[info.state] + ' · ' + info.credits + ' credits' + (info.tier ? ' · ' + TIER_NAME[info.tier] + ' importance' : '')),
+        h('p', {}, STATE_LABEL[info.state] + ' · ' + info.credits + ' créditos' + (info.tier ? ' · Importancia ' + TIER_NAME[info.tier].toLowerCase() : '')),
       ];
       side.setAttribute('aria-labelledby', titleId);
-      if (info.slot) parts.push(h('p', {}, 'Elective slot: ' + info.slotText));
+      if (info.slot) parts.push(h('p', {}, 'Cupo de electiva: ' + info.slotText));
       else {
-        if (info.state === 'blocked' && info.missing) parts.push(h('p', { class: 'pm-miss' }, 'Blocked: ' + info.missing + '.'));
-        parts.push(h('b', {}, 'Prerequisites'));
+        if (info.state === 'blocked' && info.missing) parts.push(h('p', { class: 'pm-miss' }, 'Bloqueada: ' + info.missing + '.'));
+        parts.push(h('b', {}, 'Prerrequisitos'));
         parts.push(info.prereqs.length || info.all
-          ? h('ul', {}, info.prereqs.map((g) => h('li', {}, g.map((t, i) => [i ? ' or ' : '', h('span', { class: t.done ? 'done' : '' }, (t.done ? '✓ ' : '') + t.code + (t.name ? ' ' + t.name : ''))]))),
-            info.all ? h('li', {}, 'All required courses and elective slots') : null)
-          : h('p', { class: 'pm-hint' }, 'None'));
-        parts.push(h('b', {}, 'Unlocks' + (info.unlocksTotal ? ' (' + info.unlocks.length + ' direct, ' + info.unlocksTotal + ' in total)' : '')));
-        parts.push(info.unlocks.length ? h('ul', {}, info.unlocks.map((u) => h('li', {}, u.code + ' ' + u.name))) : h('p', { class: 'pm-hint' }, 'Nothing depends on it'));
+          ? h('ul', {}, info.prereqs.map((g) => h('li', {}, g.map((t, i) => [i ? ' o ' : '', h('span', { class: t.done ? 'done' : '' }, (t.done ? '✓ ' : '') + t.code + (t.name ? ' ' + t.name : ''))]))),
+            info.all ? h('li', {}, 'Todas las materias obligatorias y los cupos de electivas') : null)
+          : h('p', { class: 'pm-hint' }, 'Ninguno'));
+        parts.push(h('b', {}, 'Desbloquea' + (info.unlocksTotal ? ' (' + info.unlocks.length + (info.unlocks.length === 1 ? ' directa' : ' directas') + ', ' + info.unlocksTotal + ' en total)' : '')));
+        parts.push(info.unlocks.length ? h('ul', {}, info.unlocks.map((u) => h('li', {}, u.code + ' ' + u.name))) : h('p', { class: 'pm-hint' }, 'Ninguna materia depende de ella'));
         // Actions: same intents as double-click and Shift+click, as real buttons (touch has neither).
         const done = isDone(info.state);
         const markBtn = h('button', {
@@ -572,8 +572,8 @@
             vs.sheetFocus = 'mark';
             try { emit(info.code, 'toggle', e); } finally { vs.sheetFocus = null; }
           },
-        }, done ? 'Unmark passed' : 'Mark passed');
-        const detailsBtn = h('button', { type: 'button', 'data-action': 'sheet-details', onclick: (e) => emit(info.code, 'details', { anchor: e.currentTarget || e.target }) }, 'Details');
+        }, done ? 'Desmarcar aprobada' : 'Marcar como aprobada');
+        const detailsBtn = h('button', { type: 'button', 'data-action': 'sheet-details', onclick: (e) => emit(info.code, 'details', { anchor: e.currentTarget || e.target }) }, 'Detalles');
         parts.push(h('div', { class: 'pm-actions' }, markBtn, detailsBtn));
         markEl = markBtn;
       }
@@ -689,5 +689,5 @@
     stateOf, buildModel, creditsStrip, linkSets, criticalEdges, navigate, filterMatch, panelInfo, linkPath, cardLabel, render,
   });
 
-  if (typeof UI.registerView === 'function') UI.registerView({ id: 'map', label: 'Map', order: 20, render });
+  if (typeof UI.registerView === 'function') UI.registerView({ id: 'map', label: 'Mapa', order: 20, render });
 })(globalThis);

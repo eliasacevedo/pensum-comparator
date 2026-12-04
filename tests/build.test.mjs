@@ -236,7 +236,7 @@ test('extension points: a module can add a view and a Data action without touchi
   UI.registerDataAction({ id: 'extra-action', label: 'Do extra', order: 5, run: (ctx) => { ran = ctx; } });
   b.render();
   const tabs = find(b.app, (n) => n.attrs && n.attrs.role === 'tab').map((n) => textOf(n).trim());
-  assert.equal(tabs.join(','), 'Overview,Extra,Map,Plan,Sections,Exams,Convalidation');
+  assert.equal(tabs.join(','), 'Overview,Extra,Mapa,Plan,Sections,Exams,Convalidation');
   assert.ok(b.button(b.app, 'Do extra'));
   assert.equal(find(b.app, (n) => n.tag === 'button' && /^(Do extra|Importar progreso|Exportar progreso|Restablecer progreso)$/.test(textOf(n).trim())).map((n) => textOf(n).trim()).join(), 'Do extra,Importar progreso,Exportar progreso,Restablecer progreso');
   b.click(b.button(b.app, 'Do extra'));
@@ -554,7 +554,7 @@ test('navigate still renders when settings cannot be saved, and does not retry t
   b.sandbox.localStorage.setItem = (k, v) => { if (k === 'pc/v2/settings') { writes++; const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e; } return realSet(k, v); };
   b.ctx.navigate('map');
   assert.equal(b.state.view, 'map');
-  assert.match(b.app.children.map(textOf).join(' '), /Critical path|Semester/);
+  assert.match(b.app.children.map(textOf).join(' '), /Critical path|Ruta crítica|Semestre/i);
   const first = writes;
   assert.ok(first >= 1);
   b.ctx.navigate('map'); b.ctx.navigate('map');

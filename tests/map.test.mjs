@@ -147,14 +147,14 @@ test('panelInfo: prerequisites with done flags, human-readable missing text, slo
   assert.equal(thesis.all, true);
   assert.match(thesis.missing, /all required courses/);
   const slot = M.panelInfo(model, [...model.cards.values()].find((c) => c.slot).code, { C, coreCtx, passed });
-  assert.match(slot.slotText, /0 \/ \d+ credits/);
+  assert.match(slot.slotText, /0 \/ \d+ créditos/);
   assert.equal(M.panelInfo(model, 'NOPE', { C, coreCtx, passed }), null);
 });
 
 test('cardLabel follows the aria contract', () => {
   const { model } = modelFor('P-LEMI');
   const c = [...model.cards.values()].find((x) => !x.slot);
-  assert.equal(M.cardLabel(c), c.displayCode + ' ' + c.name + ', ' + M.STATE_LABEL[c.state] + ', ' + c.credits + ' credits');
+  assert.equal(M.cardLabel(c), c.displayCode + ' ' + c.name + ', ' + M.STATE_LABEL[c.state] + ', ' + c.credits + ' créditos');
 });
 
 test('linkPath draws left-to-right cubics, and vertical ones inside a column', () => {
@@ -208,10 +208,10 @@ test('render: roving tabindex grid, a11y roles, one card per course, style injec
     assert.equal(grid.attrs.role, 'grid');
     const rows = find(grid, (n) => n.attrs.role === 'row');
     assert.ok(rows.length >= 8);
-    assert.ok(rows.every((r) => r.attrs['data-semester'] && /^(Semester \d+|Electives|Thesis|Other)$/.test(r.attrs['aria-label'])));
+    assert.ok(rows.every((r) => r.attrs['data-semester'] && /^(Semestre \d+|Electivas|Tesis|Otras)$/.test(r.attrs['aria-label'])));
     const cards = gridCells(grid);
     assert.ok(cards.length >= 40 && cards.length <= 80, p.id + ' ' + cards.length);
-    assert.ok(cards.every((c) => c.attrs['data-code'] && M.STATES.includes(c.attrs['data-state']) && / credits$/.test(c.attrs['aria-label'])));
+    assert.ok(cards.every((c) => c.attrs['data-code'] && M.STATES.includes(c.attrs['data-state']) && / créditos$/.test(c.attrs['aria-label'])));
     assert.equal(cards.filter((c) => c.attrs.tabindex === '0').length, 1);
     assert.equal(find(grid, (n) => n.attrs['data-action'] === 'semester-menu').length, rows.filter((r) => /^\d+$/.test(r.attrs['data-semester'])).length);
     assert.equal(dom.head.children.filter((s) => s.attrs['data-module'] === 'map').length, 1);
@@ -292,7 +292,7 @@ test('render: hover highlights ancestors/descendants and dims the rest; critical
   el.listeners.mouseleave[0]();
   assert.ok(!cards.some((c) => /pm-dim|pm-anc|pm-desc/.test(c.className)));
   const btn = find(rootEl, (n) => n.attrs['data-action'] === 'critical-path')[0];
-  assert.match(textOf(btn), /Show critical path \(\d+ semesters?\)/);
+  assert.match(textOf(btn), /Mostrar ruta crítica \(\d+ semestres?\)/);
   btn.listeners.click[0]({});
   assert.equal(views.map.showCritical, true);
   const crit = cards.filter((c) => /pm-crit/.test(c.className)).map((c) => c.attrs['data-code']);
@@ -305,8 +305,8 @@ test('render: selection and focus survive a re-render by code; selecting shows t
   card.listeners.click[0]({ target: {} });
   const panel = find(m.rootEl, (n) => n.tag === 'aside')[0];
   assert.doesNotMatch(panel.className, /pm-empty/);
-  assert.match(textOf(panel), /Prerequisites/);
-  assert.match(textOf(panel), /Blocked: needs /);
+  assert.match(textOf(panel), /Prerrequisitos/);
+  assert.match(textOf(panel), /Bloqueada: needs /);
   card.listeners.focus[0]();
   const rootEl2 = m.dom.createElement('div');
   UI.map.render(rootEl2, m.ctx);
@@ -411,10 +411,10 @@ test('sheet: on mobile, tapping a card opens a labelled dialog sheet with state,
   assert.equal(side.attrs['aria-live'], 'off');
   const title = find(side, (n) => n.tag === 'h3')[0];
   assert.equal(side.attrs['aria-labelledby'], title.attrs.id);
-  assert.match(textOf(side), /Blocked: needs /);
-  assert.match(textOf(side), /Prerequisites/);
-  assert.match(textOf(side), /Unlocks/);
-  assert.ok(btnByText(side, 'Mark passed') && btnByText(side, 'Details') && find(side, (n) => n.attrs['aria-label'] === 'Close details').length === 1);
+  assert.match(textOf(side), /Bloqueada: needs /);
+  assert.match(textOf(side), /Prerrequisitos/);
+  assert.match(textOf(side), /Desbloquea/);
+  assert.ok(btnByText(side, 'Marcar como aprobada') && btnByText(side, 'Detalles') && find(side, (n) => n.attrs['aria-label'] === 'Cerrar detalles').length === 1);
   assert.equal(m.dom.focused, side, 'focus moves to the sheet');
   assert.match(m.rootEl.children[0].className, /pm-sheet-open/);
 }));
@@ -435,10 +435,10 @@ test('sheet: Mark passed emits course:activate intent toggle, Details emits deta
   card.listeners.click[0]({ target: {} });
   m.emitted.length = 0;
   const side = sideOf(m.rootEl);
-  const mark = btnByText(side, 'Mark passed');
+  const mark = btnByText(side, 'Marcar como aprobada');
   mark.listeners.click[0]({ target: mark, currentTarget: mark });
   assert.deepEqual(m.emitted.pop(), ['course:activate', { code, shiftKey: false, altKey: false, source: 'map', intent: 'toggle' }]);
-  const det = btnByText(side, 'Details');
+  const det = btnByText(side, 'Detalles');
   det.listeners.click[0]({ target: det, currentTarget: det });
   const [, p] = m.emitted.pop();
   assert.equal(p.intent, 'details');
@@ -448,11 +448,11 @@ test('sheet: Mark passed emits course:activate intent toggle, Details emits deta
 test('sheet: a passed course offers Unmark passed; slots have no actions', () => withMobile(() => {
   const m = mount('P-LEMI', [{ code: 'IDI0230', grade: 85 }]);
   find(m.rootEl, (n) => n.attrs['data-code'] === 'IDI0230')[0].listeners.click[0]({ target: {} });
-  assert.ok(btnByText(sideOf(m.rootEl), 'Unmark passed'));
+  assert.ok(btnByText(sideOf(m.rootEl), 'Desmarcar aprobada'));
   const slot = gridCells(m.rootEl).find((c) => /^IDIZ/.test(c.attrs['data-code']));
   slot.listeners.click[0]({ target: {} });
-  assert.equal(btnByText(sideOf(m.rootEl), 'Mark passed'), undefined);
-  assert.match(textOf(sideOf(m.rootEl)), /Elective slot/);
+  assert.equal(btnByText(sideOf(m.rootEl), 'Marcar como aprobada'), undefined);
+  assert.match(textOf(sideOf(m.rootEl)), /Cupo de electiva/);
 }));
 
 test('sheet: the close button, Escape inside the sheet and a swipe down close it and give focus back to the card', () => withMobile(() => {
@@ -460,7 +460,7 @@ test('sheet: the close button, Escape inside the sheet and a swipe down close it
   // close button
   let m = mount(); let card = open(m);
   let side = sideOf(m.rootEl);
-  find(side, (n) => n.attrs['aria-label'] === 'Close details')[0].listeners.click[0]({});
+  find(side, (n) => n.attrs['aria-label'] === 'Cerrar detalles')[0].listeners.click[0]({});
   assert.match(side.className, /pm-empty/); assert.equal(m.views.map.selected, null); assert.equal(m.dom.focused, card);
   // Escape
   m = mount(); card = open(m); side = sideOf(m.rootEl);

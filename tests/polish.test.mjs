@@ -112,13 +112,13 @@ test('mobile sheet in the real app: tap a card, Mark passed marks it and keeps f
   b.click(card);
   let side = find(b.app, (n) => n.tag === 'aside')[0];
   assert.equal(side.attrs.role, 'dialog');
-  b.click(btn(side, 'Mark passed'));
+  b.click(btn(side, 'Marcar como aprobada'));
   assert.ok(b.ctx.doc().completed.some((e) => e.code === code), 'the course is now passed');
   side = find(b.app, (n) => n.tag === 'aside')[0];
   assert.doesNotMatch(side.className, /pm-empty/, 'the sheet stays open on the same course');
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(textOf(btn(side, 'Unmark passed') || { children: [] }).trim(), 'Unmark passed');
-  assert.equal(b.doc.activeElement, btn(side, 'Unmark passed'), 'focus stays on the action button');
+  assert.equal(textOf(btn(side, 'Desmarcar aprobada') || { children: [] }).trim(), 'Desmarcar aprobada');
+  assert.equal(b.doc.activeElement, btn(side, 'Desmarcar aprobada'), 'focus stays on the action button');
   side.listeners.keydown[0]({ key: 'Escape', stopPropagation() {} });
   assert.match(find(b.app, (n) => n.tag === 'aside')[0].className, /pm-empty/);
 });
@@ -134,9 +134,9 @@ function openSheet(b, card = availableCard(b)) { b.click(card); return sideOf(b)
 test('sheet focus: after Mark passed the deferred focus lands on the NEW action button (the sheet was rebuilt)', async () => {
   const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
   const side = openSheet(b);
-  const oldMark = btn(side, 'Mark passed');
+  const oldMark = btn(side, 'Marcar como aprobada');
   b.click(oldMark);
-  const fresh = btn(sideOf(b), 'Unmark passed');
+  const fresh = btn(sideOf(b), 'Desmarcar aprobada');
   assert.ok(fresh && fresh !== oldMark, 'a new button replaced the old one');
   assert.equal(oldMark.isConnected, false, 'precondition: the old button was removed from the page');
   await tick();
@@ -146,7 +146,7 @@ test('sheet focus: after Mark passed the deferred focus lands on the NEW action 
 test('sheet focus: the deferred focus never steals focus the user moved elsewhere in the meantime', async () => {
   const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
   const side = openSheet(b);
-  b.click(btn(side, 'Mark passed'));
+  b.click(btn(side, 'Marcar como aprobada'));
   const elsewhere = find(b.app, (n) => n.attrs['data-action'] === 'critical-path')[0];
   elsewhere.focus(); // before the deferred focus runs
   await tick();
@@ -156,8 +156,8 @@ test('sheet focus: the deferred focus never steals focus the user moved elsewher
 test('sheet focus: a second render before the deferred focus runs does not focus a removed button', async () => {
   const b = boot(LEMI, { view: 'map', matchMedia: MOBILE });
   const side = openSheet(b);
-  b.click(btn(side, 'Mark passed'));
-  const stale = btn(sideOf(b), 'Unmark passed');
+  b.click(btn(side, 'Marcar como aprobada'));
+  const stale = btn(sideOf(b), 'Desmarcar aprobada');
   b.ctx.render(); // replaces the sheet again before the timer fires
   assert.equal(stale.isConnected, false);
   await tick();
@@ -169,12 +169,12 @@ test('sheet focus: a toggle that never re-renders does not leave a flag that ste
   const side = openSheet(b);
   const realEmit = b.ctx.emit;
   b.ctx.emit = () => {}; // the host ignores the toggle: nothing changes, nothing re-renders
-  b.click(btn(side, 'Mark passed'));
+  b.click(btn(side, 'Marcar como aprobada'));
   b.ctx.emit = realEmit;
   b.doc.activeElement = null;
   b.ctx.render(); // an unrelated render with the sheet still open
   await tick();
-  const mark = btn(sideOf(b), 'Mark passed');
+  const mark = btn(sideOf(b), 'Marcar como aprobada');
   assert.ok(mark);
   assert.notEqual(b.doc.activeElement, mark, 'focus was not moved to the action button without the user asking');
 });
@@ -218,13 +218,13 @@ test('sheet labelling: unique heading id per open and per map view; no stale ari
   const first = openSheet(b);
   const id1 = first.attrs['aria-labelledby'];
   assert.ok(id1 && find(first, (n) => n.attrs.id === id1).length === 1, 'labelledby resolves to the heading');
-  b.click(btn(first, 'Mark passed')); // re-render rebuilds the heading
+  b.click(btn(first, 'Marcar como aprobada')); // re-render rebuilds the heading
   const id2 = sideOf(b).attrs['aria-labelledby'];
   assert.ok(find(sideOf(b), (n) => n.attrs.id === id2).length === 1);
   assert.notEqual(id2, id1, 'a new id for every rebuilt heading');
-  b.click(find(sideOf(b), (n) => n.attrs['aria-label'] === 'Close details')[0]);
+  b.click(find(sideOf(b), (n) => n.attrs['aria-label'] === 'Cerrar detalles')[0]);
   assert.equal(sideOf(b).attrs['aria-labelledby'], undefined, 'closed: the attribute is removed, not left dangling');
-  assert.equal(sideOf(b).attrs['aria-label'], 'Course details', 'the aria-label still names the aside');
+  assert.equal(sideOf(b).attrs['aria-label'], 'Detalles de la materia', 'the aria-label still names the aside');
   // a second map view in the same document must not reuse the id
   const holder = b.sandbox.document.createElement('div');
   b.sandbox.PensumUI.map.render(holder, b.ctx);
@@ -251,7 +251,7 @@ test('sheet: the card state toggle does not close (or open) the sheet and does n
   assert.doesNotMatch(sideOf(b).className, /pm-empty/, 'the sheet is still open');
   assert.match(textOf(sideOf(b)), new RegExp(code.slice(0, 3)));
   // with the sheet closed, the toggle control must not open it either
-  b.click(find(sideOf(b), (n) => n.attrs['aria-label'] === 'Close details')[0]);
+  b.click(find(sideOf(b), (n) => n.attrs['aria-label'] === 'Cerrar detalles')[0]);
   const otherNow = find(b.app, (n) => n.attrs['data-code'] === other.attrs['data-code'])[0];
   otherNow.listeners.click[0]({ target: icon });
   assert.match(sideOf(b).className, /pm-empty/, 'toggling does not pop the sheet open');
