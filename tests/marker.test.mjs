@@ -113,8 +113,8 @@ test('docFingerprint ignores updatedAt; changedCodes reports adds, removes and e
 
 test('formatMissing names courses and joins OR groups', () => {
   const nm = (c) => ({ A: 'Alpha' }[c] || '');
-  assert.equal(M.formatMissing([['A'], ['B', 'C']], false, nm), 'Alpha (A) and (B or C)');
-  assert.equal(M.formatMissing([], true, nm), 'all required courses and elective slots');
+  assert.equal(M.formatMissing([['A'], ['B', 'C']], false, nm), 'Alpha (A) y (B o C)');
+  assert.equal(M.formatMissing([], true, nm), 'todas las materias obligatorias y los cupos de electivas');
 });
 
 // ---- toggle ---------------------------------------------------------------------------------------
@@ -124,11 +124,11 @@ test('toggle marks with via/source, unmarks again, and each shows an Undo toast'
   const code = free(ctx);
   ctx.emit('course:activate', { code, intent: 'toggle', source: 'map' });
   assert.deepEqual(ctx.doc().completed, [{ code, via: 'passed', source: 'manual' }]);
-  assert.match(lastToast(), new RegExp('Marked ' + code + ' as passed'));
-  assert.match(lastToast(), /Undo/);
+  assert.match(lastToast(), new RegExp(code + ' marcada como aprobada'));
+  assert.match(lastToast(), /Deshacer/);
   ctx.emit('course:activate', { code, intent: 'toggle' });
   assert.deepEqual(ctx.doc().completed, []);
-  assert.match(lastToast(), /Unmarked/);
+  assert.match(lastToast(), /desmarcada/);
 });
 
 test("'select' intent is ignored", () => {
@@ -142,9 +142,9 @@ test('blocked course: not marked, toast names missing prereqs, Mark anyway overr
   const row = ctx.status().blocked[0];
   ctx.emit('course:activate', { code: row.code, intent: 'toggle' });
   assert.deepEqual(ctx.doc().completed, []);
-  assert.match(lastToast(), /is blocked: needs /);
-  assert.match(lastToast(), /Mark anyway/);
-  toastButton('Mark anyway').fire('click');
+  assert.match(lastToast(), /está bloqueada: requiere /);
+  assert.match(lastToast(), /Marcar de todos modos/);
+  toastButton('Marcar de todos modos').fire('click');
   assert.deepEqual(passedCodes(ctx), [row.code]);
 });
 
@@ -158,7 +158,7 @@ test('exam-credited course: no toggle, toast points to Exams', () => {
     assert.ok(!ctx.doc().completed.some((e) => e.code === code));
     ctx.emit('course:activate', { code, intent: 'toggle' });
     assert.equal(ctx.updates, 0);
-    assert.match(lastToast(), /Credited by exam English placement — unmark the exam in Exams/);
+    assert.match(lastToast(), /Acreditada por el examen English placement: desmarca el examen en Exámenes/);
   } finally { C.setExamDefs([]); }
 });
 
@@ -197,9 +197,9 @@ test('external changes (imports) are undoable; bulk change shows a toast, single
   const ctx = fresh();
   const codes = ctx.status().available.slice(0, 3).map((r) => r.code);
   ctx.update((s) => { s.store.docs['P-LEMI'].completed.push({ code: codes[0] }); });
-  assert.ok(!/Changed/.test(lastToast()));
+  assert.ok(!/modificadas/.test(lastToast()));
   ctx.update((s) => { s.store.docs['P-LEMI'].completed.push({ code: codes[1] }, { code: codes[2] }); });
-  assert.match(lastToast(), /Changed 2 courses/);
+  assert.match(lastToast(), /2 materias modificadas/);
   M.undo();
   assert.deepEqual(passedCodes(ctx), [codes[0]]);
   M.undo();
@@ -233,7 +233,7 @@ test('stacks are separate per program', () => {
 test('toast Undo button undoes the action', () => {
   const ctx = fresh();
   ctx.emit('course:activate', { code: free(ctx), intent: 'toggle' });
-  toastButton('Undo').fire('click');
+  toastButton('Deshacer').fire('click');
   assert.deepEqual(ctx.doc().completed, []);
 });
 
@@ -269,28 +269,28 @@ test('semester menu: mark with confirmation, then unmark, both undoable', () => 
   const ctx = fresh();
   const codes = ctx.status().available.slice(0, 3).map((r) => r.code);
   ctx.emit('semester:menu', { semester: 1, codes });
-  btn(popover(), 'Mark semester passed').fire('click');
-  assert.match(popover().textAll, /Mark 3 courses as passed\?/);
-  btn(popover(), 'Cancel').fire('click');
+  btn(popover(), 'Marcar semestre como aprobado').fire('click');
+  assert.match(popover().textAll, /¿Marcar 3 materias como aprobadas\?/);
+  btn(popover(), 'Cancelar').fire('click');
   assert.equal(popover(), undefined);
   assert.deepEqual(ctx.doc().completed, []);
 
   ctx.emit('semester:menu', { semester: 1, codes });
-  btn(popover(), 'Mark semester passed').fire('click');
-  btn(popover(), 'Mark 3 courses').fire('click');
+  btn(popover(), 'Marcar semestre como aprobado').fire('click');
+  btn(popover(), 'Marcar 3 materias').fire('click');
   assert.deepEqual(passedCodes(ctx), [...codes].sort());
   assert.ok(ctx.doc().completed.every((e) => e.via === 'passed' && e.source === 'manual'));
-  assert.match(lastToast(), /Marked 3 courses as passed/);
+  assert.match(lastToast(), /3 materias marcadas como aprobadas/);
   M.undo();
   assert.deepEqual(ctx.doc().completed, []);
   M.redo();
   assert.equal(passedCodes(ctx).length, 3);
 
   ctx.emit('semester:menu', { semester: 1, codes });
-  assert.equal(btn(popover(), 'Mark semester passed').disabled, true, 'nothing left to mark');
-  btn(popover(), 'Unmark semester').fire('click');
+  assert.equal(btn(popover(), 'Marcar semestre como aprobado').disabled, true, 'nothing left to mark');
+  btn(popover(), 'Desmarcar semestre').fire('click');
   assert.deepEqual(ctx.doc().completed, []);
-  assert.match(lastToast(), /Unmarked 3 courses/);
+  assert.match(lastToast(), /3 materias desmarcadas/);
 });
 
 test('semester menu: Unmark semester also clears a course that only shows as passed through an equivalent', () => {
@@ -300,11 +300,11 @@ test('semester menu: Unmark semester also clears a course that only shows as pas
   const rowStatus = () => ctx.status().rows.find((r) => r.code === 'DOP1000').status;
   assert.equal(rowStatus(), 'passed', 'precondition: DOP1000 counts as passed through DOP0100');
   ctx.emit('semester:menu', { semester: 1, codes: ['DOP1000'] });
-  assert.equal(btn(popover(), 'Unmark semester').disabled, false, 'the equivalent counts as marked');
-  btn(popover(), 'Unmark semester').fire('click');
+  assert.equal(btn(popover(), 'Desmarcar semestre').disabled, false, 'the equivalent counts as marked');
+  btn(popover(), 'Desmarcar semestre').fire('click');
   assert.deepEqual(ctx.doc().completed, [], 'the equivalent entry is removed too');
   assert.notEqual(rowStatus(), 'passed', 'the course really stops being passed');
-  assert.match(lastToast(), /Unmarked 1 course/);
+  assert.match(lastToast(), /1 materia desmarcada/);
 });
 
 // ---- details popover ------------------------------------------------------------------------------
@@ -318,7 +318,7 @@ test('details popover: saves grade, term and marks the course; focus returns to 
   assert.equal(pop.attrs.role, 'dialog');
   const [grade, term] = pop.all().filter((n) => n.tag === 'input' && n.attrs.type === 'text');
   grade.value = '85'; term.value = '2025-1';
-  btn(pop, 'Save').fire('click');
+  btn(pop, 'Guardar').fire('click');
   assert.deepEqual(ctx.doc().completed, [{ code, via: 'passed', source: 'manual', grade: 85, term: '2025-1' }]);
   assert.equal(popover(), undefined);
   assert.equal(doc.activeElement, card);
@@ -332,13 +332,13 @@ test('details popover validates the grade and keeps the popover open', () => {
   const grade = pop.all().find((n) => n.tag === 'input' && n.attrs.type === 'text');
   for (const bad of ['101', '-1', 'abc']) {
     grade.value = bad;
-    btn(pop, 'Save').fire('click');
-    assert.match(pop.textAll, /Grade must be a number from 0 to 100/);
+    btn(pop, 'Guardar').fire('click');
+    assert.match(pop.textAll, /La nota debe ser un número de 0 a 100/);
     assert.deepEqual(ctx.doc().completed, []);
     assert.ok(popover());
   }
   grade.value = '';
-  btn(pop, 'Save').fire('click');
+  btn(pop, 'Guardar').fire('click');
   assert.deepEqual(ctx.doc().completed, [{ code, via: 'passed', source: 'manual' }]);
 });
 
@@ -351,14 +351,14 @@ test('details popover: Convalidated sets via and drops the grade; unchecking res
   const check = pop.all().find((n) => n.attrs.type === 'checkbox');
   check.checked = true; check.fire('change');
   assert.equal(pop.all().find((n) => n.attrs.type === 'text').disabled, true);
-  btn(pop, 'Save').fire('click');
+  btn(pop, 'Guardar').fire('click');
   assert.deepEqual(ctx.doc().completed, [{ code, via: 'convalidated', source: 'manual' }]);
   ctx.emit('course:activate', { code, intent: 'details' });
   pop = popover();
   const c2 = pop.all().find((n) => n.attrs.type === 'checkbox');
   assert.equal(c2.checked, true);
   c2.checked = false; c2.fire('change');
-  btn(pop, 'Save').fire('click');
+  btn(pop, 'Guardar').fire('click');
   assert.equal(ctx.doc().completed[0].via, 'passed');
 });
 
@@ -378,7 +378,7 @@ test('details popover: Esc closes and restores focus, Tab wraps (focus trap), Ca
   assert.equal(popover(), undefined);
   assert.equal(doc.activeElement, card);
   ctx.emit('course:activate', { code, intent: 'details' });
-  btn(popover(), 'Cancel').fire('click');
+  btn(popover(), 'Cancelar').fire('click');
   assert.equal(ctx.updates, 0);
 });
 
@@ -401,7 +401,7 @@ test('toggling a course that shows as passed through an equivalent unmarks it (n
   ctx.emit('course:activate', { code: 'DOP1000', intent: 'toggle' });
   assert.deepEqual(ctx.doc().completed, []);
   assert.notEqual(ctx.status().rows.find((r) => r.code === 'DOP1000').status, 'passed', 'the course really stops being passed, not just the toast');
-  assert.match(lastToast(), /Unmarked DOP1000/);
+  assert.match(lastToast(), /DOP1000 desmarcada/);
 });
 
 test('undo/redo return false (no throw) when the current program has no doc', () => {

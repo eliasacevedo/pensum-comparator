@@ -59,9 +59,9 @@
   /** "Inglés II (IDI0240) and (A or B)" from missing OR-groups; nameOf(code) -> name or ''. */
   function formatMissing(groups, missingAll, nameOf) {
     const label = (c) => { const n = nameOf ? nameOf(c) : ''; return n ? n + ' (' + c + ')' : c; };
-    const parts = (groups || []).map((g) => (g.length > 1 ? '(' + g.map(label).join(' or ') + ')' : label(g[0])));
-    if (missingAll) parts.push('all required courses and elective slots');
-    return parts.join(' and ');
+    const parts = (groups || []).map((g) => (g.length > 1 ? '(' + g.map(label).join(' o ') + ')' : label(g[0])));
+    if (missingAll) parts.push('todas las materias obligatorias y los cupos de electivas');
+    return parts.join(' y ');
   }
 
   // ---- CSS --------------------------------------------------------------------------------------
@@ -108,7 +108,8 @@
   let current = null; // { ctx, offs, histories, last, suppress, pending, toasts, ... }
 
   const reducedMotion = () => !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  const plural = (n, w) => UI.plural(n, w);
+  const agree = (n, w) => w + (n === 1 ? '' : 's'); // participle agreement: 'aprobada' / 'aprobadas'
   const isTyping = (t) => !!t && (/^(input|textarea|select)$/i.test(t.tagName || t.tag || '') || t.isContentEditable === true);
 
   function attach(ctx) {
@@ -161,8 +162,8 @@
     }
     if (s.suppress) return;
     const pending = s.pending; s.pending = null;
-    if (pending && docChanged) toast(s, pending, [{ label: 'Undo', run: () => api.undo() }]);
-    else if (!pending && changed.length >= 2) toast(s, 'Changed ' + plural(changed.length, 'course'), [{ label: 'Undo', run: () => api.undo() }]);
+    if (pending && docChanged) toast(s, pending, [{ label: 'Deshacer', run: () => api.undo() }]);
+    else if (!pending && changed.length >= 2) toast(s, plural(changed.length, 'materia') + ' ' + agree(changed.length, 'modificada'), [{ label: 'Deshacer', run: () => api.undo() }]);
   }
 
   function apply(s, id, snapshot) {
@@ -181,7 +182,7 @@
     const prev = hist(s, id).undo(clone(now));
     if (!prev) return false;
     apply(s, id, prev);
-    toast(s, 'Undone', [{ label: 'Redo', run: () => api.redo() }]);
+    toast(s, 'Acción deshecha', [{ label: 'Rehacer', run: () => api.redo() }]);
     return true;
   }
   function redo() {
@@ -192,7 +193,7 @@
     const next = hist(s, id).redo(clone(now));
     if (!next) return false;
     apply(s, id, next);
-    toast(s, 'Redone', [{ label: 'Undo', run: () => api.undo() }]);
+    toast(s, 'Acción rehecha', [{ label: 'Deshacer', run: () => api.undo() }]);
     return true;
   }
   const canUndo = () => !!current && hist(current, currentId(current)).canUndo();
@@ -264,7 +265,7 @@
     const ent = entries.find((e) => e.code === code || ctx.core.equivalent(e.code, code));
     if (!ent) return null;
     const def = C.getExamDefs ? C.getExamDefs().find((x) => x.id === ent.examId) : null;
-    return (def && def.name) || ent.examId || 'an exam';
+    return (def && def.name) || ent.examId || 'un examen';
   }
 
   function addPassed(s, doc, code) {
@@ -301,16 +302,16 @@
   function toggle(s, code) {
     const ctx = s.ctx;
     const examName = examCredit(s, code);
-    if (examName) { toast(s, 'Credited by exam ' + examName + ' — unmark the exam in Exams'); return; }
+    if (examName) { toast(s, 'Acreditada por el examen ' + examName + ': desmarca el examen en Exámenes'); return; }
     if (entryOrEquivalent(s, code)) {
-      act(s, 'Unmarked ' + code, () => { C.setPassed(ctx.doc(), ctx.core, code, false); });
+      act(s, code + ' desmarcada', () => { C.setPassed(ctx.doc(), ctx.core, code, false); });
       return;
     }
     const row = ctx.status().rows.find((r) => r.code === code);
     if (row && row.status === 'blocked') {
       shake(code);
       const need = formatMissing(row.missingGroups, row.missingAll, (c) => nameOf(s, c));
-      toast(s, code + ' is blocked: needs ' + need, [{ label: 'Mark anyway', run: () => markNow(s, code) }]);
+      toast(s, code + ' está bloqueada: requiere ' + need, [{ label: 'Marcar de todos modos', run: () => markNow(s, code) }]);
       return;
     }
     markNow(s, code);
@@ -318,7 +319,7 @@
 
   function markNow(s, code) {
     const ctx = s.ctx;
-    act(s, 'Marked ' + code + ' as passed', () => { if (!entryOf(s, code)) addPassed(s, ctx.doc(), code); });
+    act(s, code + ' marcada como aprobada', () => { if (!entryOf(s, code)) addPassed(s, ctx.doc(), code); });
   }
 
   // ---- semester menu ----------------------------------------------------------------------------
@@ -328,32 +329,32 @@
     const codes = e.codes.map(normCode);
     const todo = codes.filter((c) => !entryOrEquivalent(s, c) && !examCredit(s, c));
     const marked = codes.filter((c) => entryOrEquivalent(s, c));
-    const title = e.semester != null ? 'Semester ' + e.semester : 'Semester';
+    const title = e.semester != null ? 'Semestre ' + e.semester : 'Semestre';
     const pop = openPopover(s, e.anchor, title, 'menu', null);
     const body = pop.body;
     const items = UI.h('div', { class: 'pc-items' });
     body.appendChild(items);
     const showMenu = () => {
       items.replaceChildren(
-        UI.h('button', { type: 'button', disabled: !todo.length, onclick: showConfirm }, 'Mark semester passed'),
-        UI.h('button', { type: 'button', disabled: !marked.length, onclick: unmark }, 'Unmark semester'));
+        UI.h('button', { type: 'button', disabled: !todo.length, onclick: showConfirm }, 'Marcar semestre como aprobado'),
+        UI.h('button', { type: 'button', disabled: !marked.length, onclick: unmark }, 'Desmarcar semestre'));
       pop.focusFirst();
     };
     const showConfirm = () => {
       items.replaceChildren(
-        UI.h('div', { class: 'pc-note' }, 'Mark ' + plural(todo.length, 'course') + ' as passed?'),
+        UI.h('div', { class: 'pc-note' }, '¿Marcar ' + plural(todo.length, 'materia') + ' como ' + agree(todo.length, 'aprobada') + '?'),
         UI.h('div', { class: 'pc-actions' },
-          UI.h('button', { type: 'button', onclick: () => closePopover(s, true) }, 'Cancel'),
-          UI.h('button', { type: 'button', class: 'pc-primary', onclick: markAll }, 'Mark ' + plural(todo.length, 'course'))));
+          UI.h('button', { type: 'button', onclick: () => closePopover(s, true) }, 'Cancelar'),
+          UI.h('button', { type: 'button', class: 'pc-primary', onclick: markAll }, 'Marcar ' + plural(todo.length, 'materia'))));
       pop.focusFirst();
     };
     const markAll = () => {
       closePopover(s, true);
-      act(s, 'Marked ' + plural(todo.length, 'course') + ' as passed', () => { for (const c of todo) if (!entryOf(s, c)) addPassed(s, s.ctx.doc(), c); });
+      act(s, plural(todo.length, 'materia') + ' ' + agree(todo.length, 'marcada') + ' como ' + agree(todo.length, 'aprobada'), () => { for (const c of todo) if (!entryOf(s, c)) addPassed(s, s.ctx.doc(), c); });
     };
     const unmark = () => {
       closePopover(s, true);
-      act(s, 'Unmarked ' + plural(marked.length, 'course'), () => { for (const c of marked) C.setPassed(s.ctx.doc(), s.ctx.core, c, false); });
+      act(s, plural(marked.length, 'materia') + ' ' + agree(marked.length, 'desmarcada'), () => { for (const c of marked) C.setPassed(s.ctx.doc(), s.ctx.core, c, false); });
     };
     showMenu();
   }
@@ -417,13 +418,13 @@
   function openDetails(s, code, anchor) {
     const ctx = s.ctx;
     const examName = examCredit(s, code);
-    if (examName) { toast(s, 'Credited by exam ' + examName + ' — unmark the exam in Exams'); return; }
+    if (examName) { toast(s, 'Acreditada por el examen ' + examName + ': desmarca el examen en Exámenes'); return; }
     const entry = entryOf(s, code) || null;
     const nm = nameOf(s, code);
     const pop = openPopover(s, anchor || cardOf(code), code + (nm ? ' · ' + nm : ''), 'details', code);
     const idp = 'pc-' + (++s.token);
     const grade = UI.h('input', { type: 'text', id: idp + '-g', inputmode: 'numeric', autocomplete: 'off', value: entry && entry.grade != null ? String(entry.grade) : '', 'aria-describedby': idp + '-e' });
-    const term = UI.h('input', { type: 'text', id: idp + '-t', autocomplete: 'off', placeholder: 'e.g. 2025-1', value: (entry && entry.term) || '' });
+    const term = UI.h('input', { type: 'text', id: idp + '-t', autocomplete: 'off', placeholder: 'p. ej., 2025-1', value: (entry && entry.term) || '' });
     const conv = UI.h('input', { type: 'checkbox', id: idp + '-c', checked: !!(entry && entry.via === 'convalidated') });
     const err = UI.h('div', { class: 'pc-err', id: idp + '-e', role: 'alert' });
     const sync = () => { grade.disabled = !!conv.checked; };
@@ -435,11 +436,11 @@
       let g = null;
       if (!isConv && raw !== '') {
         g = C.parsePassingGrade ? C.parsePassingGrade(raw) : null;
-        if (g === null) { err.textContent = 'Grade must be a number from 0 to 100.'; if (grade.setAttribute) grade.setAttribute('aria-invalid', 'true'); if (grade.focus) grade.focus(); return; }
+        if (g === null) { err.textContent = 'La nota debe ser un número de 0 a 100.'; if (grade.setAttribute) grade.setAttribute('aria-invalid', 'true'); if (grade.focus) grade.focus(); return; }
       }
       const t = String(term.value == null ? '' : term.value).trim();
       closePopover(s, true);
-      act(s, 'Saved ' + code, () => {
+      act(s, code + ' guardada', () => {
         const d = ctx.doc();
         let e = entryOf(s, code);
         if (!e) { addPassed(s, d, code); e = entryOf(s, code); }
@@ -450,16 +451,16 @@
         if (t) e.term = t; else delete e.term;
       });
     };
-    pop.body.appendChild(UI.h('label', { for: idp + '-g' }, 'Grade (0–100, optional)'));
+    pop.body.appendChild(UI.h('label', { for: idp + '-g' }, 'Nota (0–100, opcional)'));
     pop.body.appendChild(grade);
     pop.body.appendChild(err);
-    pop.body.appendChild(UI.h('label', { for: idp + '-t' }, 'Term'));
+    pop.body.appendChild(UI.h('label', { for: idp + '-t' }, 'Periodo'));
     pop.body.appendChild(term);
-    pop.body.appendChild(UI.h('label', { class: 'pc-check', for: idp + '-c' }, conv, 'Convalidated'));
-    pop.body.appendChild(UI.h('div', { class: 'pc-note' }, entry ? 'Convalidated courses count for credits but not for the average.' : 'Saving marks the course as passed.'));
+    pop.body.appendChild(UI.h('label', { class: 'pc-check', for: idp + '-c' }, conv, 'Convalidada'));
+    pop.body.appendChild(UI.h('div', { class: 'pc-note' }, entry ? 'Las materias convalidadas cuentan para los créditos, pero no para el promedio.' : 'Al guardar, la materia se marca como aprobada.'));
     pop.body.appendChild(UI.h('div', { class: 'pc-actions' },
-      UI.h('button', { type: 'button', onclick: () => closePopover(s, true) }, 'Cancel'),
-      UI.h('button', { type: 'button', class: 'pc-primary', onclick: save }, 'Save')));
+      UI.h('button', { type: 'button', onclick: () => closePopover(s, true) }, 'Cancelar'),
+      UI.h('button', { type: 'button', class: 'pc-primary', onclick: save }, 'Guardar')));
     pop.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT' && e.target.type === 'text') { if (e.preventDefault) e.preventDefault(); save(); } });
     pop.focusFirst();
   }
