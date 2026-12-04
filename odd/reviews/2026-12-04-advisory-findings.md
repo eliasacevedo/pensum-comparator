@@ -55,3 +55,13 @@ APPROVED + acknowledged — review-49edf0b3a93dbd4e
 - **WARNING R3-i18n-dialog-lookup-body-accessor** (tests/i18n.test.mjs:53): The dialog lookup uses `b.body`. The existing harness usage in tests/build.test.mjs finds dialogs through `b.doc.body`. If the harness does not expose a top-level `body`, this line fails, and the Spanish-text assertions for the import dialogs are never reached. The harness is not part of this candidate, so whether `body` exists is unproved.
 
 - **SUGGESTION R3-summarize-singular-branches-untested** (src/core/records.js:462-465): summarizeRecordImport gained new singular/plural branches: n===1, fuzzy===1 and kept===1. The only updated test covers the all-plural path with kept 0. The singular wording and the 'kept' clause are unasserted, so a regression in those branches would go unnoticed.
+
+## 817fb42..0d13dde T13 weighted electives — review-cf6ba202e6a5b948
+
+APPROVED + acknowledged. R3-index-html-partial-build: candidate ends before build commit 1877cb5; build-freshness test passes at HEAD.
+
+- **WARNING R3-index-html-partial-build** (index.html:1003): The built single-file index.html inlines the src modules. It shows the formatDate change from src/core/base.js and both src/ui/progress-io.js changes. It does not show any of this candidate's weighted-importance changes: weighImportance and assignTiers in src/core/base.js, reweigh and describeUnlocks in src/core/status.js, the interested option in src/app.js, the elective badge in src/ui/dom.js, src/ui/map.js, src/ui/dashboard.js and src/ui/views/progress.js, and the CSS rule. Either the artifact was only partly regenerated, or these hunks were edited by hand. The shipped index.html then lacks the T13 behaviour that the README documents and the tests check against src. The build-freshness check mentioned in the advisory notes would also be expected to fail against this candidate.
+
+- **SUGGESTION R3-criticalpath-weighted-tiebreak-unproved** (src/core/status.js:90-92): criticalPath now breaks ties by the weighted score from status.rows instead of the static unweighted computeImportance score. That changes which chain is reported when chains are equally long. The only new criticalPath test checks that no elective appears in the path. Electives were already excluded as nodes before this change, so the new tie-break is not exercised by any assertion.
+
+- **SUGGESTION R3-weight-text-no-electives-branch-untested** (src/ui/views/progress.js:92): electiveWeightText has three branches. Tests cover the w>0 sentence and the remaining=0 sentence. The branch for no weight object or available=0 ('No quedan optativas por aprobar') has no assertion.

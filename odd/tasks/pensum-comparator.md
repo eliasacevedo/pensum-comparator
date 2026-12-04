@@ -141,5 +141,7 @@ Strategy: ask-on-risk. Forecast: ~1200 authored lines (core ~350, tests ~300, UI
 
 - Layout/T11/T12 reviews (2026-12-04): full range exceeded lens budget; reviewed in 6 slices, 5 APPROVED + acknowledged, 1 escalated (R3-stale-import-button-label: untested Overview button, fixed a36bd03). Follow-up fixes: plural phrase, formatDate month rollover, vacuous i18n test. Findings: odd/reviews/2026-12-04-advisory-findings.md.
 
+- T13 review: 817fb42..0d13dde review-cf6ba202e6a5b948 APPROVED + acknowledged.
+
 ## Next step
 Product-owner inputs above. Delivery (push, PR strategy for the ~2k-line chain) is the user's decision; nothing has been pushed.
