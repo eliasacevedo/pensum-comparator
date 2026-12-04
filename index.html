@@ -66,6 +66,7 @@ tr.hl td { background: var(--hl); }
 tr.clickable { cursor: pointer; }
 .badge { display: inline-block; border-radius: 99px; padding: 0 .55rem; font-size: .75rem; font-weight: 600; border: 1px solid currentColor; }
 .badge.critical { color: var(--critical); } .badge.high { color: var(--high); } .badge.medium { color: var(--medium); } .badge.terminal { color: var(--terminal); }
+.badge.elective { color: var(--muted); font-weight: 500; margin-left: .35rem; }
 .badge.ok { color: var(--ok); } .badge.bad { color: var(--bad); }
 .star { background: none; border: 0; cursor: pointer; font-size: 1.1rem; color: var(--muted); padding: 0 .25rem; }
 .star.on { color: var(--warn); }
@@ -331,6 +332,24 @@ a { color: var(--accent); }
     return sortedAsc[idx];
   }
 
+  /** Sets `tier` on every entry ({score}) from nearest-rank percentiles over scores > 0; returns the cuts. */
+  function assignTiers(entries) {
+    const list = [...entries];
+    const positive = list.map((s) => s.score).filter((s) => s > 0).sort((a, b) => a - b);
+    const cuts = {
+      critical: percentileCut(positive, TIER_CUTS.critical),
+      high: percentileCut(positive, TIER_CUTS.high),
+      max: positive.length ? positive[positive.length - 1] : 0,
+    };
+    for (const s of list) {
+      if (s.score <= 0) s.tier = 'terminal';
+      else if (s.score >= cuts.critical || s.score === cuts.max) s.tier = 'critical';
+      else if (s.score >= cuts.high) s.tier = 'high';
+      else s.tier = 'medium';
+    }
+    return cuts;
+  }
+
   function prereqOf(course) {
     if (course.prereq) return course.prereq;
     const { groups, all } = parsePrereq(course.prereqRaw);
@@ -341,7 +360,8 @@ a { color: var(--accent); }
    * Returns { scores: Map code -> {score, children, tier}, cuts, graph }.
    * Edge: prerequisite token -> course, only for tokens that map (via equivalence)
    * to a course of the SAME program. The `all` (thesis) rule is not an edge.
-   * score = number of DISTINCT transitive descendants.
+   * score = number of DISTINCT transitive descendants, every kind counted equally (the static,
+   * unweighted base). programStatus() re-ranks with weighImportance(): electives count less.
    * Tiers use percentile cuts over courses with score > 0: critical >= P85
    * (the max-scoring course is always critical), high >= P50, medium below.
    * score 0 = terminal.
@@ -378,18 +398,7 @@ a { color: var(--accent); }
     for (const c of courses) {
       scores.set(c.code, { score: descendants(c.code).size, children: children.get(c.code).size, tier: 'terminal' });
     }
-    const positive = [...scores.values()].map((s) => s.score).filter((s) => s > 0).sort((a, b) => a - b);
-    const cuts = {
-      critical: percentileCut(positive, TIER_CUTS.critical),
-      high: percentileCut(positive, TIER_CUTS.high),
-      max: positive.length ? positive[positive.length - 1] : 0,
-    };
-    for (const s of scores.values()) {
-      if (s.score <= 0) s.tier = 'terminal';
-      else if (s.score >= cuts.critical || s.score === cuts.max) s.tier = 'critical';
-      else if (s.score >= cuts.high) s.tier = 'high';
-      else s.tier = 'medium';
-    }
+    const cuts = assignTiers(scores.values());
     const result = { scores, cuts, children, descendants };
     ctx.cache.set(key, result);
     return result;
@@ -462,6 +471,57 @@ a { color: var(--accent); }
   }
 
   // ---------------------------------------------------------------------
+  // Weighted importance: electives count less than required courses
+  // ---------------------------------------------------------------------
+
+  /** Slot types filled by program electives (the rest are filled by courses outside the program). */
+  const PROGRAM_ELECTIVE_SLOTS = ['language', 'generic'];
+
+  /**
+   * Weight of a plain (not starred) elective descendant: clamp(remaining / available, 0, 1).
+   * remaining = credits still missing in slots filled by program electives; available = credits of
+   * program electives not yet passed (equivalents counted once). Either being 0 gives w = 0.
+   */
+  function electiveWeight(ctx, rows, slots) {
+    const remaining = slots.filter((s) => PROGRAM_ELECTIVE_SLOTS.includes(s.slotType)).reduce((a, s) => a + Math.max(0, s.total - s.filled), 0);
+    const seen = new Set();
+    let available = 0;
+    for (const r of rows.filter((x) => x.course.kind === 'elective' && x.status !== 'passed').sort((a, b) => cmp(a.code, b.code))) {
+      if (ctx.anyIn(r.code, seen)) continue;
+      seen.add(r.code);
+      available += Number(r.course.credits) || 0;
+    }
+    const w = remaining > 0 && available > 0 ? Math.min(1, remaining / available) : 0;
+    return { w, remaining, available };
+  }
+
+  /**
+   * score = (#required/thesis descendants) + w x (#elective descendants not starred) + 1 x (#starred
+   * electives). Each descendant counts by its OWN kind; elective-slot pseudo-courses are never
+   * nodes. Tiers: assignTiers over the weighted scores.
+   * Returns { weight: {w, remaining, available}, byCode: Map code -> {score, tier, children, unlocks} }
+   * with unlocks = { required, electives, starred } (starred electives are NOT in `electives`).
+   */
+  function weighImportance(ctx, programId, rows, slots, interested) {
+    const imp = computeImportance(ctx, programId);
+    const weight = electiveWeight(ctx, rows, slots);
+    const kindOf = new Map(rows.map((r) => [r.code, r.course.kind]));
+    const stars = new Set([...(interested || [])].map(normCode).filter(Boolean));
+    const byCode = new Map();
+    for (const r of rows) {
+      const u = { required: 0, electives: 0, starred: 0 };
+      for (const d of imp.descendants(r.code)) {
+        if (kindOf.get(d) !== 'elective') u.required++;
+        else if (ctx.anyIn(d, stars)) u.starred++;
+        else u.electives++;
+      }
+      byCode.set(r.code, { score: u.required + u.starred + weight.w * u.electives, tier: 'terminal', children: imp.scores.get(r.code).children, unlocks: u });
+    }
+    assignTiers(byCode.values());
+    return { weight, byCode };
+  }
+
+  // ---------------------------------------------------------------------
   // Program status: passed / available / blocked, slots, credits
   // ---------------------------------------------------------------------
 
@@ -520,13 +580,15 @@ a { color: var(--accent); }
     const slotsPending = slots.filter((s) => s.filled < s.total).map((s) => s.code);
     const allMet = !requiredPending.length && !slotsPending.length;
 
-    const imp = computeImportance(ctx, programId);
+    const interested = [...new Set(((opts && opts.interested) || []).map(normCode).filter(Boolean))].sort();
+    const skeleton = courses.map((c) => ({ course: c, code: c.code, status: isPassed(c.code) ? 'passed' : 'open' }));
+    const imp = weighImportance(ctx, programId, skeleton, slots, interested);
     const rows = courses.map((c) => {
       const p = prereqOf(c);
       const passedNow = isPassed(c.code);
       const missingGroups = passedNow ? [] : p.groups.filter((g) => !g.some(isPassed));
       const missingAll = !passedNow && p.all && !allMet;
-      const st = imp.scores.get(c.code);
+      const st = imp.byCode.get(c.code);
       return {
         course: c,
         code: c.code,
@@ -535,7 +597,7 @@ a { color: var(--accent); }
         missingGroups,
         missingAll,
         allDetail: missingAll ? { requiredPending, slotsPending } : null,
-        score: st.score, children: st.children, tier: st.tier,
+        score: st.score, children: st.children, tier: st.tier, unlocks: st.unlocks,
       };
     });
     // Passed (through an equivalent) but not credited: the shared source credits another course.
@@ -555,6 +617,8 @@ a { color: var(--accent); }
       available: rows.filter((r) => r.status === 'available').sort(sortAvail),
       blocked: rows.filter((r) => r.status === 'blocked').sort(sortAvail),
       slots,
+      weight: imp.weight,
+      interested,
       allMet,
       requiredPending,
       slotsPending,
@@ -1007,7 +1071,7 @@ a { color: var(--accent); }
   Object.assign(root.PensumCore = root.PensumCore || {}, {
     formatDate, CODE_RE, normCode, displayCode, parsePrereq,
     ASSUMED_OTHER_CREDITS, TIER_CUTS, DAYS, SECTIONS_SCHEMA, PROGRESS_SCHEMA,
-    buildContext, parseGrade, passingEntries, passedCodes, computeImportance, descendantsOf,
+    buildContext, parseGrade, passingEntries, passedCodes, computeImportance, weighImportance, descendantsOf,
     programStatus, formatMissing, convalidate, normalizeSections, detectConflicts, planCredits,
     emptyProgress, parseProgress, parsePaste, cleanExamRecords, creditsFromEntries,
     DEFAULT_PASSING_GRADE, parsePassingGrade, assignCredits, mergeProgress, setPassed, setGrade, toggleInterest, sanitizeStore,
@@ -2430,6 +2494,7 @@ a { color: var(--accent); }
  *   criticalPath(program, passed|status, opts)      longest chain of unpassed courses
  *   semestersLeft(program, passed|status, opts)     { byChain, byCredits, estimate }
  *   recommendNextTerm(program, passed|status, opts) greedy next-term plan under a credit cap
+ *   describeUnlocks(unlocks, withNoun)              "5 + 3 optativas" text for a row's `unlocks`
  *   averageGrade(program, doc, opts)                credit-weighted average (0-100) or null
  *   progressSummary(program, status, doc, settings) everything the dashboard needs
  *   registerGradeScale({id, toPoints}), unregisterGradeScale(id), getGradeScale(id), listGradeScales(), isIndexPending(),
@@ -2441,7 +2506,7 @@ a { color: var(--accent); }
 (function (root) {
   'use strict';
   const Core = root.PensumCore;
-  const { normCode, parsePrereq, buildContext, computeImportance, programStatus, parseGrade, ASSUMED_OTHER_CREDITS } = Core;
+  const { normCode, parsePrereq, buildContext, weighImportance, programStatus, parseGrade, ASSUMED_OTHER_CREDITS } = Core;
 
   const DEFAULT_CREDIT_CAP = 18;
   const NO_SEMESTER = 99;
@@ -2484,12 +2549,14 @@ a { color: var(--accent); }
    * Longest chain of not-yet-passed courses following prerequisite edges.
    * Nodes: required courses (kind other than elective/slot) that are not passed; the thesis
    * (`all` rule) is not part of the graph and is appended as the final step if not passed.
+   * Electives never count: the path measures required progress only (elective credit is tracked
+   * through the elective slots and semestersLeft.byCredits).
    * Edges: same as computeImportance (prerequisite token -> course, via equivalence, same
    * program), restricted to nodes. A prerequisite group already satisfied by a passed course
    * adds no edge. For an unsatisfied OR group every unpassed alternative is an edge, so the
    * result is an upper bound when alternatives have different depths.
    * Returns { length, courses: [codes, prerequisite first] }.
-   * Tie-break among equally long chains: higher importance score, then semester, then code.
+   * Tie-break among equally long chains: higher (weighted) importance score, then semester, then code.
    */
   function criticalPath(program, passedOrStatus, opts) {
     const status = resolveStatus(program, passedOrStatus, opts);
@@ -2508,8 +2575,9 @@ a { color: var(--accent); }
         }
       }
     }
-    const scores = computeImportance(ctx, program.id).scores;
-    const score = (code) => (scores.get(code) || { score: 0 }).score;
+    // Tie-break by the weighted importance carried by the status rows (graph nodes are required courses only).
+    const scores = new Map(status.rows.map((r) => [r.code, r.score]));
+    const score = (code) => scores.get(code) || 0;
     const better = (a, b) => (score(b) - score(a)) || (semOf(byCode.get(a)) - semOf(byCode.get(b))) || cmp(a, b);
 
     // up(code) = longest chain length starting at code (cycles in bad data: back-edges ignored)
@@ -2557,12 +2625,39 @@ a { color: var(--accent); }
   // Next-term recommendation
   // ---------------------------------------------------------------------
 
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  /**
+   * Text for a row's `unlocks` ({required, electives, starred}): "5 materias + 3 optativas" with
+   * nouns, "5 + 3 optativas" without. Electives (starred or not) are listed together; zero parts are omitted.
+   */
+  function describeUnlocks(u, withNoun) {
+    const e = u.electives + u.starred;
+    const req = withNoun ? plural(u.required, 'materia', 'materias') : String(u.required);
+    if (!e) return req;
+    return u.required ? req + ' + ' + plural(e, 'optativa', 'optativas') : plural(e, 'optativa', 'optativas');
+  }
+
+  /** Same status re-ranked for another set of starred courses (scores, tiers, unlocks, order). */
+  function reweigh(program, status, interested, opts) {
+    const key = [...new Set(interested.map(normCode).filter(Boolean))].sort();
+    if (status.interested && status.interested.join('|') === key.join('|')) return status;
+    const w = weighImportance(ctxFor(program, opts), program.id, status.rows, status.slots, key);
+    const rows = status.rows.map((r) => { const x = w.byCode.get(r.code); return { ...r, score: x.score, tier: x.tier, unlocks: x.unlocks }; });
+    const sortRows = (a, b) => b.score - a.score || semOf(a.course) - semOf(b.course) || cmp(a.code, b.code);
+    return {
+      ...status, rows, interested: key, weight: w.weight,
+      passed: rows.filter((r) => r.status === 'passed'),
+      available: rows.filter((r) => r.status === 'available').sort(sortRows),
+      blocked: rows.filter((r) => r.status === 'blocked').sort(sortRows),
+    };
+  }
+
   const SLOT_LABEL = { language: 'idiomas', 'other-department': 'otro departamento', generic: 'general' };
   const tierLabel = { critical: 'crítica', high: 'de alta importancia', medium: 'de importancia media', terminal: 'terminal' };
 
   /**
    * Greedy selection over AVAILABLE required courses (electives only via slot placeholders).
-   * Order: tier (critical > high > medium > terminal), descendant score desc, interested first,
+   * Order: tier (critical > high > medium > terminal), weighted importance score desc, interested first,
    * credits desc, semester asc, code. Courses that would exceed the cap are skipped and smaller
    * ones are still tried. Unfilled elective slots are appended as placeholder items
    * ({placeholder: true, slotType}) sized min(unfilled credits, remaining cap).
@@ -2570,7 +2665,8 @@ a { color: var(--accent); }
  * Returns { items: [{code, credits, reason, ...}], credits, cap, skipped }.
    */
   function recommendNextTerm(program, passedOrStatus, opts) {
-    const status = resolveStatus(program, passedOrStatus, opts);
+    let status = resolveStatus(program, passedOrStatus, opts);
+    if (opts && Array.isArray(opts.interested)) status = reweigh(program, status, opts.interested, opts);
     const cap = capOf(opts);
     const interested = new Set(((opts && opts.interested) || []).map(normCode));
     const rows = status.available.filter((r) => r.course.kind !== 'elective' && !isSlot(r.course));
@@ -2588,8 +2684,9 @@ a { color: var(--accent); }
       if (used + cr > cap) continue;
       used += cr;
       const star = interested.has(r.code) ? ', marcada como de interés' : '';
-      const unlocks = r.score ? 'desbloquea ' + r.score + (r.score === 1 ? ' materia' : ' materias') : 'no desbloquea nada más';
-      items.push({ code: r.code, name: r.course.name, credits: cr, tier: r.tier, score: r.score, interested: interested.has(r.code), reason: (tierLabel[r.tier] || r.tier || 'otra') + ': ' + unlocks + star });
+      const u = r.unlocks;
+      const unlocks = u && (u.required || u.electives || u.starred) ? 'desbloquea ' + describeUnlocks(u, true) : 'no desbloquea nada más';
+      items.push({ code: r.code, name: r.course.name, kind: r.course.kind, credits: cr, tier: r.tier, score: r.score, unlocks: r.unlocks, interested: interested.has(r.code), reason: (tierLabel[r.tier] || r.tier || 'otra') + ': ' + unlocks + star });
     }
     for (const s of status.slots) {
       const open = s.total - s.filled;
@@ -2740,7 +2837,7 @@ a { color: var(--accent); }
   }
 
   Object.assign(Core, {
-    criticalPath, semestersLeft, recommendNextTerm, averageGrade, progressSummary,
+    criticalPath, semestersLeft, recommendNextTerm, describeUnlocks, averageGrade, progressSummary,
     registerGradeScale, unregisterGradeScale, getGradeScale, listGradeScales, isIndexPending,
     indexPending: true,
   });
@@ -2830,13 +2927,17 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     return n + ' ' + (n === 1 ? one : (many || (/[aeiouáéíóú]$/i.test(one) ? one + 's' : one + 'es')));
   }
 
+  /** Small "Optativa" badge for elective courses (visible text is the accessible name). */
+  const electiveBadge = () => h('span', { class: 'badge elective' }, 'Optativa');
+  const isElective = (course) => !!course && course.kind === 'elective';
+
   // Spanish labels for raw data values shown in tables (unknown values pass through unchanged).
   const KIND_LABEL = { required: 'obligatoria', elective: 'electiva', 'elective-slot': 'cupo de electiva', thesis: 'tesis' };
   const SLOT_TYPE_LABEL = { language: 'idiomas', 'other-department': 'otro departamento', generic: 'general' };
   const STATUS_LABEL = { passed: 'Aprobada', available: 'Disponible', blocked: 'Bloqueada' };
   const label = (table, key) => table[key] || key;
 
-  Object.assign(UI, { h, append, download, readFile, msgBox, plural, label, TIER_LABEL, KIND_LABEL, SLOT_TYPE_LABEL, STATUS_LABEL });
+  Object.assign(UI, { h, append, download, readFile, msgBox, plural, label, electiveBadge, isElective, TIER_LABEL, KIND_LABEL, SLOT_TYPE_LABEL, STATUS_LABEL });
 })(globalThis);
 
 /*
@@ -4113,7 +4214,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         h('span', { class: 'muted' }, nt.credits + ' de ' + nt.cap + ' créditos usados')),
       capMsg ? h('div', { class: 'msg', role: 'alert' }, capMsg) : null,
       nt.items.length ? h('ul', { class: 'ov-rec' }, nt.items.map((i) => h('li', {},
-        h('strong', {}, i.code), ' ' + (i.name || ''),
+        h('strong', {}, i.code), ' ' + (i.name || ''), i.kind === 'elective' ? UI.electiveBadge() : null,
         i.tier ? h('span', { class: 'badge ' + i.tier }, TIER_LABEL[i.tier] || i.tier) : h('span', { class: 'badge' }, 'Cupo de electiva'),
         h('span', { class: 'muted' }, i.credits + ' cr'),
         i.placeholder ? null : (interested.has(i.code) ? h('span', { class: 'muted' }, 'Agregada') : h('button', { class: 'btn', type: 'button', 'aria-label': 'Agregar ' + i.code + ' al plan', onclick: () => addCodes([i.code]) }, 'Agregar')),
@@ -5062,12 +5163,17 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     info.all = !!p.all;
     info.prereqs = p.groups.map((g) => g.map((tok) => ({ code: tok, name: nameOf(tok), done: coreCtx.anyIn(tok, passed) })));
     info.missing = C.formatMissing(row.missingGroups, row.missingAll);
-    info.unlocks = [...(model.children.get(code) || [])].sort().map((c) => ({ code: c, name: (model.cards.get(c) || {}).name || '' }));
-    info.unlocksTotal = linkSets(model, code).descendants.size;
+    const isElec = (c) => (model.cards.get(c) || {}).kind === 'elective';
+    info.elective = course.kind === 'elective';
+    info.prereqs.forEach((g) => g.forEach((t) => { t.elective = [...coreCtx.eqOf(t.code)].some(isElec); }));
+    info.unlocks = [...(model.children.get(code) || [])].sort().map((c) => ({ code: c, name: (model.cards.get(c) || {}).name || '', elective: isElec(c) }));
+    const desc = linkSets(model, code).descendants;
+    info.unlocksTotal = desc.size;
+    info.unlocksElective = [...desc].filter(isElec).length;
     return info;
   }
 
-  const cardLabel = (card) => card.displayCode + ' ' + card.name + ', ' + STATE_LABEL[card.state] + ', ' + card.credits + ' créditos';
+  const cardLabel = (card) => card.displayCode + ' ' + card.name + (card.kind === 'elective' ? ' (optativa)' : '') + ', ' + STATE_LABEL[card.state] + ', ' + card.credits + ' créditos';
 
   // ---------------------------------------------------------------------------------------------
   // Styles (injected once, scoped under .pm)
@@ -5095,6 +5201,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
 .pm-code{font-weight:700;font-size:.85rem;letter-spacing:.01em}
 .pm-cr{margin-left:auto;color:var(--muted)}
 .pm-badge{display:inline-block;min-width:1.3rem;text-align:center;font-size:.7rem;font-weight:700;border-radius:4px;border:1px solid currentColor;padding:0 .2rem}
+.pm-tag{font-size:.65rem;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:0 .25rem}
 .pm-badge.critical{color:var(--critical)}.pm-badge.high{color:var(--high)}.pm-badge.medium{color:var(--medium)}.pm-badge.terminal{color:var(--terminal)}
 .pm-name{font-size:.8rem;line-height:1.25;margin:.2rem 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pm-st{display:flex;align-items:center;gap:.3rem;font-size:.74rem;color:var(--muted)}
@@ -5261,6 +5368,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         h('div', { class: 'pm-top' },
           h('span', { class: 'pm-code' }, card.displayCode),
           card.tier ? h('span', { class: 'pm-badge ' + card.tier, title: 'Importancia ' + TIER_NAME[card.tier].toLowerCase(), 'aria-hidden': 'true' }, TIER_LETTER[card.tier]) : null,
+          card.kind === 'elective' ? h('span', { class: 'pm-tag' }, 'Optativa') : null,
           h('span', { class: 'pm-cr' }, card.credits + ' cr')),
         h('div', { class: 'pm-name', title: card.name }, card.name),
         h('div', { class: 'pm-st' }, stateBtn, h('span', { class: 'pm-stt' }, stateText)));
@@ -5390,7 +5498,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       const parts = [
         h('div', { class: 'pm-grip', 'aria-hidden': 'true' }),
         h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Cerrar detalles', onclick: closeDetails }, '×'),
-        h('h3', { id: titleId }, info.displayCode + ' ' + info.name),
+        h('h3', { id: titleId }, info.displayCode + ' ' + info.name, info.elective ? h('span', { class: 'pm-tag', style: 'margin-left:.4rem;font-weight:400' }, 'Optativa') : null),
         h('p', {}, STATE_LABEL[info.state] + ' · ' + info.credits + ' créditos' + (info.tier ? ' · Importancia ' + TIER_NAME[info.tier].toLowerCase() : '')),
       ];
       side.setAttribute('aria-labelledby', titleId);
@@ -5399,11 +5507,20 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         if (info.state === 'blocked' && info.missing) parts.push(h('p', { class: 'pm-miss' }, 'Bloqueada: ' + info.missing + '.'));
         parts.push(h('b', {}, 'Prerrequisitos'));
         parts.push(info.prereqs.length || info.all
-          ? h('ul', {}, info.prereqs.map((g) => h('li', {}, g.map((t, i) => [i ? ' o ' : '', h('span', { class: t.done ? 'done' : '' }, (t.done ? '✓ ' : '') + t.code + (t.name ? ' ' + t.name : ''))]))),
+          ? h('ul', {}, info.prereqs.map((g) => h('li', {}, g.map((t, i) => [i ? ' o ' : '', h('span', { class: t.done ? 'done' : '' }, (t.done ? '✓ ' : '') + t.code + (t.name ? ' ' + t.name : '')), t.elective ? h('span', { class: 'pm-tag', style: 'margin-left:.3rem' }, 'Optativa') : null]))),
             info.all ? h('li', {}, 'Todas las materias obligatorias y los cupos de electivas') : null)
           : h('p', { class: 'pm-hint' }, 'Ninguno'));
-        parts.push(h('b', {}, 'Desbloquea' + (info.unlocksTotal ? ' (' + info.unlocks.length + (info.unlocks.length === 1 ? ' directa' : ' directas') + ', ' + info.unlocksTotal + ' en total)' : '')));
-        parts.push(info.unlocks.length ? h('ul', {}, info.unlocks.map((u) => h('li', {}, u.code + ' ' + u.name))) : h('p', { class: 'pm-hint' }, 'Ninguna materia depende de ella'));
+        const unlockReq = info.unlocksTotal - info.unlocksElective;
+        const totalText = info.unlocksElective ? info.unlocksTotal + ' en total: ' + unlockReq + (unlockReq === 1 ? ' obligatoria' : ' obligatorias') + ' y ' + info.unlocksElective + (info.unlocksElective === 1 ? ' optativa' : ' optativas') : info.unlocksTotal + ' en total';
+        parts.push(h('b', {}, 'Desbloquea' + (info.unlocksTotal ? ' (' + info.unlocks.length + (info.unlocks.length === 1 ? ' directa' : ' directas') + ', ' + totalText + ')' : '')));
+        const unlockItem = (u) => h('li', {}, u.code + ' ' + u.name);
+        const directReq = info.unlocks.filter((u) => !u.elective), directElec = info.unlocks.filter((u) => u.elective);
+        if (!info.unlocks.length) parts.push(h('p', { class: 'pm-hint' }, 'Ninguna materia depende de ella'));
+        else if (!directElec.length) parts.push(h('ul', {}, directReq.map(unlockItem)));
+        else {
+          if (directReq.length) parts.push(h('div', { class: 'pm-hint' }, 'Obligatorias (' + directReq.length + ')'), h('ul', {}, directReq.map(unlockItem)));
+          parts.push(h('div', { class: 'pm-hint' }, 'Optativas (' + directElec.length + ')'), h('ul', {}, directElec.map(unlockItem)));
+        }
         // Actions: same intents as double-click and Shift+click, as real buttons (touch has neither).
         const done = isDone(info.state);
         const markBtn = h('button', {
@@ -6807,30 +6924,45 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
         h('table', { class: 'tier-table' }, h('tbody', {}, byTier[t].map((r) => h('tr', { class: 'clickable' + (vs.highlight === r.code ? ' hl' : ''), onclick: (e) => { if (e.target.closest('button')) return; vs.highlight = vs.highlight === r.code ? null : r.code; render(); } },
           h('td', {}, h('button', { class: 'star' + (d.interested.includes(r.code) ? ' on' : ''), title: 'Marcar como de interés', 'aria-label': 'Alternar de interés para ' + r.code, onclick: () => toggleInterest(r.code) }, d.interested.includes(r.code) ? '★' : '☆')),
           h('td', {}, h('b', {}, r.course.displayCode)),
-          h('td', { title: r.course.name }, r.course.name),
+          h('td', { title: r.course.name }, r.course.name, UI.isElective(r.course) ? UI.electiveBadge() : null),
           h('td', {}, h('span', { class: 'badge ' + r.tier }, TIER_LABEL[r.tier])),
-          h('td', { class: 'num hide-sm', title: 'Materias distintas que desbloquea, directa o indirectamente' }, 'desbloquea ' + r.score),
+          h('td', { class: 'num hide-sm', title: 'Materias distintas que desbloquea, directa o indirectamente (las optativas se cuentan aparte)' }, 'desbloquea ' + C.describeUnlocks(r.unlocks, false)),
           h('td', { class: 'num hide-sm', title: 'Materias que dependen directamente de ella' }, r.children + (r.children === 1 ? ' directa' : ' directas')),
           h('td', { class: 'num' }, r.course.credits + ' cr'),
-          h('td', { class: 'num hide-sm' }, typeof r.course.semester === 'number' ? 'sem. ' + r.course.semester : UI.label(UI.KIND_LABEL, r.course.kind))))))));
+          h('td', { class: 'num hide-sm' }, UI.isElective(r.course) ? 'optativa' : typeof r.course.semester === 'number' ? 'sem. ' + r.course.semester : UI.label(UI.KIND_LABEL, r.course.kind))))))));
       return h('div', { class: 'card' }, h('h2', {}, 'Disponibles ahora'),
         h('p', { class: 'muted' }, 'Ordenadas por importancia (cuántas materias dependen de ella, directa o indirectamente). Haz clic en una materia para resaltar lo que desbloquea; usa la estrella para marcarla para la planificación de secciones.'),
+        h('p', { class: 'muted', 'data-role': 'elective-weight' }, electiveWeightText(st.weight)),
         st.available.length ? sections : h('p', {}, 'Aún no hay materias disponibles. Marca algunas materias como aprobadas más abajo.'),
         highlightPanel(st));
+    }
+
+    function electiveWeightText(w) {
+      if (!w || !w.available) return 'No quedan optativas por aprobar; las marcadas con ★ cuentan completas.';
+      if (!w.remaining) return 'Las optativas no suman importancia porque ya completaste los créditos optativos; las que marcas con ★ cuentan completas.';
+      const pct = (Math.round(w.w * 1000) / 10).toLocaleString('es', { maximumFractionDigits: 1 }) + ' %';
+      return 'Las optativas cuentan ' + pct + ' de una obligatoria (te faltan ' + w.remaining + ' de ' + w.available + ' créditos optativos disponibles); las que marcas con ★ cuentan completas.';
     }
 
     function highlightPanel(st) {
       if (!vs.highlight) return null;
       const desc = C.descendantsOf(ctx, store.current, vs.highlight);
-      const names = desc.map((c) => { const r = st.rows.find((x) => x.code === c); return r ? r.course.displayCode + ' ' + r.course.name : c; });
-      return h('div', { class: 'msg ok' }, vs.highlight + ' desbloquea ' + UI.plural(desc.length, 'materia') + (desc.length ? ':' : '.'), h('ul', {}, names.map((n) => h('li', {}, n))));
+      const starred = new Set(st.interested || []);
+      const rowOf = (c) => st.rows.find((x) => x.code === c);
+      const label = (c) => { const r = rowOf(c); return r ? r.course.displayCode + ' ' + r.course.name : c; };
+      const isElective = (c) => { const r = rowOf(c); return !!r && UI.isElective(r.course); };
+      const req = desc.filter((c) => !isElective(c));
+      const elec = desc.filter(isElective);
+      const group = (title, list, mark) => list.length ? [h('b', {}, title + ' (' + list.length + ')'), h('ul', {}, list.map((c) => h('li', {}, label(c), mark && ctx.anyIn(c, starred) ? ' ★ cuenta completa' : null)))] : null;
+      return h('div', { class: 'msg ok', 'data-role': 'unlock-list' }, vs.highlight + ' desbloquea ' + (desc.length ? UI.plural(desc.length, 'materia') + ':' : 'ninguna materia.'),
+        group('Obligatorias', req, false), group('Optativas', elec, true));
     }
 
     function blockedCard(st) {
       return h('div', { class: 'card' }, h('details', { open: vs.showBlocked, ontoggle: (e) => { vs.showBlocked = e.target.open; } },
         h('summary', {}, 'Bloqueadas (' + st.blocked.length + ')'),
         h('table', {}, h('tbody', {}, st.blocked.map((r) => h('tr', { class: 'blocked' },
-          h('td', {}, h('b', {}, r.course.displayCode)), h('td', {}, r.course.name),
+          h('td', {}, h('b', {}, r.course.displayCode)), h('td', {}, r.course.name, UI.isElective(r.course) ? UI.electiveBadge() : null),
           h('td', {}, C.formatMissing(r.missingGroups, r.missingAll)), h('td', { class: 'num' }, r.course.credits + ' cr')))))));
     }
 
@@ -6853,7 +6985,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       return h('tr', { class: r.status + (vs.highlight === c.code || hlSet.has(c.code) ? ' hl' : '') },
         h('td', {}, h('input', { type: 'checkbox', checked: r.status === 'passed', 'aria-label': 'Aprobada ' + c.displayCode, onchange: (ev) => setPassed(c.code, ev.target.checked) })),
         h('td', {}, h('b', {}, c.displayCode)),
-        h('td', {}, c.name, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null,
+        h('td', {}, c.name, UI.isElective(c) ? UI.electiveBadge() : null, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null,
           via.length ? h('div', { class: 'muted' }, 'aprobada mediante ' + via.map(C.displayCode).join(', ')) : null,
           byExam.length ? h('div', { class: 'muted' }, 'acreditada por el examen ' + byExam.join(', ')) : null,
           r.status === 'passed' && !r.credited ? h('div', { class: 'muted' }, 'crédito contado en otra materia (equivalente compartido)') : null),
@@ -7132,7 +7264,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
   const creditsByCode = (programId) => C.creditsFromEntries(doc(programId).completed);
   function status(programId) {
     const id = programId || state.store.current;
-    return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id) });
+    return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id), interested: doc(id).interested });
   }
 
   let lastFailedView = null;
