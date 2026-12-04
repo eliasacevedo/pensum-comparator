@@ -125,9 +125,14 @@ test('empty progress shows the friendly card; the sample button needs confirmati
 test('empty card buttons navigate to the Map (when registered) and run the grade-record import action', () => {
   const b = boot();
   let ran = null;
-  b.sandbox.PensumUI.registerDataAction({ id: 'import-grade-record', label: 'Import grade record', order: 15, run: (c) => { ran = c; } });
+  b.sandbox.PensumUI.registerDataAction({ id: 'import-grade-record', label: 'Importar récord de notas', order: 15, run: (c) => { ran = c; } });
   b.render();
-  b.click(b.button('Import grade record'));
+  // Click the button inside the Overview empty card, not the Data-menu entry with the same label.
+  const emptyCard = find(b.app, (n) => n.tag === 'section' && /\bov-empty\b/.test(n.attrs?.class || n.className || ''))[0];
+  assert.ok(emptyCard, 'the Overview empty card is rendered');
+  const importBtn = find(emptyCard, (n) => n.tag === 'button' && textOf(n).trim() === 'Importar récord de notas')[0];
+  assert.ok(importBtn, 'the empty card offers "Importar récord de notas"');
+  b.click(importBtn);
   assert.ok(ran && ran.doc);
   b.click(b.button('Ir al Mapa'));
   assert.ok(b.sandbox.PensumUI.getViews().some((v) => v.id === 'map'), 'the Map view is registered');
