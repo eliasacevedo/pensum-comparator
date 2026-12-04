@@ -128,7 +128,7 @@
   async function extractOne(code, plan, timeoutMs) {
     const url = pensumUrl(code, plan);
     const w = root.open(url, '_blank', 'width=1000,height=800');
-    if (!w) throw new Error('Popup blocked: allow popups for app.uasd.edu.do');
+    if (!w) throw new Error('Ventana emergente bloqueada: permite las ventanas emergentes de app.uasd.edu.do');
     try {
       const start = Date.now();
       while (Date.now() - start < timeoutMs) {
@@ -137,7 +137,7 @@
       }
       let ready = false;
       try { ready = w.document.querySelectorAll('tr').length > 10; } catch (_) { /* still cross-origin, or the window was closed */ }
-      if (!ready) throw new Error('Timed out waiting for table of ' + code);
+      if (!ready) throw new Error('Se agotó el tiempo de espera de la tabla de ' + code);
       return parsePensumDocument(w.document, { code, plan, url });
     } finally {
       w.close();

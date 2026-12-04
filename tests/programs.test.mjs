@@ -71,12 +71,12 @@ test('surfaces every validation error and refuses partial imports', () => {
   assert.equal(r.ok, false);
   assert.deepEqual(r.programs, []);
   const text = r.errors.join('\n');
-  for (const frag of ['missing "name"', 'duplicate course code ABC0100', 'invalid code "not-a-code"', 'invalid credits', 'invalid kind "weird"']) assert.match(text, new RegExp(frag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.match(C.parseProgramsInput('{nope').errors[0], /Not valid JSON/);
-  assert.match(C.parseProgramsInput('   ').errors[0], /Nothing to import/);
-  assert.match(C.parseProgramsInput('[1,2]').errors[0], /Expected a program/);
-  assert.match(C.parseProgramsInput(JSON.stringify(raw('P-X', { university: 'MIT' }))).errors[0], /no adapter for university "MIT"/);
-  assert.match(C.parseProgramsInput(JSON.stringify([raw('P-D'), raw('P-D')])).errors.join(), /duplicate program id "P-D"/);
+  for (const frag of ['falta "name"', 'código de materia repetido ABC0100', 'código no válido "not-a-code"', 'créditos no válidos', 'kind no válido "weird"']) assert.match(text, new RegExp(frag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(C.parseProgramsInput('{nope').errors[0], /JSON no válido/);
+  assert.match(C.parseProgramsInput('   ').errors[0], /No hay nada que importar/);
+  assert.match(C.parseProgramsInput('[1,2]').errors[0], /Se esperaba un objeto de carrera/);
+  assert.match(C.parseProgramsInput(JSON.stringify(raw('P-X', { university: 'MIT' }))).errors[0], /no hay adaptador para la universidad "MIT"/);
+  assert.match(C.parseProgramsInput(JSON.stringify([raw('P-D'), raw('P-D')])).errors.join(), /id de carrera repetido "P-D"/);
 });
 
 test('preview summary: courses by kind, semesters, credits, warnings', () => {
@@ -180,8 +180,8 @@ test('corrupt or unavailable storage never throws', () => {
 
 test('source description and export file name', () => {
   const p = C.withSource(normalized(raw()), 'imported');
-  assert.equal(C.describeSource(p), 'UASD · plan 000012 · extracted 2026-12-03 · imported');
-  assert.equal(C.describeSource(normalized(raw())), 'UASD · plan 000012 · extracted 2026-12-03 · built-in');
+  assert.equal(C.describeSource(p), 'UASD · plan 000012 · extraído el 3 de diciembre de 2026 · importado');
+  assert.equal(C.describeSource(normalized(raw())), 'UASD · plan 000012 · extraído el 3 de diciembre de 2026 · incluido');
   assert.equal(P.fileName(p), 'P-ONE-plan000012.json');
   assert.equal(P.fileName({ id: 'P-X', plan: null }), 'P-X.json');
 });

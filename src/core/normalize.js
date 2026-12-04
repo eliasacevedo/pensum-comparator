@@ -50,21 +50,21 @@
   function validateRawProgram(p, adapter) {
     const errors = [];
     const where = (p && p.id) || '(no id)';
-    if (!p || typeof p !== 'object') return ['Program is not an object'];
-    for (const f of ['id', 'name']) if (!p[f] || typeof p[f] !== 'string') errors.push(`${where}: missing "${f}"`);
-    if (!Array.isArray(p.courses) || !p.courses.length) return [...errors, `${where}: "courses" must be a non-empty array`];
+    if (!p || typeof p !== 'object') return ['La carrera no es un objeto'];
+    for (const f of ['id', 'name']) if (!p[f] || typeof p[f] !== 'string') errors.push(`${where}: falta "${f}"`);
+    if (!Array.isArray(p.courses) || !p.courses.length) return [...errors, `${where}: "courses" debe ser un arreglo no vacío`];
     const seen = new Set();
     p.courses.forEach((c, i) => {
-      const tag = `${where}: course #${i + 1}`;
+      const tag = `${where}: materia n.º ${i + 1}`;
       const code = adapter.normalizeCode(c && c.code);
-      if (!adapter.codeShape.test(code)) errors.push(`${tag}: invalid code "${c && c.code}"`);
-      else if (seen.has(code)) errors.push(`${where}: duplicate course code ${code}`);
+      if (!adapter.codeShape.test(code)) errors.push(`${tag}: código no válido "${c && c.code}"`);
+      else if (seen.has(code)) errors.push(`${where}: código de materia repetido ${code}`);
       seen.add(code);
-      if (!c || typeof c.name !== 'string' || !c.name) errors.push(`${tag} (${code}): missing name`);
-      if (!c || !Number.isFinite(c.credits) || c.credits < 0) errors.push(`${tag} (${code}): invalid credits`);
-      if (!c || !KINDS.includes(c.kind)) errors.push(`${tag} (${code}): invalid kind "${c && c.kind}"`);
-      if (c && c.semester == null) errors.push(`${tag} (${code}): missing semester`);
-      if (c && c.equivalents != null && !Array.isArray(c.equivalents)) errors.push(`${tag} (${code}): equivalents must be an array`);
+      if (!c || typeof c.name !== 'string' || !c.name) errors.push(`${tag} (${code}): falta el nombre`);
+      if (!c || !Number.isFinite(c.credits) || c.credits < 0) errors.push(`${tag} (${code}): créditos no válidos`);
+      if (!c || !KINDS.includes(c.kind)) errors.push(`${tag} (${code}): kind no válido "${c && c.kind}"`);
+      if (c && c.semester == null) errors.push(`${tag} (${code}): falta el semestre`);
+      if (c && c.equivalents != null && !Array.isArray(c.equivalents)) errors.push(`${tag} (${code}): equivalents debe ser un arreglo`);
     });
     return errors;
   }
@@ -91,10 +91,10 @@
       while (t >= 0 && !live(t)) t--;
       const before = t >= 0;
       if (!before) { t = i + 1; while (t < groups.length && !live(t)) t++; }
-      if (t >= groups.length) { warnings.push(`Prerequisite group "${label}" has no course in this program; kept as is`); return; }
+      if (t >= groups.length) { warnings.push(`El grupo de prerrequisitos "${label}" no tiene ninguna materia en esta carrera; se conserva tal cual`); return; }
       for (const tok of groups[i]) if (!out[t].includes(tok)) out[t].push(tok);
       keep[i] = false;
-      warnings.push(`Prerequisite group "${label}" has no course in this program; treated as an alternative of the ${before ? 'previous' : 'next'} group`);
+      warnings.push(`El grupo de prerrequisitos "${label}" no tiene ninguna materia en esta carrera; se trata como alternativa del grupo ${before ? 'anterior' : 'siguiente'}`);
     });
     return { groups: out.filter((_, i) => keep[i]), warnings };
   }
@@ -179,19 +179,19 @@
    */
   function detectInput(text) {
     const t = String(text == null ? '' : text).replace(/^﻿/, '').trim();
-    if (!t) return { ok: false, error: 'Nothing to import.', programs: [] };
+    if (!t) return { ok: false, error: 'No hay nada que importar.', programs: [] };
     let v;
     let encoding = 'plain';
     try {
       v = JSON.parse(t);
       for (let i = 0; typeof v === 'string' && i < 5; i++) { v = JSON.parse(v); encoding = 'double'; }
     } catch (e) {
-      return { ok: false, error: 'Not valid JSON (' + e.message + ').', programs: [] };
+      return { ok: false, error: 'JSON no válido (' + e.message + ').', programs: [] };
     }
     const multiple = Array.isArray(v);
     const programs = toProgramList(v);
     if (!programs.length || !programs.every((p) => p && typeof p === 'object' && !Array.isArray(p))) {
-      return { ok: false, error: 'Expected a program object or an array of programs.', programs: [] };
+      return { ok: false, error: 'Se esperaba un objeto de carrera o un arreglo de carreras.', programs: [] };
     }
     const format = programs.every(isNormalizedProgram) ? 'normalized' : 'raw';
     return { ok: true, encoding, multiple, format, programs };
@@ -211,11 +211,11 @@
       const ids = adapterIds();
       const uni = o.university || p.university || (ids.length === 1 ? ids[0] : null);
       const adapter = getAdapter(uni);
-      if (!adapter) { errors.push(`${p.id || '(no id)'}: no adapter for university "${uni}" (available: ${ids.join(', ')})`); continue; }
+      if (!adapter) { errors.push(`${p.id || '(sin id)'}: no hay adaptador para la universidad "${uni}" (disponibles: ${ids.join(', ')})`); continue; }
       const errs = validateRawProgram(p, adapter);
       if (errs.length) { errors.push(...errs); continue; }
       const np = normalizeProgram(p, adapter);
-      if (programs.some((x) => x.id === np.id)) { errors.push(`duplicate program id "${np.id}" in the input`); continue; }
+      if (programs.some((x) => x.id === np.id)) { errors.push(`id de carrera repetido "${np.id}" en la entrada`); continue; }
       programs.push(withSource(np, 'imported'));
     }
     return { ok: !errors.length, errors, programs: errors.length ? [] : programs, encoding: d.encoding, multiple: d.multiple, format: d.format };
@@ -229,12 +229,12 @@
   function sourceOf(p) {
     return (p && p.source) || { kind: 'builtin', extractedAt: (p && p.extractedAt) ?? null, plan: (p && p.plan) ?? null, sourceUrl: (p && p.sourceUrl) ?? null, schema: SOURCE_SCHEMA };
   }
-  /** "UASD · plan 000012 · extracted 2026-12-03 · imported" */
+  /** "UASD · plan 000012 · extraído el 3 de diciembre de 2026 · importado" */
   function describeSource(p) {
     const s = sourceOf(p);
     return [p.university, s.plan != null && s.plan !== '' ? 'plan ' + s.plan : null,
-      s.extractedAt ? 'extracted ' + String(s.extractedAt).slice(0, 10) : null,
-      s.kind === 'imported' ? 'imported' : 'built-in'].filter(Boolean).join(' · ');
+      s.extractedAt ? 'extraído el ' + Core.formatDate(s.extractedAt) : null,
+      s.kind === 'imported' ? 'importado' : 'incluido'].filter(Boolean).join(' · ');
   }
 
   function previewSummary(p) {

@@ -55,7 +55,7 @@ test('no program has an unsatisfiable prerequisite group (legacy alternative spl
   for (const id of ['P-LEMI', 'P-LEMF']) {
     for (const c of programs.find((p) => p.id === id).courses) {
       assert.deepEqual(c.prereq.groups, adapter.parsePrereq(c.prereqRaw).groups, `${id} ${c.code}`);
-      assert.ok(!c.warnings.some((w) => /has no course in this program/.test(w)), `${id} ${c.code}`);
+      assert.ok(!c.warnings.some((w) => /no tiene ninguna materia en esta carrera/.test(w)), `${id} ${c.code}`);
     }
   }
 });

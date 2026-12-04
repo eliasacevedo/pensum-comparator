@@ -485,9 +485,9 @@ test('import pensum dialog: instructions name app.uasd.edu.do/planesgrado, the s
   const dlg = find(b.body, (n) => n.tag === 'dialog').pop();
   const t = textOf(dlg);
   assert.match(t, /app\.uasd\.edu\.do\/planesgrado/);
-  assert.match(t, /must be on that site/);
+  assert.match(t, /Debes estar en ese sitio/);
   assert.match(t, /listUasdPrograms\(\)/);
-  assert.match(t, /asks which codes to extract/);
+  assert.match(t, /te pregunta qué códigos extraer/);
   const link = find(dlg, (n) => n.tag === 'a')[0];
   assert.equal(link.attrs.href, 'https://app.uasd.edu.do/planesgrado/');
   assert.equal(link.attrs.rel, 'noopener noreferrer');
@@ -499,7 +499,7 @@ test('Copy snippet: clipboard API first, select-all fallback when it is missing 
     b.doc.execCommand = execCommand;
     b.sandbox.PensumUI.getDataActions().find((a) => a.id === 'import-pensum').run(b.ctx);
     const dlg = find(b.body, (n) => n.tag === 'dialog').pop();
-    const copy = btn(dlg, 'Copy snippet');
+    const copy = btn(dlg, 'Copiar fragmento');
     copy.listeners.click[0]({});
     await new Promise((r) => setTimeout(r, 5));
     const note = find(dlg, (n) => n.attrs.role === 'status' && n.attrs['aria-live'] === 'polite' && n.tag === 'span')[0];
@@ -507,14 +507,14 @@ test('Copy snippet: clipboard API first, select-all fallback when it is missing 
   };
   let written = null;
   const ok = await run({ clipboard: { writeText: async (t) => { written = t; } } }, () => false);
-  assert.match(ok.note, /Snippet copied/);
+  assert.match(ok.note, /Fragmento copiado/);
   assert.match(written, /copyUasdPensums\(\);\s*$/);
   let execCalls = 0;
   const fallback = await run({ clipboard: { writeText: async () => { throw new Error('denied'); } } }, () => { execCalls++; return true; });
   assert.equal(execCalls, 1);
-  assert.match(fallback.note, /Snippet copied/);
+  assert.match(fallback.note, /Fragmento copiado/);
   const none = await run(undefined, () => false);
-  assert.match(none.note, /Select-all done: press Ctrl\/Cmd\+C to copy/);
+  assert.match(none.note, /Se seleccionó todo: presiona Ctrl\/Cmd\+C para copiar/);
 });
 
 test('dialog focus return falls back to the menu summary when the opener (a closed menu item) cannot take focus', () => {

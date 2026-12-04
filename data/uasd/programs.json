@@ -3790,7 +3790,7 @@
           "CFI1140"
         ],
         "warnings": [
-          "Prerequisite group \"BIO0180\" has no course in this program; treated as an alternative of the previous group"
+          "El grupo de prerrequisitos \"BIO0180\" no tiene ninguna materia en esta carrera; se trata como alternativa del grupo anterior"
         ]
       },
       {
@@ -3943,7 +3943,7 @@
         },
         "equivalents": [],
         "warnings": [
-          "Prerequisite group \"BIO0180\" has no course in this program; treated as an alternative of the previous group"
+          "El grupo de prerrequisitos \"BIO0180\" no tiene ninguna materia en esta carrera; se trata como alternativa del grupo anterior"
         ]
       },
       {
@@ -5022,8 +5022,8 @@
         },
         "equivalents": [],
         "warnings": [
-          "Prerequisite group \"BIO0180\" has no course in this program; treated as an alternative of the previous group",
-          "Prerequisite group \"FIS0200\" has no course in this program; treated as an alternative of the previous group"
+          "El grupo de prerrequisitos \"BIO0180\" no tiene ninguna materia en esta carrera; se trata como alternativa del grupo anterior",
+          "El grupo de prerrequisitos \"FIS0200\" no tiene ninguna materia en esta carrera; se trata como alternativa del grupo anterior"
         ]
       },
       {

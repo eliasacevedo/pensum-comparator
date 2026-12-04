@@ -157,7 +157,7 @@
     "  async function extractOne(code, plan, timeoutMs) {",
     "    const url = pensumUrl(code, plan);",
     "    const w = root.open(url, '_blank', 'width=1000,height=800');",
-    "    if (!w) throw new Error('Popup blocked: allow popups for app.uasd.edu.do');",
+    "    if (!w) throw new Error('Ventana emergente bloqueada: permite las ventanas emergentes de app.uasd.edu.do');",
     "    try {",
     "      const start = Date.now();",
     "      while (Date.now() - start < timeoutMs) {",
@@ -166,7 +166,7 @@
     "      }",
     "      let ready = false;",
     "      try { ready = w.document.querySelectorAll('tr').length > 10; } catch (_) { /* still cross-origin, or the window was closed */ }",
-    "      if (!ready) throw new Error('Timed out waiting for table of ' + code);",
+    "      if (!ready) throw new Error('Se agotó el tiempo de espera de la tabla de ' + code);",
     "      return parsePensumDocument(w.document, { code, plan, url });",
     "    } finally {",
     "      w.close();",
@@ -216,16 +216,16 @@
     'async function copyUasdPensums(codes) {',
     '  if (!codes) {',
     '    const found = listUasdPrograms().map((p) => p.code);',
-    "    const ans = prompt('Program codes to extract (comma-separated)', found.join(', '));",
+    "    const ans = prompt('Códigos de carrera que se van a extraer (separados por comas)', found.join(', '));",
     '    if (ans == null) return null;',
     "    codes = ans.split(',').map((s) => s.trim()).filter(Boolean);",
     '  }',
-    "  if (!codes.length) { console.warn('No program codes given.'); return null; }",
+    "  if (!codes.length) { console.warn('No se indicó ningún código de carrera.'); return null; }",
     '  const raw = await extractUasdPensums(codes);',
     '  const json = JSON.stringify(raw);',
     "  if (typeof copy === 'function') copy(json);",
     '  else { try { await navigator.clipboard.writeText(json); } catch (e) { console.log(json); } }',
-    "  console.log('Pensum Comparator: copied ' + raw.length + ' program(s) to the clipboard. Paste them into the import dialog.');",
+    "  console.log('Comparador de pensums: se copió al portapapeles ' + raw.length + (raw.length === 1 ? ' carrera' : ' carreras') + '. Pégalas en el diálogo de importación.');",
     '  return raw;',
     '}',
     'copyUasdPensums();',
@@ -257,17 +257,17 @@
     const C = root.PensumCore;
     const problems = [];
     const raw = readRaw();
-    if (!raw.ok) return { programs: [], problems: ['Browser storage is unavailable: imported programs cannot be read.'], invalid: 0 };
+    if (!raw.ok) return { programs: [], problems: ['El almacenamiento del navegador no está disponible: no se pueden leer las carreras importadas.'], invalid: 0 };
     if (raw.text == null) return { programs: [], problems, invalid: 0 };
     const d = C.detectInput(raw.text);
-    if (!d.ok) return { programs: [], problems: ['Saved imported programs were invalid and ignored: ' + d.error], invalid: 1 };
+    if (!d.ok) return { programs: [], problems: ['Las carreras importadas guardadas no eran válidas y se ignoraron: ' + d.error], invalid: 1 };
     const programs = [];
     let invalid = 0;
     for (const saved of d.programs) {
       const r = C.parseProgramsInput(JSON.stringify(saved));
-      if (!r.ok) { invalid++; problems.push('A saved imported program was invalid and ignored: ' + r.errors.slice(0, 3).join('; ')); continue; }
+      if (!r.ok) { invalid++; problems.push('Una carrera importada guardada no era válida y se ignoró: ' + r.errors.slice(0, 3).join('; ')); continue; }
       const p = r.programs[0];
-      if (programs.some((x) => x.id === p.id)) { invalid++; problems.push('Saved imported program "' + p.id + '" appears twice; the later copy was ignored.'); continue; }
+      if (programs.some((x) => x.id === p.id)) { invalid++; problems.push('La carrera importada guardada "' + p.id + '" aparece dos veces; se ignoró la segunda copia.'); continue; }
       // Keep the saved source metadata (extractedAt etc.) rather than restamping; matched per program, not by position.
       programs.push(saved.source ? { ...p, source: { ...p.source, ...saved.source, kind: 'imported' } } : p);
     }
@@ -373,16 +373,16 @@
     return dlg;
   }
   const codeList = (codes) => (codes.length > 12 ? codes.slice(0, 12).join(', ') + ', ... (+' + (codes.length - 12) + ')' : codes.join(', '));
-  const KIND_LABEL = { required: 'required', 'elective-slot': 'elective slots', thesis: 'thesis', elective: 'electives' };
+  const KIND_LABEL = { required: 'obligatorias', 'elective-slot': 'cupos de electivas', thesis: 'tesis', elective: 'electivas' };
 
   function programCard(p, C) {
     const s = C.previewSummary(p);
     return h('div', {},
       h('strong', {}, p.name), ' ', h('span', { class: 'muted' }, '(' + p.id + ') ' + C.describeSource(p)),
-      h('div', { class: 'muted' }, s.courses + ' courses (' + Object.entries(s.byKind).map(([k, n]) => n + ' ' + (KIND_LABEL[k] || k)).join(', ') + ')'
-        + ' · ' + s.semesters + ' semesters' + (s.thesis ? ' + thesis' : '')
-        + ' · credits: ' + s.credits.required + ' required, ' + s.credits['elective-slot'] + ' elective slots, ' + s.credits.thesis + ' thesis, ' + s.credits.elective + ' electives'),
-      s.warnings.length ? h('details', {}, h('summary', { class: 'muted' }, s.warnings.length + ' warning' + (s.warnings.length === 1 ? '' : 's')), h('ul', {}, s.warnings.slice(0, 30).map((w) => h('li', {}, w)))) : null);
+      h('div', { class: 'muted' }, UI.plural(s.courses, 'materia') + ' (' + Object.entries(s.byKind).map(([k, n]) => n + ' ' + (KIND_LABEL[k] || k)).join(', ') + ')'
+        + ' · ' + UI.plural(s.semesters, 'semestre') + (s.thesis ? ' + tesis' : '')
+        + ' · créditos: ' + s.credits.required + ' obligatorios, ' + s.credits['elective-slot'] + ' en cupos de electivas, ' + s.credits.thesis + ' de tesis, ' + s.credits.elective + ' en electivas'),
+      s.warnings.length ? h('details', {}, h('summary', { class: 'muted' }, UI.plural(s.warnings.length, 'aviso')), h('ul', {}, s.warnings.slice(0, 30).map((w) => h('li', {}, w)))) : null);
   }
 
   // ---- Import pensum ----
@@ -390,20 +390,20 @@
     const P = UI.programs, C = ctx.C;
     const decisions = {};
     let parsed = null;
-    const ta = h('textarea', { 'aria-label': 'Pensum JSON', placeholder: 'Paste the extracted JSON (raw extract or a normalized program) here' });
+    const ta = h('textarea', { 'aria-label': 'JSON del pensum', placeholder: 'Pega aquí el JSON extraído (extracción sin procesar o una carrera normalizada)' });
     const preview = h('div', { 'aria-live': 'polite' });
-    const confirmBtn = h('button', { class: 'btn primary', disabled: true, onclick: () => confirm() }, 'Import');
-    const snippetBox = h('textarea', { readonly: true, rows: 5, 'aria-label': 'Extractor snippet', style: 'min-height:5rem' });
+    const confirmBtn = h('button', { class: 'btn primary', disabled: true, onclick: () => confirm() }, 'Importar');
+    const snippetBox = h('textarea', { readonly: true, rows: 5, 'aria-label': 'Fragmento extractor', style: 'min-height:5rem' });
     snippetBox.value = UI.extractorSnippet;
     const copyNote = h('span', { class: 'muted', role: 'status', 'aria-live': 'polite' });
-    const drop = h('div', { style: 'border:2px dashed var(--border);border-radius:8px;padding:.75rem;text-align:center', class: 'muted' }, 'Drop a .json file here, or ',
-      h('input', { type: 'file', accept: '.json,application/json,text/plain', 'aria-label': 'Pensum file', onchange: (e) => { if (e.target.files[0]) load(e.target.files[0]); } }));
+    const drop = h('div', { style: 'border:2px dashed var(--border);border-radius:8px;padding:.75rem;text-align:center', class: 'muted' }, 'Suelta un archivo .json aquí, o ',
+      h('input', { type: 'file', accept: '.json,application/json,text/plain', 'aria-label': 'Archivo del pensum', onchange: (e) => { if (e.target.files[0]) load(e.target.files[0]); } }));
     drop.addEventListener('dragover', (e) => { e.preventDefault(); });
     drop.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) load(f); });
 
     async function load(file) {
       try { ta.value = await UI.readFile(file); run(); }
-      catch (e) { parsed = null; confirmBtn.disabled = true; preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not read the file: ' + (e && e.message ? e.message : e) })); }
+      catch (e) { parsed = null; confirmBtn.disabled = true; preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'No se pudo leer el archivo: ' + (e && e.message ? e.message : e) })); }
     }
 
     function conflictBlock(p, existing) {
@@ -412,15 +412,15 @@
       const name = 'conflict-' + p.id;
       const radio = (value, label) => h('label', { style: 'margin-right:1rem' }, h('input', { type: 'radio', name, value, checked: decisions[p.id] === value, onchange: () => { decisions[p.id] = value; } }), ' ' + label);
       return h('div', { class: 'msg' },
-        'Program id "' + p.id + '" already exists' + (P.isBuiltinId(p.id) && !isImportedId(p.id) ? ' (built-in; importing overrides it and you can restore it later)' : '') + '. ',
-        h('strong', {}, '+' + d.added.length + ' added  −' + d.removed.length + ' removed  ~' + d.changed.length + ' changed'), ' courses.',
-        d.added.length || d.removed.length || d.changed.length ? h('details', {}, h('summary', {}, 'Course codes'), h('ul', {},
-          d.added.length ? h('li', {}, 'Added: ' + codeList(d.added)) : null,
-          d.removed.length ? h('li', {}, 'Removed: ' + codeList(d.removed)) : null,
-          d.changed.length ? h('li', {}, 'Changed: ' + codeList(d.changed)) : null)) : null,
-        h('div', {}, 'Saved progress for this id is kept.' + (orphans.length ? ' Orphaned (no longer in the program): ' + codeList(orphans) + '.' : '')),
-        h('div', { role: 'radiogroup', 'aria-label': 'Conflict resolution for ' + p.id, style: 'margin-top:.3rem' },
-          radio('replace', 'Replace'), radio('keep-both', 'Keep both (as ' + C.uniqueId(p.id, new Set([...ctx.core.programs.map((x) => x.id), ...Object.keys(ctx.state.store.docs)])) + ')'), radio('skip', 'Cancel (skip)')));
+        'El id de carrera "' + p.id + '" ya existe' + (P.isBuiltinId(p.id) && !isImportedId(p.id) ? ' (incluida; al importar se reemplaza y puedes restaurarla después)' : '') + '. ',
+        h('strong', {}, 'Cambios en las materias: +' + d.added.length + ' agregadas  −' + d.removed.length + ' eliminadas  ~' + d.changed.length + ' modificadas'), '.',
+        d.added.length || d.removed.length || d.changed.length ? h('details', {}, h('summary', {}, 'Códigos de materias'), h('ul', {},
+          d.added.length ? h('li', {}, 'Agregadas: ' + codeList(d.added)) : null,
+          d.removed.length ? h('li', {}, 'Eliminadas: ' + codeList(d.removed)) : null,
+          d.changed.length ? h('li', {}, 'Modificadas: ' + codeList(d.changed)) : null)) : null,
+        h('div', {}, 'Se conserva el progreso guardado de este id.' + (orphans.length ? ' Huérfanas (ya no están en la carrera): ' + codeList(orphans) + '.' : '')),
+        h('div', { role: 'radiogroup', 'aria-label': 'Resolución del conflicto de ' + p.id, style: 'margin-top:.3rem' },
+          radio('replace', 'Reemplazar'), radio('keep-both', 'Conservar ambas (como ' + C.uniqueId(p.id, new Set([...ctx.core.programs.map((x) => x.id), ...Object.keys(ctx.state.store.docs)])) + ')'), radio('skip', 'Cancelar (omitir)')));
     }
     const isImportedId = (id) => P.loadImported().programs.some((p) => p.id === id);
 
@@ -428,11 +428,11 @@
       parsed = null; confirmBtn.disabled = true;
       if (!ta.value.trim()) { preview.replaceChildren(); return; }
       const r = C.parseProgramsInput(ta.value);
-      if (!r.ok) { preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Cannot import this input.', list: r.errors })); return; }
+      if (!r.ok) { preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'No se puede importar esta entrada.', list: r.errors })); return; }
       parsed = r;
       for (const p of r.programs) if (!decisions[p.id]) decisions[p.id] = 'keep-both';
       preview.replaceChildren(
-        h('p', { class: 'muted' }, 'Detected: ' + r.format + (r.encoding === 'double' ? ' (double-encoded)' : '') + ', ' + r.programs.length + ' program' + (r.programs.length === 1 ? '' : 's') + '.'),
+        h('p', { class: 'muted' }, 'Detectado: ' + (r.format === 'normalized' ? 'carrera normalizada' : 'extracción sin procesar') + (r.encoding === 'double' ? ' (doble codificación)' : '') + ', ' + UI.plural(r.programs.length, 'carrera') + '.'),
         ...r.programs.map((p) => {
           const existing = ctx.core.byId.get(p.id);
           return h('div', { style: box }, programCard(p, C), existing ? conflictBlock(p, existing) : null);
@@ -447,32 +447,32 @@
       const cur = P.loadImported();
       const r = P.applyImport(cur.programs, parsed.programs, decisions, taken);
       if (!r.applied.length) { dlg.close(); return; }
-      if (!P.saveImported(r.imported)) { preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not save to browser storage (full or disabled); nothing was imported.' })); return; }
+      if (!P.saveImported(r.imported)) { preview.replaceChildren(UI.msgBox({ kind: 'bad', text: 'No se pudo guardar en el almacenamiento del navegador (lleno o desactivado); no se importó nada.' })); return; }
       ctx.setPrograms(P.merged(r.imported));
       ctx.update((s) => {
         const first = r.applied[0].id;
         if (ctx.core.byId.has(first)) s.store.current = first;
-        s.message = { kind: cur.invalid ? '' : 'ok', text: 'Imported ' + r.applied.map((a) => a.id + (a.mode === 'replace' ? ' (replaced)' : a.from !== a.id ? ' (kept both, from ' + a.from + ')' : '')).join(', ') + '.', list: cur.problems };
+        s.message = { kind: cur.invalid ? '' : 'ok', text: (r.applied.length === 1 ? 'Se importó ' : 'Se importaron ') + r.applied.map((a) => a.id + (a.mode === 'replace' ? ' (reemplazada)' : a.from !== a.id ? ' (se conservaron ambas, desde ' + a.from + ')' : '')).join(', ') + '.', list: cur.problems };
       });
       dlg.close();
     }
 
     const step = (...c) => h('li', {}, ...c);
     const dlg = openDialog(
-      h('h3', {}, 'Import pensum'),
-      h('details', {}, h('summary', {}, 'Extract a pensum from UASD (3 steps)'),
-        h('p', { class: 'muted' }, 'UASD publishes pensums only on its own site, so the extraction runs there, in your browser: this page cannot read it for you.'),
+      h('h3', {}, 'Importar pensum'),
+      h('details', {}, h('summary', {}, 'Extraer un pensum de la UASD (3 pasos)'),
+        h('p', { class: 'muted' }, 'La UASD publica los pensums solo en su propio sitio, así que la extracción se hace allí, en tu navegador: esta página no puede leerlos por ti.'),
         h('ol', {},
-          step('Open ', h('a', { href: 'https://app.uasd.edu.do/planesgrado/', target: '_blank', rel: 'noopener noreferrer' }, 'app.uasd.edu.do/planesgrado'), ' in a new tab and sign in if asked. You must be on that site (any page of app.uasd.edu.do) when you run the snippet: it does nothing useful anywhere else.'),
-          step('In that tab open DevTools (F12, or Ctrl/Cmd+Shift+J) and go to the Console. Come back here, click "Copy snippet", paste it into that console and press Enter. If the browser blocks pasting, type "allow pasting" first.'),
-          step('The snippet lists the programs it finds on the page and asks which codes to extract (for example P-LEMI, P-PSIC). Wait for "copied to the clipboard" in the console, then paste the result in the box below.')),
-        h('p', { class: 'muted' }, 'To only list the programs available on the page, run listUasdPrograms() in that console (after pasting the snippet): it returns each program code, plan and label.'),
+          step('Abre ', h('a', { href: 'https://app.uasd.edu.do/planesgrado/', target: '_blank', rel: 'noopener noreferrer' }, 'app.uasd.edu.do/planesgrado'), ' en una pestaña nueva e inicia sesión si te lo piden. Debes estar en ese sitio (cualquier página de app.uasd.edu.do) cuando ejecutes el fragmento: en cualquier otro lugar no hace nada útil.'),
+          step('En esa pestaña abre las herramientas de desarrollo (F12, o Ctrl/Cmd+Shift+J) y ve a la Consola. Vuelve aquí, haz clic en "Copiar fragmento", pégalo en esa consola y presiona Enter. Si el navegador bloquea el pegado, escribe primero "allow pasting".'),
+          step('El fragmento lista las carreras que encuentra en la página y te pregunta qué códigos extraer (por ejemplo, P-LEMI, P-PSIC). Espera a que la consola indique que se copió al portapapeles y luego pega el resultado en el cuadro de abajo.')),
+        h('p', { class: 'muted' }, 'Para solo listar las carreras disponibles en la página, ejecuta listUasdPrograms() en esa consola (después de pegar el fragmento): devuelve el código, el plan y la etiqueta de cada carrera.'),
         snippetBox,
         h('div', { class: 'row', style: 'margin:.3rem 0' },
-          h('button', { class: 'btn', onclick: async () => { copyNote.textContent = (await copyText(UI.extractorSnippet, snippetBox)) ? 'Snippet copied.' : 'Select-all done: press Ctrl/Cmd+C to copy.'; } }, 'Copy snippet'), copyNote)),
-      h('p', { class: 'muted' }, 'Accepts a raw extract (plain or double-encoded JSON, one program or an array) or a normalized program JSON exported from this app.'),
+          h('button', { class: 'btn', onclick: async () => { copyNote.textContent = (await copyText(UI.extractorSnippet, snippetBox)) ? 'Fragmento copiado.' : 'Se seleccionó todo: presiona Ctrl/Cmd+C para copiar.'; } }, 'Copiar fragmento'), copyNote)),
+      h('p', { class: 'muted' }, 'Acepta una extracción sin procesar (JSON simple o con doble codificación, una carrera o un arreglo) o un JSON de carrera normalizada exportado desde esta aplicación.'),
       drop, ta, preview,
-      h('div', { class: 'row', style: 'margin-top:.75rem' }, confirmBtn, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Cancel')));
+      h('div', { class: 'row', style: 'margin-top:.75rem' }, confirmBtn, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Cancelar')));
     return dlg;
   }
 
@@ -489,10 +489,10 @@
         return h('div', { style: box, 'data-program': p.id },
           h('strong', {}, p.name), ' ', h('span', { class: 'muted' }, '(' + p.id + ') ' + C.describeSource(p)),
           h('div', { class: 'row', style: 'margin-top:.3rem' },
-            h('button', { class: 'btn', onclick: () => UI.download(P.fileName(p), p) }, 'Export JSON'),
-            overrides ? h('button', { class: 'btn', onclick: () => confirmRemove(p, true) }, 'Restore built-in') : null,
-            isImp && !overrides ? h('button', { class: 'btn danger', onclick: () => confirmRemove(p, false) }, 'Remove') : null,
-            !isImp ? h('span', { class: 'muted' }, 'Built-in (cannot be removed)') : null));
+            h('button', { class: 'btn', onclick: () => UI.download(P.fileName(p), p) }, 'Exportar JSON'),
+            overrides ? h('button', { class: 'btn', onclick: () => confirmRemove(p, true) }, 'Restaurar la incluida') : null,
+            isImp && !overrides ? h('button', { class: 'btn danger', onclick: () => confirmRemove(p, false) }, 'Quitar') : null,
+            !isImp ? h('span', { class: 'muted' }, 'Incluida (no se puede quitar)') : null));
       }));
     }
     function confirmRemove(p, restore) {
@@ -500,27 +500,27 @@
       const doIt = () => {
         const cur = P.loadImported();
         const next = P.removeImported(cur.programs, p.id);
-        if (!P.saveImported(next)) { body.replaceChildren(UI.msgBox({ kind: 'bad', text: 'Could not save to browser storage; nothing was changed.' })); return; }
+        if (!P.saveImported(next)) { body.replaceChildren(UI.msgBox({ kind: 'bad', text: 'No se pudo guardar en el almacenamiento del navegador; no se modificó nada.' })); return; }
         ctx.setPrograms(P.merged(next));
         if (del.checked && !restore) ctx.update((s) => { delete s.store.docs[p.id]; });
-        ctx.update((s) => { s.message = { kind: cur.invalid ? '' : 'ok', text: (restore ? 'Restored the built-in ' + p.id + '.' : 'Removed ' + p.id + '.'), list: cur.problems }; });
+        ctx.update((s) => { s.message = { kind: cur.invalid ? '' : 'ok', text: (restore ? 'Se restauró la carrera incluida ' + p.id + '.' : 'Se quitó ' + p.id + '.'), list: cur.problems }; });
         list();
       };
       body.replaceChildren(h('div', { class: 'msg' },
-        restore ? 'Restore the built-in version of "' + p.id + '"? The imported version is discarded; your progress is kept.'
-          : 'Remove the imported program "' + p.id + '"? Its saved progress is kept unless you tick the box.',
-        restore ? null : h('div', {}, h('label', {}, del, ' Also delete my saved progress for this program')),
+        restore ? '¿Restaurar la versión incluida de "' + p.id + '"? Se descarta la versión importada; tu progreso se conserva.'
+          : '¿Quitar la carrera importada "' + p.id + '"? Su progreso guardado se conserva, salvo que marques la casilla.',
+        restore ? null : h('div', {}, h('label', {}, del, ' Eliminar también mi progreso guardado de esta carrera')),
         h('div', { class: 'row', style: 'margin-top:.4rem' },
-          h('button', { class: 'btn danger', onclick: doIt }, restore ? 'Restore built-in' : 'Remove'),
-          h('button', { class: 'btn', onclick: list }, 'Cancel'))));
+          h('button', { class: 'btn danger', onclick: doIt }, restore ? 'Restaurar la incluida' : 'Quitar'),
+          h('button', { class: 'btn', onclick: list }, 'Cancelar'))));
     }
     list();
-    const dlg = openDialog(h('h3', {}, 'Manage programs'), body, h('div', { class: 'row', style: 'margin-top:.75rem' }, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Close')));
+    const dlg = openDialog(h('h3', {}, 'Administrar carreras'), body, h('div', { class: 'row', style: 'margin-top:.75rem' }, h('button', { class: 'btn', onclick: () => dlg.close() }, 'Cerrar')));
     return dlg;
   }
 
-  UI.registerDataAction({ id: 'import-pensum', label: 'Import pensum', order: 5, run: importDialog });
-  UI.registerDataAction({ id: 'manage-programs', label: 'Manage programs', order: 6, run: manageDialog });
+  UI.registerDataAction({ id: 'import-pensum', label: 'Importar pensum', order: 5, run: importDialog });
+  UI.registerDataAction({ id: 'manage-programs', label: 'Administrar carreras', order: 6, run: manageDialog });
   UI.programs.importDialog = importDialog;
   UI.programs.manageDialog = manageDialog;
 })(globalThis);

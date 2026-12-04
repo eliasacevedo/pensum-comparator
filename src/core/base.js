@@ -861,8 +861,22 @@
     return { entries, errors };
   }
 
+  /**
+   * Date shown to the user, in the es-DO locale ("3 de diciembre de 2026"). Accepts "YYYY-MM-DD" or a full
+   * ISO timestamp (only the date part is used, so the result never depends on the viewer's time zone).
+   * Anything that is not a date comes back unchanged.
+   */
+  function formatDate(value) {
+    const s = String(value == null ? '' : value);
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (!m) return s;
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (Number.isNaN(d.getTime()) || d.getUTCDate() !== Number(m[3])) return s;
+    try { return new Intl.DateTimeFormat('es-DO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d); } catch (_) { return s; }
+  }
+
   Object.assign(root.PensumCore = root.PensumCore || {}, {
-    CODE_RE, normCode, displayCode, parsePrereq,
+    formatDate, CODE_RE, normCode, displayCode, parsePrereq,
     ASSUMED_OTHER_CREDITS, TIER_CUTS, DAYS, SECTIONS_SCHEMA, PROGRESS_SCHEMA,
     buildContext, parseGrade, passingEntries, passedCodes, computeImportance, descendantsOf,
     programStatus, formatMissing, convalidate, normalizeSections, detectConflicts, planCredits,

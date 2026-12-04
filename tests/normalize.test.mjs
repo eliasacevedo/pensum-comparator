@@ -70,12 +70,12 @@ test('core: generic slots are filled by program electives, and the thesis all-ru
 test('validation rejects bad programs', () => {
   const bad = (mut) => { const p = synthetic(); mut(p); return validateRawProgram(p, uasd); };
   assert.deepEqual(validateRawProgram(synthetic(), uasd), []);
-  assert.match(bad((p) => { delete p.id; })[0], /missing "id"/);
-  assert.match(bad((p) => { p.courses = []; })[0], /non-empty/);
-  assert.match(bad((p) => { p.courses[0].code = 'BAD'; })[0], /invalid code/);
-  assert.match(bad((p) => { p.courses[1].code = 'ABC0100'; }).join('\n'), /duplicate course code ABC0100/);
-  assert.match(bad((p) => { p.courses[0].kind = 'weird'; })[0], /invalid kind/);
-  assert.match(bad((p) => { p.courses[0].credits = 'x'; })[0], /credits/);
+  assert.match(bad((p) => { delete p.id; })[0], /falta "id"/);
+  assert.match(bad((p) => { p.courses = []; })[0], /no vacío/);
+  assert.match(bad((p) => { p.courses[0].code = 'BAD'; })[0], /código no válido/);
+  assert.match(bad((p) => { p.courses[1].code = 'ABC0100'; }).join('\n'), /código de materia repetido ABC0100/);
+  assert.match(bad((p) => { p.courses[0].kind = 'weird'; })[0], /kind no válido/);
+  assert.match(bad((p) => { p.courses[0].credits = 'x'; })[0], /créditos/);
 });
 
 test('upsert replaces by id, keeps others, sorts by id', () => {
@@ -282,7 +282,7 @@ test('unsatisfiable AND group is merged into the previous OR group with a warnin
   const np = normalizeProgram(withPrereqs(['ABC0100 / ABC0110 / ABC0120, LEG0999']), uasd);
   assert.deepEqual(groupsOf(np, 'XYZ1000'), [['ABC0100', 'ABC0110', 'ABC0120', 'LEG0999']]);
   assert.equal(warnsOf(np, 'XYZ1000').length, 1);
-  assert.match(warnsOf(np, 'XYZ1000')[0], /"LEG0999" has no course in this program; treated as an alternative of the previous group/);
+  assert.match(warnsOf(np, 'XYZ1000')[0], /"LEG0999" no tiene ninguna materia en esta carrera; se trata como alternativa del grupo anterior/);
   assert.equal(np.courses.find((c) => c.code === 'XYZ1000').prereqRaw, 'ABC0100 / ABC0110 / ABC0120, LEG0999');
   const ctx = C.buildContext([np]);
   assert.equal(C.programStatus(ctx, 'P-UNSAT', ['ABC0110']).rows.find((r) => r.code === 'XYZ1000').status, 'available');
@@ -292,9 +292,9 @@ test('unsatisfiable AND group is merged into the previous OR group with a warnin
 test('unsatisfiable first group merges into the next group; a lone group is kept with a warning', () => {
   const np = normalizeProgram(withPrereqs(['LEG0999, ABC0100 / ABC0110', 'LEG0999 / LEG0998']), uasd);
   assert.deepEqual(groupsOf(np, 'XYZ1000'), [['ABC0100', 'ABC0110', 'LEG0999']]);
-  assert.match(warnsOf(np, 'XYZ1000')[0], /next group/);
+  assert.match(warnsOf(np, 'XYZ1000')[0], /grupo siguiente/);
   assert.deepEqual(groupsOf(np, 'XYZ1001'), [['LEG0999', 'LEG0998']]);
-  assert.match(warnsOf(np, 'XYZ1001')[0], /kept as is/);
+  assert.match(warnsOf(np, 'XYZ1001')[0], /se conserva tal cual/);
 });
 
 test('a group with an in-program token or an equivalent is not merged; duplicates are not repeated', () => {
