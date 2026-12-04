@@ -8,7 +8,7 @@ namespace, so the same files run in the browser, in Node tests and in the CLI.
 
 ```
 src/core/                 pure logic, no DOM, no I/O        namespace: globalThis.PensumCore
-  base.js                 codes, prereq parsing, equivalence, availability, importance, slots,
+  base.js                 codes, prereq parsing, equivalence, availability, importance (weighImportance: electives weighted), slots,
                           credit assignment, convalidation, sections, progress documents
   normalize.js            raw pensum -> normalized program (+ adapter registry)   [T1u]
   adapters/uasd.js        UASD adapter (registers itself)                          [T1u]

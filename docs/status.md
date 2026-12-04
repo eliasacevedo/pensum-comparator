@@ -4,14 +4,29 @@ Pure functions on `PensumCore` (no DOM). Every function takes the normalized `pr
 `PensumCore.programStatus()` result or a Set/Array of passed codes. `opts.ctx` is the core context
 (`ctx.core` in the app); without it a single-program context is built.
 
+## Importance score (weighted)
+
+`programStatus(ctx, programId, passed, {interested})` ranks every course with
+`score = #required/thesis descendants + w x #plain elective descendants + 1 x #starred elective descendants`
+(descendants: the transitive set over the importance edges; each descendant counts by its own kind;
+slot placeholders never count). `w = clamp(remaining / available, 0, 1)`: `remaining` = credits missing
+in slots filled by program electives (`language`, `generic`), `available` = credits of program
+electives not yet passed (equivalent electives once); 0 when either is 0. Result fields:
+`status.weight = {w, remaining, available}`, `status.interested` (normalized, sorted), and per row
+`score`, `tier` (nearest-rank P85/P50 over the weighted scores > 0, 0 = terminal), `children` and
+`unlocks = {required, electives, starred}` (starred electives are not in `electives`).
+`describeUnlocks(unlocks, withNoun)` renders `"5 + 3 optativas"`. `recommendNextTerm` re-ranks with its
+`opts.interested` when it differs from the status.
+
 ## criticalPath(program, passed|status, opts) -> `{length, courses}`
 
-Longest chain of not-yet-passed courses. Nodes are non-elective, non-thesis courses not passed.
+Longest chain of not-yet-passed courses. Nodes are non-elective, non-thesis courses not passed (electives never lengthen the path: it measures
+required progress, and elective credit only reaches `semestersLeft` through the slot credits).
 Edges are the importance edges (prerequisite token -> course through equivalence, same program).
 Groups already satisfied by a passed course add no edge. The thesis (`all` rule) is never an edge;
 if not passed it is appended as the final step. `length` is the minimum number of semesters the
 chains still need (a course whose prerequisites are all passed counts 1). `courses` is ordered
-prerequisite first. Ties: higher importance score, then semester, then code.
+prerequisite first. Ties: higher (weighted) importance score, then semester, then code.
 Limitation: for an unsatisfied OR group every unpassed alternative is an edge, so `length` is an
 upper bound when alternatives have different depths.
 
@@ -23,7 +38,7 @@ remaining covers required courses and unfilled elective slots; `estimate` = max 
 ## recommendNextTerm(program, passed|status, {creditCap = 18, interested = [], ctx}) -> `{items, credits, cap, skipped}`
 
 Greedy over AVAILABLE non-elective courses, ordered by tier (critical > high > medium > terminal),
-descendant score desc, interested first, credits desc, semester asc, code. A course that would
+weighted score desc, interested first, credits desc, semester asc, code. A course that would
 exceed the cap is skipped and smaller ones are still tried. Unfilled elective slots are appended as
 placeholder items sized `min(open credits, room left)`. A missing, non-numeric or negative `creditCap` (also 0, NaN) falls back to 18. Courses whose own credits are missing or not a non-negative number are never recommended and are listed in `skipped`, so the cap cannot be bypassed.
 Item: `{code, name, credits, reason, tier, score, interested}` or, for slots,

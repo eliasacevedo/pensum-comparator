@@ -75,30 +75,45 @@
         h('table', { class: 'tier-table' }, h('tbody', {}, byTier[t].map((r) => h('tr', { class: 'clickable' + (vs.highlight === r.code ? ' hl' : ''), onclick: (e) => { if (e.target.closest('button')) return; vs.highlight = vs.highlight === r.code ? null : r.code; render(); } },
           h('td', {}, h('button', { class: 'star' + (d.interested.includes(r.code) ? ' on' : ''), title: 'Marcar como de interés', 'aria-label': 'Alternar de interés para ' + r.code, onclick: () => toggleInterest(r.code) }, d.interested.includes(r.code) ? '★' : '☆')),
           h('td', {}, h('b', {}, r.course.displayCode)),
-          h('td', { title: r.course.name }, r.course.name),
+          h('td', { title: r.course.name }, r.course.name, UI.isElective(r.course) ? UI.electiveBadge() : null),
           h('td', {}, h('span', { class: 'badge ' + r.tier }, TIER_LABEL[r.tier])),
-          h('td', { class: 'num hide-sm', title: 'Materias distintas que desbloquea, directa o indirectamente' }, 'desbloquea ' + r.score),
+          h('td', { class: 'num hide-sm', title: 'Materias distintas que desbloquea, directa o indirectamente (las optativas se cuentan aparte)' }, 'desbloquea ' + C.describeUnlocks(r.unlocks, false)),
           h('td', { class: 'num hide-sm', title: 'Materias que dependen directamente de ella' }, r.children + (r.children === 1 ? ' directa' : ' directas')),
           h('td', { class: 'num' }, r.course.credits + ' cr'),
-          h('td', { class: 'num hide-sm' }, typeof r.course.semester === 'number' ? 'sem. ' + r.course.semester : UI.label(UI.KIND_LABEL, r.course.kind))))))));
+          h('td', { class: 'num hide-sm' }, UI.isElective(r.course) ? 'optativa' : typeof r.course.semester === 'number' ? 'sem. ' + r.course.semester : UI.label(UI.KIND_LABEL, r.course.kind))))))));
       return h('div', { class: 'card' }, h('h2', {}, 'Disponibles ahora'),
         h('p', { class: 'muted' }, 'Ordenadas por importancia (cuántas materias dependen de ella, directa o indirectamente). Haz clic en una materia para resaltar lo que desbloquea; usa la estrella para marcarla para la planificación de secciones.'),
+        h('p', { class: 'muted', 'data-role': 'elective-weight' }, electiveWeightText(st.weight)),
         st.available.length ? sections : h('p', {}, 'Aún no hay materias disponibles. Marca algunas materias como aprobadas más abajo.'),
         highlightPanel(st));
+    }
+
+    function electiveWeightText(w) {
+      if (!w || !w.available) return 'No quedan optativas por aprobar; las marcadas con ★ cuentan completas.';
+      if (!w.remaining) return 'Las optativas no suman importancia porque ya completaste los créditos optativos; las que marcas con ★ cuentan completas.';
+      const pct = (Math.round(w.w * 1000) / 10).toLocaleString('es', { maximumFractionDigits: 1 }) + ' %';
+      return 'Las optativas cuentan ' + pct + ' de una obligatoria (te faltan ' + w.remaining + ' de ' + w.available + ' créditos optativos disponibles); las que marcas con ★ cuentan completas.';
     }
 
     function highlightPanel(st) {
       if (!vs.highlight) return null;
       const desc = C.descendantsOf(ctx, store.current, vs.highlight);
-      const names = desc.map((c) => { const r = st.rows.find((x) => x.code === c); return r ? r.course.displayCode + ' ' + r.course.name : c; });
-      return h('div', { class: 'msg ok' }, vs.highlight + ' desbloquea ' + UI.plural(desc.length, 'materia') + (desc.length ? ':' : '.'), h('ul', {}, names.map((n) => h('li', {}, n))));
+      const starred = new Set(st.interested || []);
+      const rowOf = (c) => st.rows.find((x) => x.code === c);
+      const label = (c) => { const r = rowOf(c); return r ? r.course.displayCode + ' ' + r.course.name : c; };
+      const isElective = (c) => { const r = rowOf(c); return !!r && UI.isElective(r.course); };
+      const req = desc.filter((c) => !isElective(c));
+      const elec = desc.filter(isElective);
+      const group = (title, list, mark) => list.length ? [h('b', {}, title + ' (' + list.length + ')'), h('ul', {}, list.map((c) => h('li', {}, label(c), mark && ctx.anyIn(c, starred) ? ' ★ cuenta completa' : null)))] : null;
+      return h('div', { class: 'msg ok', 'data-role': 'unlock-list' }, vs.highlight + ' desbloquea ' + (desc.length ? UI.plural(desc.length, 'materia') + ':' : 'ninguna materia.'),
+        group('Obligatorias', req, false), group('Optativas', elec, true));
     }
 
     function blockedCard(st) {
       return h('div', { class: 'card' }, h('details', { open: vs.showBlocked, ontoggle: (e) => { vs.showBlocked = e.target.open; } },
         h('summary', {}, 'Bloqueadas (' + st.blocked.length + ')'),
         h('table', {}, h('tbody', {}, st.blocked.map((r) => h('tr', { class: 'blocked' },
-          h('td', {}, h('b', {}, r.course.displayCode)), h('td', {}, r.course.name),
+          h('td', {}, h('b', {}, r.course.displayCode)), h('td', {}, r.course.name, UI.isElective(r.course) ? UI.electiveBadge() : null),
           h('td', {}, C.formatMissing(r.missingGroups, r.missingAll)), h('td', { class: 'num' }, r.course.credits + ' cr')))))));
     }
 
@@ -121,7 +136,7 @@
       return h('tr', { class: r.status + (vs.highlight === c.code || hlSet.has(c.code) ? ' hl' : '') },
         h('td', {}, h('input', { type: 'checkbox', checked: r.status === 'passed', 'aria-label': 'Aprobada ' + c.displayCode, onchange: (ev) => setPassed(c.code, ev.target.checked) })),
         h('td', {}, h('b', {}, c.displayCode)),
-        h('td', {}, c.name, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null,
+        h('td', {}, c.name, UI.isElective(c) ? UI.electiveBadge() : null, r.status === 'blocked' ? h('div', { class: 'muted' }, C.formatMissing(r.missingGroups, r.missingAll)) : null,
           via.length ? h('div', { class: 'muted' }, 'aprobada mediante ' + via.map(C.displayCode).join(', ')) : null,
           byExam.length ? h('div', { class: 'muted' }, 'acreditada por el examen ' + byExam.join(', ')) : null,
           r.status === 'passed' && !r.credited ? h('div', { class: 'muted' }, 'crédito contado en otra materia (equivalente compartido)') : null),

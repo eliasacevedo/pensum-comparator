@@ -202,6 +202,24 @@
     return sortedAsc[idx];
   }
 
+  /** Sets `tier` on every entry ({score}) from nearest-rank percentiles over scores > 0; returns the cuts. */
+  function assignTiers(entries) {
+    const list = [...entries];
+    const positive = list.map((s) => s.score).filter((s) => s > 0).sort((a, b) => a - b);
+    const cuts = {
+      critical: percentileCut(positive, TIER_CUTS.critical),
+      high: percentileCut(positive, TIER_CUTS.high),
+      max: positive.length ? positive[positive.length - 1] : 0,
+    };
+    for (const s of list) {
+      if (s.score <= 0) s.tier = 'terminal';
+      else if (s.score >= cuts.critical || s.score === cuts.max) s.tier = 'critical';
+      else if (s.score >= cuts.high) s.tier = 'high';
+      else s.tier = 'medium';
+    }
+    return cuts;
+  }
+
   function prereqOf(course) {
     if (course.prereq) return course.prereq;
     const { groups, all } = parsePrereq(course.prereqRaw);
@@ -212,7 +230,8 @@
    * Returns { scores: Map code -> {score, children, tier}, cuts, graph }.
    * Edge: prerequisite token -> course, only for tokens that map (via equivalence)
    * to a course of the SAME program. The `all` (thesis) rule is not an edge.
-   * score = number of DISTINCT transitive descendants.
+   * score = number of DISTINCT transitive descendants, every kind counted equally (the static,
+   * unweighted base). programStatus() re-ranks with weighImportance(): electives count less.
    * Tiers use percentile cuts over courses with score > 0: critical >= P85
    * (the max-scoring course is always critical), high >= P50, medium below.
    * score 0 = terminal.
@@ -249,18 +268,7 @@
     for (const c of courses) {
       scores.set(c.code, { score: descendants(c.code).size, children: children.get(c.code).size, tier: 'terminal' });
     }
-    const positive = [...scores.values()].map((s) => s.score).filter((s) => s > 0).sort((a, b) => a - b);
-    const cuts = {
-      critical: percentileCut(positive, TIER_CUTS.critical),
-      high: percentileCut(positive, TIER_CUTS.high),
-      max: positive.length ? positive[positive.length - 1] : 0,
-    };
-    for (const s of scores.values()) {
-      if (s.score <= 0) s.tier = 'terminal';
-      else if (s.score >= cuts.critical || s.score === cuts.max) s.tier = 'critical';
-      else if (s.score >= cuts.high) s.tier = 'high';
-      else s.tier = 'medium';
-    }
+    const cuts = assignTiers(scores.values());
     const result = { scores, cuts, children, descendants };
     ctx.cache.set(key, result);
     return result;
@@ -333,6 +341,57 @@
   }
 
   // ---------------------------------------------------------------------
+  // Weighted importance: electives count less than required courses
+  // ---------------------------------------------------------------------
+
+  /** Slot types filled by program electives (the rest are filled by courses outside the program). */
+  const PROGRAM_ELECTIVE_SLOTS = ['language', 'generic'];
+
+  /**
+   * Weight of a plain (not starred) elective descendant: clamp(remaining / available, 0, 1).
+   * remaining = credits still missing in slots filled by program electives; available = credits of
+   * program electives not yet passed (equivalents counted once). Either being 0 gives w = 0.
+   */
+  function electiveWeight(ctx, rows, slots) {
+    const remaining = slots.filter((s) => PROGRAM_ELECTIVE_SLOTS.includes(s.slotType)).reduce((a, s) => a + Math.max(0, s.total - s.filled), 0);
+    const seen = new Set();
+    let available = 0;
+    for (const r of rows.filter((x) => x.course.kind === 'elective' && x.status !== 'passed').sort((a, b) => cmp(a.code, b.code))) {
+      if (ctx.anyIn(r.code, seen)) continue;
+      seen.add(r.code);
+      available += Number(r.course.credits) || 0;
+    }
+    const w = remaining > 0 && available > 0 ? Math.min(1, remaining / available) : 0;
+    return { w, remaining, available };
+  }
+
+  /**
+   * score = (#required/thesis descendants) + w x (#elective descendants not starred) + 1 x (#starred
+   * electives). Each descendant counts by its OWN kind; elective-slot pseudo-courses are never
+   * nodes. Tiers: assignTiers over the weighted scores.
+   * Returns { weight: {w, remaining, available}, byCode: Map code -> {score, tier, children, unlocks} }
+   * with unlocks = { required, electives, starred } (starred electives are NOT in `electives`).
+   */
+  function weighImportance(ctx, programId, rows, slots, interested) {
+    const imp = computeImportance(ctx, programId);
+    const weight = electiveWeight(ctx, rows, slots);
+    const kindOf = new Map(rows.map((r) => [r.code, r.course.kind]));
+    const stars = new Set([...(interested || [])].map(normCode).filter(Boolean));
+    const byCode = new Map();
+    for (const r of rows) {
+      const u = { required: 0, electives: 0, starred: 0 };
+      for (const d of imp.descendants(r.code)) {
+        if (kindOf.get(d) !== 'elective') u.required++;
+        else if (ctx.anyIn(d, stars)) u.starred++;
+        else u.electives++;
+      }
+      byCode.set(r.code, { score: u.required + u.starred + weight.w * u.electives, tier: 'terminal', children: imp.scores.get(r.code).children, unlocks: u });
+    }
+    assignTiers(byCode.values());
+    return { weight, byCode };
+  }
+
+  // ---------------------------------------------------------------------
   // Program status: passed / available / blocked, slots, credits
   // ---------------------------------------------------------------------
 
@@ -391,13 +450,15 @@
     const slotsPending = slots.filter((s) => s.filled < s.total).map((s) => s.code);
     const allMet = !requiredPending.length && !slotsPending.length;
 
-    const imp = computeImportance(ctx, programId);
+    const interested = [...new Set(((opts && opts.interested) || []).map(normCode).filter(Boolean))].sort();
+    const skeleton = courses.map((c) => ({ course: c, code: c.code, status: isPassed(c.code) ? 'passed' : 'open' }));
+    const imp = weighImportance(ctx, programId, skeleton, slots, interested);
     const rows = courses.map((c) => {
       const p = prereqOf(c);
       const passedNow = isPassed(c.code);
       const missingGroups = passedNow ? [] : p.groups.filter((g) => !g.some(isPassed));
       const missingAll = !passedNow && p.all && !allMet;
-      const st = imp.scores.get(c.code);
+      const st = imp.byCode.get(c.code);
       return {
         course: c,
         code: c.code,
@@ -406,7 +467,7 @@
         missingGroups,
         missingAll,
         allDetail: missingAll ? { requiredPending, slotsPending } : null,
-        score: st.score, children: st.children, tier: st.tier,
+        score: st.score, children: st.children, tier: st.tier, unlocks: st.unlocks,
       };
     });
     // Passed (through an equivalent) but not credited: the shared source credits another course.
@@ -426,6 +487,8 @@
       available: rows.filter((r) => r.status === 'available').sort(sortAvail),
       blocked: rows.filter((r) => r.status === 'blocked').sort(sortAvail),
       slots,
+      weight: imp.weight,
+      interested,
       allMet,
       requiredPending,
       slotsPending,
@@ -878,7 +941,7 @@
   Object.assign(root.PensumCore = root.PensumCore || {}, {
     formatDate, CODE_RE, normCode, displayCode, parsePrereq,
     ASSUMED_OTHER_CREDITS, TIER_CUTS, DAYS, SECTIONS_SCHEMA, PROGRESS_SCHEMA,
-    buildContext, parseGrade, passingEntries, passedCodes, computeImportance, descendantsOf,
+    buildContext, parseGrade, passingEntries, passedCodes, computeImportance, weighImportance, descendantsOf,
     programStatus, formatMissing, convalidate, normalizeSections, detectConflicts, planCredits,
     emptyProgress, parseProgress, parsePaste, cleanExamRecords, creditsFromEntries,
     DEFAULT_PASSING_GRADE, parsePassingGrade, assignCredits, mergeProgress, setPassed, setGrade, toggleInterest, sanitizeStore,

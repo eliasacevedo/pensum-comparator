@@ -220,12 +220,17 @@
     info.all = !!p.all;
     info.prereqs = p.groups.map((g) => g.map((tok) => ({ code: tok, name: nameOf(tok), done: coreCtx.anyIn(tok, passed) })));
     info.missing = C.formatMissing(row.missingGroups, row.missingAll);
-    info.unlocks = [...(model.children.get(code) || [])].sort().map((c) => ({ code: c, name: (model.cards.get(c) || {}).name || '' }));
-    info.unlocksTotal = linkSets(model, code).descendants.size;
+    const isElec = (c) => (model.cards.get(c) || {}).kind === 'elective';
+    info.elective = course.kind === 'elective';
+    info.prereqs.forEach((g) => g.forEach((t) => { t.elective = [...coreCtx.eqOf(t.code)].some(isElec); }));
+    info.unlocks = [...(model.children.get(code) || [])].sort().map((c) => ({ code: c, name: (model.cards.get(c) || {}).name || '', elective: isElec(c) }));
+    const desc = linkSets(model, code).descendants;
+    info.unlocksTotal = desc.size;
+    info.unlocksElective = [...desc].filter(isElec).length;
     return info;
   }
 
-  const cardLabel = (card) => card.displayCode + ' ' + card.name + ', ' + STATE_LABEL[card.state] + ', ' + card.credits + ' créditos';
+  const cardLabel = (card) => card.displayCode + ' ' + card.name + (card.kind === 'elective' ? ' (optativa)' : '') + ', ' + STATE_LABEL[card.state] + ', ' + card.credits + ' créditos';
 
   // ---------------------------------------------------------------------------------------------
   // Styles (injected once, scoped under .pm)
@@ -253,6 +258,7 @@
 .pm-code{font-weight:700;font-size:.85rem;letter-spacing:.01em}
 .pm-cr{margin-left:auto;color:var(--muted)}
 .pm-badge{display:inline-block;min-width:1.3rem;text-align:center;font-size:.7rem;font-weight:700;border-radius:4px;border:1px solid currentColor;padding:0 .2rem}
+.pm-tag{font-size:.65rem;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:0 .25rem}
 .pm-badge.critical{color:var(--critical)}.pm-badge.high{color:var(--high)}.pm-badge.medium{color:var(--medium)}.pm-badge.terminal{color:var(--terminal)}
 .pm-name{font-size:.8rem;line-height:1.25;margin:.2rem 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pm-st{display:flex;align-items:center;gap:.3rem;font-size:.74rem;color:var(--muted)}
@@ -419,6 +425,7 @@
         h('div', { class: 'pm-top' },
           h('span', { class: 'pm-code' }, card.displayCode),
           card.tier ? h('span', { class: 'pm-badge ' + card.tier, title: 'Importancia ' + TIER_NAME[card.tier].toLowerCase(), 'aria-hidden': 'true' }, TIER_LETTER[card.tier]) : null,
+          card.kind === 'elective' ? h('span', { class: 'pm-tag' }, 'Optativa') : null,
           h('span', { class: 'pm-cr' }, card.credits + ' cr')),
         h('div', { class: 'pm-name', title: card.name }, card.name),
         h('div', { class: 'pm-st' }, stateBtn, h('span', { class: 'pm-stt' }, stateText)));
@@ -548,7 +555,7 @@
       const parts = [
         h('div', { class: 'pm-grip', 'aria-hidden': 'true' }),
         h('button', { type: 'button', class: 'pm-close', 'aria-label': 'Cerrar detalles', onclick: closeDetails }, '×'),
-        h('h3', { id: titleId }, info.displayCode + ' ' + info.name),
+        h('h3', { id: titleId }, info.displayCode + ' ' + info.name, info.elective ? h('span', { class: 'pm-tag', style: 'margin-left:.4rem;font-weight:400' }, 'Optativa') : null),
         h('p', {}, STATE_LABEL[info.state] + ' · ' + info.credits + ' créditos' + (info.tier ? ' · Importancia ' + TIER_NAME[info.tier].toLowerCase() : '')),
       ];
       side.setAttribute('aria-labelledby', titleId);
@@ -557,11 +564,20 @@
         if (info.state === 'blocked' && info.missing) parts.push(h('p', { class: 'pm-miss' }, 'Bloqueada: ' + info.missing + '.'));
         parts.push(h('b', {}, 'Prerrequisitos'));
         parts.push(info.prereqs.length || info.all
-          ? h('ul', {}, info.prereqs.map((g) => h('li', {}, g.map((t, i) => [i ? ' o ' : '', h('span', { class: t.done ? 'done' : '' }, (t.done ? '✓ ' : '') + t.code + (t.name ? ' ' + t.name : ''))]))),
+          ? h('ul', {}, info.prereqs.map((g) => h('li', {}, g.map((t, i) => [i ? ' o ' : '', h('span', { class: t.done ? 'done' : '' }, (t.done ? '✓ ' : '') + t.code + (t.name ? ' ' + t.name : '')), t.elective ? h('span', { class: 'pm-tag', style: 'margin-left:.3rem' }, 'Optativa') : null]))),
             info.all ? h('li', {}, 'Todas las materias obligatorias y los cupos de electivas') : null)
           : h('p', { class: 'pm-hint' }, 'Ninguno'));
-        parts.push(h('b', {}, 'Desbloquea' + (info.unlocksTotal ? ' (' + info.unlocks.length + (info.unlocks.length === 1 ? ' directa' : ' directas') + ', ' + info.unlocksTotal + ' en total)' : '')));
-        parts.push(info.unlocks.length ? h('ul', {}, info.unlocks.map((u) => h('li', {}, u.code + ' ' + u.name))) : h('p', { class: 'pm-hint' }, 'Ninguna materia depende de ella'));
+        const unlockReq = info.unlocksTotal - info.unlocksElective;
+        const totalText = info.unlocksElective ? info.unlocksTotal + ' en total: ' + unlockReq + (unlockReq === 1 ? ' obligatoria' : ' obligatorias') + ' y ' + info.unlocksElective + (info.unlocksElective === 1 ? ' optativa' : ' optativas') : info.unlocksTotal + ' en total';
+        parts.push(h('b', {}, 'Desbloquea' + (info.unlocksTotal ? ' (' + info.unlocks.length + (info.unlocks.length === 1 ? ' directa' : ' directas') + ', ' + totalText + ')' : '')));
+        const unlockItem = (u) => h('li', {}, u.code + ' ' + u.name);
+        const directReq = info.unlocks.filter((u) => !u.elective), directElec = info.unlocks.filter((u) => u.elective);
+        if (!info.unlocks.length) parts.push(h('p', { class: 'pm-hint' }, 'Ninguna materia depende de ella'));
+        else if (!directElec.length) parts.push(h('ul', {}, directReq.map(unlockItem)));
+        else {
+          if (directReq.length) parts.push(h('div', { class: 'pm-hint' }, 'Obligatorias (' + directReq.length + ')'), h('ul', {}, directReq.map(unlockItem)));
+          parts.push(h('div', { class: 'pm-hint' }, 'Optativas (' + directElec.length + ')'), h('ul', {}, directElec.map(unlockItem)));
+        }
         // Actions: same intents as double-click and Shift+click, as real buttons (touch has neither).
         const done = isDone(info.state);
         const markBtn = h('button', {

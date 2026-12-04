@@ -6,6 +6,7 @@
  *   criticalPath(program, passed|status, opts)      longest chain of unpassed courses
  *   semestersLeft(program, passed|status, opts)     { byChain, byCredits, estimate }
  *   recommendNextTerm(program, passed|status, opts) greedy next-term plan under a credit cap
+ *   describeUnlocks(unlocks, withNoun)              "5 + 3 optativas" text for a row's `unlocks`
  *   averageGrade(program, doc, opts)                credit-weighted average (0-100) or null
  *   progressSummary(program, status, doc, settings) everything the dashboard needs
  *   registerGradeScale({id, toPoints}), unregisterGradeScale(id), getGradeScale(id), listGradeScales(), isIndexPending(),
@@ -17,7 +18,7 @@
 (function (root) {
   'use strict';
   const Core = root.PensumCore;
-  const { normCode, parsePrereq, buildContext, computeImportance, programStatus, parseGrade, ASSUMED_OTHER_CREDITS } = Core;
+  const { normCode, parsePrereq, buildContext, weighImportance, programStatus, parseGrade, ASSUMED_OTHER_CREDITS } = Core;
 
   const DEFAULT_CREDIT_CAP = 18;
   const NO_SEMESTER = 99;
@@ -60,12 +61,14 @@
    * Longest chain of not-yet-passed courses following prerequisite edges.
    * Nodes: required courses (kind other than elective/slot) that are not passed; the thesis
    * (`all` rule) is not part of the graph and is appended as the final step if not passed.
+   * Electives never count: the path measures required progress only (elective credit is tracked
+   * through the elective slots and semestersLeft.byCredits).
    * Edges: same as computeImportance (prerequisite token -> course, via equivalence, same
    * program), restricted to nodes. A prerequisite group already satisfied by a passed course
    * adds no edge. For an unsatisfied OR group every unpassed alternative is an edge, so the
    * result is an upper bound when alternatives have different depths.
    * Returns { length, courses: [codes, prerequisite first] }.
-   * Tie-break among equally long chains: higher importance score, then semester, then code.
+   * Tie-break among equally long chains: higher (weighted) importance score, then semester, then code.
    */
   function criticalPath(program, passedOrStatus, opts) {
     const status = resolveStatus(program, passedOrStatus, opts);
@@ -84,8 +87,9 @@
         }
       }
     }
-    const scores = computeImportance(ctx, program.id).scores;
-    const score = (code) => (scores.get(code) || { score: 0 }).score;
+    // Tie-break by the weighted importance carried by the status rows (graph nodes are required courses only).
+    const scores = new Map(status.rows.map((r) => [r.code, r.score]));
+    const score = (code) => scores.get(code) || 0;
     const better = (a, b) => (score(b) - score(a)) || (semOf(byCode.get(a)) - semOf(byCode.get(b))) || cmp(a, b);
 
     // up(code) = longest chain length starting at code (cycles in bad data: back-edges ignored)
@@ -133,12 +137,39 @@
   // Next-term recommendation
   // ---------------------------------------------------------------------
 
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  /**
+   * Text for a row's `unlocks` ({required, electives, starred}): "5 materias + 3 optativas" with
+   * nouns, "5 + 3 optativas" without. Electives (starred or not) are listed together; zero parts are omitted.
+   */
+  function describeUnlocks(u, withNoun) {
+    const e = u.electives + u.starred;
+    const req = withNoun ? plural(u.required, 'materia', 'materias') : String(u.required);
+    if (!e) return req;
+    return u.required ? req + ' + ' + plural(e, 'optativa', 'optativas') : plural(e, 'optativa', 'optativas');
+  }
+
+  /** Same status re-ranked for another set of starred courses (scores, tiers, unlocks, order). */
+  function reweigh(program, status, interested, opts) {
+    const key = [...new Set(interested.map(normCode).filter(Boolean))].sort();
+    if (status.interested && status.interested.join('|') === key.join('|')) return status;
+    const w = weighImportance(ctxFor(program, opts), program.id, status.rows, status.slots, key);
+    const rows = status.rows.map((r) => { const x = w.byCode.get(r.code); return { ...r, score: x.score, tier: x.tier, unlocks: x.unlocks }; });
+    const sortRows = (a, b) => b.score - a.score || semOf(a.course) - semOf(b.course) || cmp(a.code, b.code);
+    return {
+      ...status, rows, interested: key, weight: w.weight,
+      passed: rows.filter((r) => r.status === 'passed'),
+      available: rows.filter((r) => r.status === 'available').sort(sortRows),
+      blocked: rows.filter((r) => r.status === 'blocked').sort(sortRows),
+    };
+  }
+
   const SLOT_LABEL = { language: 'idiomas', 'other-department': 'otro departamento', generic: 'general' };
   const tierLabel = { critical: 'crítica', high: 'de alta importancia', medium: 'de importancia media', terminal: 'terminal' };
 
   /**
    * Greedy selection over AVAILABLE required courses (electives only via slot placeholders).
-   * Order: tier (critical > high > medium > terminal), descendant score desc, interested first,
+   * Order: tier (critical > high > medium > terminal), weighted importance score desc, interested first,
    * credits desc, semester asc, code. Courses that would exceed the cap are skipped and smaller
    * ones are still tried. Unfilled elective slots are appended as placeholder items
    * ({placeholder: true, slotType}) sized min(unfilled credits, remaining cap).
@@ -146,7 +177,8 @@
  * Returns { items: [{code, credits, reason, ...}], credits, cap, skipped }.
    */
   function recommendNextTerm(program, passedOrStatus, opts) {
-    const status = resolveStatus(program, passedOrStatus, opts);
+    let status = resolveStatus(program, passedOrStatus, opts);
+    if (opts && Array.isArray(opts.interested)) status = reweigh(program, status, opts.interested, opts);
     const cap = capOf(opts);
     const interested = new Set(((opts && opts.interested) || []).map(normCode));
     const rows = status.available.filter((r) => r.course.kind !== 'elective' && !isSlot(r.course));
@@ -164,8 +196,9 @@
       if (used + cr > cap) continue;
       used += cr;
       const star = interested.has(r.code) ? ', marcada como de interés' : '';
-      const unlocks = r.score ? 'desbloquea ' + r.score + (r.score === 1 ? ' materia' : ' materias') : 'no desbloquea nada más';
-      items.push({ code: r.code, name: r.course.name, credits: cr, tier: r.tier, score: r.score, interested: interested.has(r.code), reason: (tierLabel[r.tier] || r.tier || 'otra') + ': ' + unlocks + star });
+      const u = r.unlocks;
+      const unlocks = u && (u.required || u.electives || u.starred) ? 'desbloquea ' + describeUnlocks(u, true) : 'no desbloquea nada más';
+      items.push({ code: r.code, name: r.course.name, kind: r.course.kind, credits: cr, tier: r.tier, score: r.score, unlocks: r.unlocks, interested: interested.has(r.code), reason: (tierLabel[r.tier] || r.tier || 'otra') + ': ' + unlocks + star });
     }
     for (const s of status.slots) {
       const open = s.total - s.filled;
@@ -316,7 +349,7 @@
   }
 
   Object.assign(Core, {
-    criticalPath, semestersLeft, recommendNextTerm, averageGrade, progressSummary,
+    criticalPath, semestersLeft, recommendNextTerm, describeUnlocks, averageGrade, progressSummary,
     registerGradeScale, unregisterGradeScale, getGradeScale, listGradeScales, isIndexPending,
     indexPending: true,
   });

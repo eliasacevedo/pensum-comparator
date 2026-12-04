@@ -50,11 +50,15 @@
     return n + ' ' + (n === 1 ? one : (many || (/[aeiouáéíóú]$/i.test(one) ? one + 's' : one + 'es')));
   }
 
+  /** Small "Optativa" badge for elective courses (visible text is the accessible name). */
+  const electiveBadge = () => h('span', { class: 'badge elective' }, 'Optativa');
+  const isElective = (course) => !!course && course.kind === 'elective';
+
   // Spanish labels for raw data values shown in tables (unknown values pass through unchanged).
   const KIND_LABEL = { required: 'obligatoria', elective: 'electiva', 'elective-slot': 'cupo de electiva', thesis: 'tesis' };
   const SLOT_TYPE_LABEL = { language: 'idiomas', 'other-department': 'otro departamento', generic: 'general' };
   const STATUS_LABEL = { passed: 'Aprobada', available: 'Disponible', blocked: 'Bloqueada' };
   const label = (table, key) => table[key] || key;
 
-  Object.assign(UI, { h, append, download, readFile, msgBox, plural, label, TIER_LABEL, KIND_LABEL, SLOT_TYPE_LABEL, STATUS_LABEL });
+  Object.assign(UI, { h, append, download, readFile, msgBox, plural, label, electiveBadge, isElective, TIER_LABEL, KIND_LABEL, SLOT_TYPE_LABEL, STATUS_LABEL });
 })(globalThis);

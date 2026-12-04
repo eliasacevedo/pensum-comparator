@@ -9,7 +9,7 @@ Logic is DOM-free and exported on `PensumUI.map` (`buildModel`, `linkSets`, `cri
 - Columns: one per numeric semester, then **Electives** (open elective slots + electives the student has
   touched: passed, planned or failed; untouched electives are hidden, use Plan to browse them), **Other** (courses
   without a numeric semester) and **Thesis**.
-- Card: code, importance badge (C/H/M/T), credits, name (2-line clamp, full name in `title`), state icon + text.
+- Card: code, importance badge (C/H/M/T), "Optativa" tag on electives, credits, name (2-line clamp, full name in `title`), state icon + text.
   State is never colour only: icon, label, and border pattern (dashed = convalidated, double = exam, hatched = blocked).
 - Strip under the columns: passed vs total credits per column (slots count their filled credits).
 - Mobile (<720px): columns scroll horizontally with scroll-snap, links hidden, the info panel becomes a bottom sheet.

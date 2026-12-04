@@ -96,7 +96,7 @@
   const creditsByCode = (programId) => C.creditsFromEntries(doc(programId).completed);
   function status(programId) {
     const id = programId || state.store.current;
-    return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id) });
+    return C.programStatus(core, id, passed(id), { creditsByCode: creditsByCode(id), interested: doc(id).interested });
   }
 
   let lastFailedView = null;

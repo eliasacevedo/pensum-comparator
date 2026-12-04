@@ -181,7 +181,7 @@
         h('span', { class: 'muted' }, nt.credits + ' de ' + nt.cap + ' créditos usados')),
       capMsg ? h('div', { class: 'msg', role: 'alert' }, capMsg) : null,
       nt.items.length ? h('ul', { class: 'ov-rec' }, nt.items.map((i) => h('li', {},
-        h('strong', {}, i.code), ' ' + (i.name || ''),
+        h('strong', {}, i.code), ' ' + (i.name || ''), i.kind === 'elective' ? UI.electiveBadge() : null,
         i.tier ? h('span', { class: 'badge ' + i.tier }, TIER_LABEL[i.tier] || i.tier) : h('span', { class: 'badge' }, 'Cupo de electiva'),
         h('span', { class: 'muted' }, i.credits + ' cr'),
         i.placeholder ? null : (interested.has(i.code) ? h('span', { class: 'muted' }, 'Agregada') : h('button', { class: 'btn', type: 'button', 'aria-label': 'Agregar ' + i.code + ' al plan', onclick: () => addCodes([i.code]) }, 'Agregar')),
