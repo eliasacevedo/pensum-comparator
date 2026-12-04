@@ -66,6 +66,13 @@
         st.assumedCredits.length ? h('p', { class: 'muted' }, 'Créditos supuestos (' + C.ASSUMED_OTHER_CREDITS + ') para materias desconocidas: ' + st.assumedCredits.join(', ')) : null);
     }
 
+    /** "desbloquea N" on the first line; elective count on a second, muted line so the column stays narrow. */
+    function unlocksCell(u) {
+      const e = u.electives + u.starred;
+      const opt = e ? UI.plural(e, 'optativa', 'optativas') : '';
+      if (!u.required && e) return [h('span', { class: 'ul-main' }, 'desbloquea'), ' ', h('span', { class: 'ul-opt' }, opt)];
+      return [h('span', { class: 'ul-main' }, 'desbloquea ' + u.required), e ? ' ' : null, e ? h('span', { class: 'ul-opt' }, '+ ' + opt) : null];
+    }
     function availableCard(st) {
       const d = doc();
       const byTier = {};
@@ -77,7 +84,7 @@
           h('td', {}, h('b', {}, r.course.displayCode)),
           h('td', { title: r.course.name }, r.course.name, UI.isElective(r.course) ? UI.electiveBadge() : null),
           h('td', {}, h('span', { class: 'badge ' + r.tier }, TIER_LABEL[r.tier])),
-          h('td', { class: 'num hide-sm', title: 'Materias distintas que desbloquea, directa o indirectamente (las optativas se cuentan aparte)' }, 'desbloquea ' + C.describeUnlocks(r.unlocks, false)),
+          h('td', { class: 'num hide-sm unlocks', title: 'Materias distintas que desbloquea, directa o indirectamente (las optativas se cuentan aparte)' }, unlocksCell(r.unlocks)),
           h('td', { class: 'num hide-sm', title: 'Materias que dependen directamente de ella' }, r.children + (r.children === 1 ? ' directa' : ' directas')),
           h('td', { class: 'num' }, r.course.credits + ' cr'),
           h('td', { class: 'num hide-sm' }, UI.isElective(r.course) ? 'optativa' : typeof r.course.semester === 'number' ? 'sem. ' + r.course.semester : UI.label(UI.KIND_LABEL, r.course.kind))))))));

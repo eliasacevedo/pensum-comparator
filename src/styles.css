@@ -87,13 +87,15 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 @media (min-width: 1400px) { .plan-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; } }
 /* Tier tables in Plan share column widths so they line up across tiers. */
 table.tier-table { width: 100%; }
+table.tier-table td.unlocks .ul-main, table.tier-table td.unlocks .ul-opt { display: block; white-space: nowrap; }
+table.tier-table td.unlocks .ul-opt { font-size: .82em; color: var(--muted); }
 @media (min-width: 1000px) {
   table.tier-table { table-layout: fixed; }
   table.tier-table td:nth-child(1) { width: 2.75rem; }
   table.tier-table td:nth-child(2) { width: 6.5rem; }
   table.tier-table td:nth-child(3) { overflow-wrap: anywhere; }
   table.tier-table td:nth-child(4) { width: 6rem; }
-  table.tier-table td:nth-child(5) { width: 6.5rem; }
+  table.tier-table td:nth-child(5) { width: 8rem; }
   table.tier-table td:nth-child(6) { width: 5.5rem; }
   table.tier-table td:nth-child(7) { width: 4rem; }
   table.tier-table td:nth-child(8) { width: 4.5rem; }

@@ -155,7 +155,11 @@ const planRow = (b, code) => find(b.app, (n) => n.tag === 'tr' && /clickable/.te
 test('Plan: row shows "desbloquea 5 + 3 optativas", explanatory line, grouped unlock list and starred marker', () => {
   const b = bootWithIdi1350();
   const r = planRow(b, 'IDI-1350');
-  assert.match(textOf(r), /desbloquea 5 \+ 3 optativas/);
+  assert.match(textOf(r), /desbloquea 5\s+\+ 3 optativas/);
+  // Two stacked lines so the narrow column never overflows into "N directas".
+  const cell = find(r, (n) => n.tag === 'td' && /\bunlocks\b/.test(n.className))[0];
+  assert.ok(cell, 'the unlocks cell is marked');
+  assert.deepEqual(find(cell, (n) => n.tag === 'span').map((s) => [s.className, textOf(s)]), [['ul-main', 'desbloquea 5'], ['ul-opt', '+ 3 optativas']]);
   const w = b.ctx.status().weight; // passing the earlier semesters also credits some equivalent electives
   const pct = (Math.round(w.w * 1000) / 10).toLocaleString('es');
   assert.equal(w.remaining, 12);
