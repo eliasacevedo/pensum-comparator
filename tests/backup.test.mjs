@@ -79,22 +79,22 @@ test('parse: accepts the envelope and a raw exportAll(); rejects anything else w
   assert.deepEqual(Object.keys(raw.backup.progress).sort(), ['P-LEMI', 'P-PSIC']);
   const extra = a.B.parse(JSON.stringify({ ...plain(a.B.build()), futureThing: 1, other: 2 }));
   assert.equal(extra.ok, true);
-  assert.match(extra.warnings[0], /Unknown keys were ignored: futureThing, other/);
+  assert.match(extra.warnings[0], /Se ignoraron claves desconocidas: futureThing, other/);
   const bad = (x, re) => { const r = a.B.parse(typeof x === 'string' ? x : JSON.stringify(x)); assert.equal(r.ok, false); assert.match(r.error, re); };
-  bad('{nope', /not a valid JSON/);
-  bad('[1,2]', /expected a JSON object/);
-  bad({ hello: 1 }, /not a Pensum Comparator backup/);
-  bad(doc('P-LEMI'), /single progress file/);
-  bad({ schema: 'pensum-comparator/progress@1', completed: [] }, /single progress file/);
-  bad({ schema: 'pensum-comparator/exams@1', exams: [] }, /exam definitions file/);
-  bad({ schema: 'pensum-comparator/backup@2' }, /different version/);
-  bad({ schema: 'pensum-comparator/backup@1', progress: [] }, /"progress" must be an object/);
+  bad('{nope', /no es un archivo JSON válido/);
+  bad('[1,2]', /se esperaba un objeto JSON/);
+  bad({ hello: 1 }, /no es una copia de seguridad del Comparador de pensums/);
+  bad(doc('P-LEMI'), /archivo de progreso individual/);
+  bad({ schema: 'pensum-comparator/progress@1', completed: [] }, /archivo de progreso individual/);
+  bad({ schema: 'pensum-comparator/exams@1', exams: [] }, /archivo de definiciones de exámenes/);
+  bad({ schema: 'pensum-comparator/backup@2' }, /otra versión de la aplicación/);
+  bad({ schema: 'pensum-comparator/backup@1', progress: [] }, /"progress" debe ser un objeto/);
   const partial = a.B.parse(JSON.stringify({ schema: 'pensum-comparator/backup@1', progress: { 'P-LEMI': 'junk', 'P-PSIC': doc('P-PSIC') }, programs: 'x', exams: { exams: [{ id: 'bad' }] } }));
   assert.equal(partial.ok, true);
   assert.deepEqual(Object.keys(partial.backup.progress), ['P-PSIC']);
-  assert.ok(partial.warnings.some((w) => /P-LEMI was unreadable/.test(w)));
-  assert.ok(partial.warnings.some((w) => /not a list/.test(w)));
-  assert.ok(partial.warnings.some((w) => /exam definitions were invalid/.test(w)));
+  assert.ok(partial.warnings.some((w) => /No se pudo leer el progreso de P-LEMI/.test(w)));
+  assert.ok(partial.warnings.some((w) => /no eran una lista/.test(w)));
+  assert.ok(partial.warnings.some((w) => /definiciones de exámenes no eran válidas/.test(w)));
 });
 
 // ---- replace round trip ----------------------------------------------------------------------
@@ -135,8 +135,8 @@ test('Merge: higher grade wins, passing beats failing, interested/exams are unio
   const b = app(cur());
   const plan = b.B.plan(file, { mode: 'merge' });
   assert.equal(plan.conflicts.length, 2);
-  assert.ok(plan.conflicts.some((c) => /IDI0230: current grade 70, backup grade 85 -> kept grade 85/.test(c)));
-  assert.ok(plan.conflicts.some((c) => /IDI0240: current grade 90, backup grade 60 -> kept grade 90/.test(c)));
+  assert.ok(plan.conflicts.some((c) => /IDI0230: actual nota 70, copia nota 85 -> se conservó nota 85/.test(c)));
+  assert.ok(plan.conflicts.some((c) => /IDI0240: actual nota 90, copia nota 60 -> se conservó nota 90/.test(c)));
   assert.deepEqual(plain(plan.programs.map((p) => [p.id, p.current, p.backup, p.result])), [['P-LEMI', 3, 2, 3], ['P-PSIC', null, 1, 1]]);
   assert.equal(b.B.apply(file, { mode: 'merge' }).ok, true);
   const s = b.storage;
@@ -168,7 +168,7 @@ test('Merge leaves docs it does not change untouched (no updatedAt bump) and nev
   const future = JSON.stringify({ schema: 9, programId: 'P-PSIC', completed: [], stuff: 'newer' });
   const b = app({ 'pc/v2/progress/P-LEMI': same, 'pc/v2/progress/P-PSIC': future });
   const plan = b.B.plan(file, { mode: 'merge' });
-  assert.ok(plan.notes.some((n) => /P-PSIC .* newer version/.test(n)));
+  assert.ok(plan.notes.some((n) => /progreso de P-PSIC .* versión más reciente/.test(n)));
   assert.equal(b.B.apply(file, { mode: 'merge' }).ok, true);
   assert.equal(JSON.parse(b.storage['pc/v2/progress/P-LEMI']).updatedAt, '2020-01-01T00:00:00.000Z');
   assert.equal(b.storage['pc/v2/progress/P-PSIC'], future);
@@ -216,7 +216,7 @@ for (const mode of ['merge', 'replace']) {
     failOn(b, (k) => k === 'pc/v2/exams');
     const res = b.B.apply(file, { mode });
     assert.equal(res.ok, false);
-    assert.match(res.error, /storage is full: nothing was imported and your previous data is unchanged/);
+    assert.match(res.error, /almacenamiento del navegador está lleno: no se importó nada y tus datos anteriores no cambiaron/);
     assert.deepEqual(managed(b.storage), managed(before));
     assert.equal(b.storage['pc/v2/backup.notice'], undefined);
     assert.deepEqual(plain(b.B.snapshots()), [], 'the unused safety copy is dropped');
@@ -230,7 +230,7 @@ test('quota error while writing the safety copy: nothing is touched', () => {
   failOn(b, (k) => k.startsWith('pc/v2/backup.pre-import-'));
   const res = b.B.apply(file, { mode: 'replace' });
   assert.equal(res.ok, false);
-  assert.match(res.error, /safety copy .* could not be saved/);
+  assert.match(res.error, /no se pudo guardar una copia de resguardo/);
   assert.deepEqual(managed(b.storage), managed(before));
 });
 
@@ -263,7 +263,7 @@ test('restore: a write failure halfway never leaves data partly wiped (state equ
   failOn(b, (k) => k === 'pc/v2/progress/P-LEMF'); // the last-written key of the snapshot refuses
   const r = b.B.restore(res.snapshotKey);
   assert.equal(r.ok, false);
-  assert.match(r.error, /nothing was restored and your current data is unchanged/);
+  assert.match(r.error, /no se restauró nada y tus datos actuales no cambiaron/);
   assert.deepEqual(managed(b.storage), managed(before));
   assert.equal(b.storage['pc/v2/backup.notice'], before['pc/v2/backup.notice'], 'the notice stays so the user can retry');
   assert.deepEqual(plain(b.B.snapshots()), [res.snapshotKey], 'the failed attempt leaves no extra copy; the source copy is kept');
@@ -278,14 +278,14 @@ test('restore: when the safety copy of the current data does not fit, nothing is
   const out = r1.B.restore(res.snapshotKey);
   assert.equal(out.ok, false);
   assert.equal(out.needsDownload, true);
-  assert.match(out.error, /Not enough space to keep a safety copy .* Download your current data first/);
+  assert.match(out.error, /No hay espacio suficiente para guardar una copia de resguardo .* Descarga primero tus datos actuales/);
   assert.deepEqual(r1.storage, before, 'nothing was removed or written');
   // the same through the banner button
   const r2 = app(a.storage);
   capStorage(r2, totalOf(r2.storage) + 10);
-  r2.click(btn(r2.app, 'Restore previous data'));
-  assert.match(textOf(r2.app), /Not enough space to keep a safety copy/);
-  assert.ok(btn(r2.app, 'Download current data'), 'the download button is offered');
+  r2.click(btn(r2.app, 'Restaurar datos anteriores'));
+  assert.match(textOf(r2.app), /No hay espacio suficiente para guardar una copia de resguardo/);
+  assert.ok(btn(r2.app, 'Descargar los datos actuales'), 'the download button is offered');
   assert.equal(r2.reloads, 0);
   assert.deepEqual(managed(r2.storage), managed(before));
 });
@@ -299,7 +299,7 @@ test('Replace all that does not fit storage (size cap): refused or rolled back, 
   const snapshotBefore = { ...b.storage };
   const res = b.B.apply(JSON.stringify(fat), { mode: 'replace' });
   assert.equal(res.ok, false);
-  assert.match(res.error, /nothing was imported and your previous data is unchanged/);
+  assert.match(res.error, /no se importó nada y tus datos anteriores no cambiaron/);
   assert.deepEqual(b.storage, snapshotBefore);
 });
 
@@ -327,7 +327,7 @@ test('dialog preview lists rejected ids', () => {
   const b = app({ 'pc/v2/settings': JSON.stringify({ schema: 2, onboardingDone: true }) });
   const dlg = open(b);
   preview(dlg, JSON.stringify(file));
-  assert.match(textOf(dlg), /Rejected \(not a valid program id, not imported\)/);
+  assert.match(textOf(dlg), /Rechazados \(no son ids de carrera válidos; no se importaron\)/);
   assert.match(textOf(dlg), /"x\.corrupt-5"/);
 });
 
@@ -340,12 +340,12 @@ test('Replace preview names newer-schema (locked) docs and every other managed k
   const plan = b.B.plan(file, { mode: 'replace' });
   assert.deepEqual(plain(plan.removed), ['P-OLD']);
   assert.deepEqual(plain(plan.removedLocked), ['P-NEW']);
-  assert.ok(plan.removedOther.includes('saved sections'));
+  assert.ok(plan.removedOther.includes('las secciones guardadas'));
   const dlg = open(b);
   preview(dlg, file);
   pick(radio(dlg, 'replace'));
-  assert.match(textOf(dlg), /written by a newer version of the app will also be removed \(kept in the safety copy\): P-NEW/);
-  assert.match(textOf(dlg), /Also removed \(the backup has none\): .*saved sections/);
+  assert.match(textOf(dlg), /escrito por una versión más reciente de la aplicación \(se conserva en la copia de resguardo\): P-NEW/);
+  assert.match(textOf(dlg), /También se eliminará \(la copia de seguridad no lo incluye\): .*las secciones guardadas/);
   // and it really is kept in the safety copy
   const res = b.B.apply(file, { mode: 'replace' });
   assert.equal(JSON.parse(b.storage[res.snapshotKey]).keys['pc/v2/progress/P-NEW'], future);
@@ -354,7 +354,7 @@ test('Replace preview names newer-schema (locked) docs and every other managed k
 // ---- dialog ----------------------------------------------------------------------------------
 
 const open = (b) => { b.sandbox.PensumUI.getDataActions().find((x) => x.id === 'import-everything').run(b.ctx); return find(b.body, (n) => n.tag === 'dialog').pop(); };
-const preview = (dlg, text) => { find(dlg, (n) => n.tag === 'textarea')[0].value = text; (btn(dlg, 'Preview').listeners.click[0])({}); };
+const preview = (dlg, text) => { find(dlg, (n) => n.tag === 'textarea')[0].value = text; (btn(dlg, 'Vista previa').listeners.click[0])({}); };
 const radio = (dlg, value) => find(dlg, (n) => n.tag === 'input' && n.attrs.type === 'radio' && n.value === value)[0];
 const pick = (r) => { r.checked = true; r.listeners.change[0]({ target: r }); };
 
@@ -369,23 +369,23 @@ test('dialog: a11y contract (role, label, trap, focus return), named controls, p
   assert.equal(find(dlg, (n) => n.tag === 'h3')[0].attrs.id, dlg.attrs['aria-labelledby']);
   assert.deepEqual(plain(b.sandbox.PensumUI.a11y.auditNames(dlg)), [], 'empty state');
   preview(dlg, '{"nope":1}');
-  assert.match(textOf(dlg), /not a Pensum Comparator backup/);
+  assert.match(textOf(dlg), /no es una copia de seguridad del Comparador de pensums/);
   preview(dlg, file);
   const t = textOf(dlg);
-  assert.match(t, /Progress: P-LEMI \(2 courses\), P-PSIC \(1 course\); Imported pensums: 1; Your exams: 1; Sections: yes; Settings: yes/);
-  assert.match(t, /P-LEMI: current 1 course .* backup 2 courses \(after merge: 2 courses\)/);
-  assert.match(t, /P-PSIC: current none .* backup 1 course/);
-  assert.ok(btn(dlg, 'Download current data first'));
+  assert.match(t, /Progreso: P-LEMI \(2 materias\), P-PSIC \(1 materia\); Pensums importados: 1; Tus exámenes: 1; Secciones: sí; Configuración: sí/);
+  assert.match(t, /P-LEMI: actual 1 materia .* copia 2 materias \(después de combinar: 2 materias\)/);
+  assert.match(t, /P-PSIC: actual ninguna .* copia 1 materia/);
+  assert.ok(btn(dlg, 'Descargar los datos actuales primero'));
   assert.deepEqual(plain(b.sandbox.PensumUI.a11y.auditNames(dlg)), [], 'preview state');
   pick(radio(dlg, 'replace'));
-  assert.match(textOf(dlg), /backup 2 courses(?! \(after)/);
-  b.click(btn(dlg, 'Import'));
-  assert.match(textOf(dlg), /Replace all data\?/);
+  assert.match(textOf(dlg), /copia 2 materias(?! \(después)/);
+  b.click(btn(dlg, 'Importar'));
+  assert.match(textOf(dlg), /¿Reemplazar todos los datos\?/);
   assert.deepEqual(plain(b.sandbox.PensumUI.a11y.auditNames(dlg)), [], 'confirm state');
-  assert.equal(b.doc.activeElement, btn(dlg, 'Yes, replace everything'));
-  b.click(btn(dlg, 'Back'));
-  assert.ok(btn(dlg, 'Import'));
-  b.click(btn(dlg, 'Cancel'));
+  assert.equal(b.doc.activeElement, btn(dlg, 'Sí, reemplazar todo'));
+  b.click(btn(dlg, 'Volver'));
+  assert.ok(btn(dlg, 'Importar'));
+  b.click(btn(dlg, 'Cancelar'));
   assert.equal(dlg.open, false);
   assert.equal(b.doc.activeElement, opener, 'focus returns to the opener');
   assert.equal(b.reloads, 0);
@@ -399,12 +399,12 @@ test('dialog: Download current data first exports the current backup; Replace ne
   preview(dlg, file);
   let got = null;
   b.sandbox.PensumUI.download = (name, obj) => { got = obj; };
-  b.click(btn(dlg, 'Download current data first'));
+  b.click(btn(dlg, 'Descargar los datos actuales primero'));
   assert.equal(got.settings.creditCap, 21);
   pick(radio(dlg, 'replace'));
-  b.click(btn(dlg, 'Import'));
+  b.click(btn(dlg, 'Importar'));
   assert.equal(b.storage['pc/v2/progress/P-PSIC'], undefined, 'nothing happens before the confirmation');
-  b.click(btn(dlg, 'Yes, replace everything'));
+  b.click(btn(dlg, 'Sí, reemplazar todo'));
   assert.deepEqual(Object.keys(managed(b.storage)), Object.keys(managed(seeded())));
   assert.equal(JSON.parse(b.storage['pc/v2/settings']).creditCap, 15);
   assert.equal(b.reloads, 1);
@@ -416,9 +416,9 @@ test('dialog: a failed import (storage full) stays open with the message and doe
   const dlg = open(b);
   preview(dlg, backupOf(seeded()));
   failOn(b, (k) => k.startsWith('pc/v2/backup.pre-import-'));
-  b.click(btn(dlg, 'Import'));
-  assert.match(textOf(dlg), /safety copy .* could not be saved/);
-  assert.ok(btn(dlg, 'Import'), 'buttons are still there');
+  b.click(btn(dlg, 'Importar'));
+  assert.match(textOf(dlg), /no se pudo guardar una copia de resguardo/);
+  assert.ok(btn(dlg, 'Importar'), 'buttons are still there');
   assert.equal(b.reloads, 0);
   assert.equal(dlg.open, true);
 });
@@ -433,12 +433,12 @@ test('after the reload: "Imported backup from <date>" banner with Restore previo
   // "reload": a fresh page on the same storage. Per-program undo history is memory only, so it starts clean.
   const r = app(a.storage);
   assert.equal(r.sandbox.PensumUI.marker.canUndo(), false);
-  assert.match(textOf(r.app), /Imported backup from \d{4}-\d{2}-\d{2}\./);
+  assert.match(textOf(r.app), /Se importó la copia de seguridad del \d{1,2} de \w+ de \d{4}\./);
   assert.deepEqual(plain(r.sandbox.PensumUI.a11y.auditNames(r.app)), []);
-  const restoreBtn = btn(r.app, 'Restore previous data');
+  const restoreBtn = btn(r.app, 'Restaurar datos anteriores');
   assert.ok(restoreBtn);
   r.click(restoreBtn);
-  assert.ok(r.sandbox.confirms.some((m) => /Restore the data from before the import/.test(m)));
+  assert.ok(r.sandbox.confirms.some((m) => /Restaurar los datos de antes de la importación/.test(m)));
   assert.equal(r.reloads, 1);
   assert.deepEqual(managed(r.storage), managed(before));
   assert.equal(r.storage['pc/v2/backup.notice'], undefined);
@@ -446,11 +446,11 @@ test('after the reload: "Imported backup from <date>" banner with Restore previo
 
 test('Dismiss on the import banner clears the notice', () => {
   const d = app({ 'pc/v2/settings': JSON.stringify({ schema: 2, onboardingDone: true }), 'pc/v2/backup.notice': JSON.stringify({ at: '2026-12-03T10:00:00.000Z', backupExportedAt: '2026-12-01T00:00:00.000Z', snapshot: 'pc/v2/backup.pre-import-1' }) });
-  assert.match(textOf(d.app), /Imported backup from 2026-12-01\./);
-  const box = find(d.app, (n) => n.tag === 'div' && /Imported backup from/.test(textOf(n)) && btn(n, 'Descartar')).pop();
+  assert.match(textOf(d.app), /Se importó la copia de seguridad del 1 de diciembre de 2026\./);
+  const box = find(d.app, (n) => n.tag === 'div' && /Se importó la copia de seguridad del/.test(textOf(n)) && btn(n, 'Descartar')).pop();
   d.click(btn(box, 'Descartar'));
   assert.equal(d.storage['pc/v2/backup.notice'], undefined);
-  assert.doesNotMatch(textOf(d.app), /Imported backup from/);
+  assert.doesNotMatch(textOf(d.app), /Se importó la copia de seguridad del/);
 });
 
 test('restore declined at the confirm leaves everything as it is; a vanished safety copy removes the Restore button', () => {
@@ -459,14 +459,14 @@ test('restore declined at the confirm leaves everything as it is; a vanished saf
   a.B.apply(file, { mode: 'replace' });
   const r = app(a.storage, { confirm: false });
   const after = managed(r.storage);
-  r.click(btn(r.app, 'Restore previous data'));
+  r.click(btn(r.app, 'Restaurar datos anteriores'));
   assert.equal(r.reloads, 0);
   assert.deepEqual(managed(r.storage), after);
   const gone = { ...a.storage };
   for (const k of Object.keys(gone)) if (k.startsWith('pc/v2/backup.pre-import-')) delete gone[k];
   const g = app(gone);
-  assert.match(textOf(g.app), /safety copy of your previous data is no longer available/);
-  assert.equal(btn(g.app, 'Restore previous data'), undefined);
+  assert.match(textOf(g.app), /copia de resguardo de tus datos anteriores ya no está disponible/);
+  assert.equal(btn(g.app, 'Restaurar datos anteriores'), undefined);
 });
 
 test('shell banners: extra action buttons and onDismiss', () => {

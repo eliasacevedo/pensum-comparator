@@ -39,8 +39,10 @@
   const rawGet = (k) => { try { return ls().getItem(k); } catch (_) { return null; } };
   const jget = (k) => { const t = rawGet(k); if (t == null) return null; try { return JSON.parse(t); } catch (_) { return null; } };
   const isQuota = (e) => !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014 || /quota/i.test(String(e.message)));
-  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-  const dateOf = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : 'an unknown date');
+  const plural = (n, w) => UI.plural(n, w);
+  // es-DO date of an ISO timestamp, or null when the value is not a date
+  const dateOf = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? C().formatDate(iso.slice(0, 10)) : null);
+  const backupLabel = (iso) => { const d = dateOf(iso); return d ? 'Copia de seguridad del ' + d : 'Copia de seguridad de fecha desconocida'; };
 
   let reloadFn = null; // test hook; default: location.reload()
   function configure(o) { if (o && 'reload' in o) reloadFn = o.reload; }
@@ -61,48 +63,48 @@
   function parse(input) {
     let src = input;
     if (typeof input === 'string') {
-      try { src = JSON.parse(input); } catch (_) { return { ok: false, error: 'That is not a valid JSON file.' }; }
+      try { src = JSON.parse(input); } catch (_) { return { ok: false, error: 'Ese no es un archivo JSON válido.' }; }
     }
-    if (!isObj(src)) return { ok: false, error: 'That is not a Pensum Comparator backup (expected a JSON object).' };
+    if (!isObj(src)) return { ok: false, error: 'Esa no es una copia de seguridad del Comparador de pensums (se esperaba un objeto JSON).' };
     const isRaw = src.schema === 2 && src.kind === S().BACKUP_KIND;
     if (src.schema !== SCHEMA && !isRaw) {
       const s = typeof src.schema === 'string' ? src.schema : '';
-      if (/^pensum-comparator\/backup@/.test(s)) return { ok: false, error: 'This backup was written by a different version of the app (' + s + ') and cannot be imported here.' };
-      if (/^pensum-comparator\/progress@/.test(s) || (src.schema === 2 && Array.isArray(src.completed))) return { ok: false, error: 'This is a single progress file, not a full backup. Use Data > Import progress.' };
-      if (/^pensum-comparator\/exams?@/.test(s)) return { ok: false, error: 'This is an exam definitions file, not a full backup. Use Data > Import exam definitions.' };
-      return { ok: false, error: 'This is not a Pensum Comparator backup (missing schema "' + SCHEMA + '").' };
+      if (/^pensum-comparator\/backup@/.test(s)) return { ok: false, error: 'Esta copia de seguridad fue escrita por otra versión de la aplicación (' + s + ') y no se puede importar aquí.' };
+      if (/^pensum-comparator\/progress@/.test(s) || (src.schema === 2 && Array.isArray(src.completed))) return { ok: false, error: 'Este es un archivo de progreso individual, no una copia de seguridad completa. Usa Datos > Importar progreso.' };
+      if (/^pensum-comparator\/exams?@/.test(s)) return { ok: false, error: 'Este es un archivo de definiciones de exámenes, no una copia de seguridad completa. Usa Datos > Importar definiciones de exámenes.' };
+      return { ok: false, error: 'Esta no es una copia de seguridad del Comparador de pensums (falta el esquema "' + SCHEMA + '").' };
     }
-    if (src.progress != null && !isObj(src.progress)) return { ok: false, error: 'The backup is damaged: "progress" must be an object.' };
+    if (src.progress != null && !isObj(src.progress)) return { ok: false, error: 'La copia de seguridad está dañada: "progress" debe ser un objeto.' };
     const warnings = [];
     const unknown = Object.keys(src).filter((k) => !KNOWN.includes(k));
-    if (unknown.length) warnings.push('Unknown keys were ignored: ' + unknown.join(', ') + '.');
+    if (unknown.length) warnings.push('Se ignoraron claves desconocidas: ' + unknown.join(', ') + '.');
     const backup = { exportedAt: typeof src.exportedAt === 'string' ? src.exportedAt : null, progress: {}, rejected: [], settings: null, programs: null, exams: null, examsHidden: null, sections: null };
     for (const [id, raw] of Object.entries(src.progress || {})) {
       if (!S().isValidProgramId(id)) {
         backup.rejected.push(id);
-        warnings.push('Progress for "' + (id.length > 40 ? id.slice(0, 40) + '...' : id) + '" was rejected: not a valid program id.');
+        warnings.push('Se rechazó el progreso de "' + (id.length > 40 ? id.slice(0, 40) + '...' : id) + '": no es un id de carrera válido.');
         continue;
       }
       const r = S().sanitizeProgress(raw, id);
-      if (!r) { warnings.push('Progress for ' + id + ' was unreadable or from a newer version and was skipped.'); continue; }
+      if (!r) { warnings.push('No se pudo leer el progreso de ' + id + ' o es de una versión más reciente, y se omitió.'); continue; }
       for (const w of r.warnings) warnings.push(id + ': ' + w);
       backup.progress[id] = r.doc;
     }
     if (isObj(src.settings)) backup.settings = src.settings;
-    else if (src.settings != null) warnings.push('Settings were not an object and were skipped.');
+    else if (src.settings != null) warnings.push('La configuración no era un objeto y se omitió.');
     if (Array.isArray(src.programs)) {
       backup.programs = src.programs.filter((p) => isObj(p) && typeof p.id === 'string' && p.id);
-      if (backup.programs.length !== src.programs.length) warnings.push('Some imported pensums had no id and were skipped.');
-    } else if (src.programs != null) warnings.push('Imported pensums were not a list and were skipped.');
+      if (backup.programs.length !== src.programs.length) warnings.push('Algunos pensums importados no tenían id y se omitieron.');
+    } else if (src.programs != null) warnings.push('Los pensums importados no eran una lista y se omitieron.');
     if (isObj(src.exams) && Array.isArray(src.exams.exams)) {
       const v = C().validateExams(src.exams.exams);
       backup.exams = v.exams;
-      if (v.errors.length) warnings.push('Some exam definitions were invalid and skipped.', ...v.errors);
-    } else if (src.exams != null) warnings.push('Exam definitions were unreadable and skipped.');
+      if (v.errors.length) warnings.push('Algunas definiciones de exámenes no eran válidas y se omitieron.', ...v.errors);
+    } else if (src.exams != null) warnings.push('No se pudieron leer las definiciones de exámenes y se omitieron.');
     if (isObj(src.examsHidden)) {
       backup.examsHidden = {};
       for (const [k, v] of Object.entries(src.examsHidden)) if (Array.isArray(v)) backup.examsHidden[k] = v.filter((x) => typeof x === 'string');
-    } else if (src.examsHidden != null) warnings.push('Hidden exams were unreadable and skipped.');
+    } else if (src.examsHidden != null) warnings.push('No se pudieron leer los exámenes ocultos y se omitieron.');
     if (src.sections != null) backup.sections = src.sections;
     return { ok: true, backup, warnings };
   }
@@ -122,9 +124,9 @@
 
   const fingerprint = (d) => { const { updatedAt: _u, ...rest } = d; return JSON.stringify(rest); };
   function describeEntry(e) {
-    if (!e) return 'not passed';
-    if (e.grade != null) return 'grade ' + e.grade;
-    return e.via && e.via !== 'passed' ? e.via : 'passed, no grade';
+    if (!e) return 'no aprobada';
+    if (e.grade != null) return 'nota ' + e.grade;
+    return e.via && e.via !== 'passed' ? ({ convalidated: 'convalidada', exam: 'por examen' }[e.via] || e.via) : 'aprobada, sin nota';
   }
   function mergeById(current, incoming, preferBackup, label, notes) {
     const out = current.slice();
@@ -132,7 +134,7 @@
       const i = out.findIndex((x) => isObj(x) && x.id === item.id);
       if (i < 0) { out.push(item); continue; }
       if (JSON.stringify(out[i]) === JSON.stringify(item)) continue;
-      notes.push(label + ' "' + item.id + '" differs: kept ' + (preferBackup ? 'the backup version' : 'the current version') + '.');
+      notes.push(label + ' "' + item.id + '" difiere: se conservó ' + (preferBackup ? 'la versión de la copia de seguridad' : 'la versión actual') + '.');
       if (preferBackup) out[i] = item;
     }
     return out;
@@ -156,7 +158,7 @@
       const c = cur.progress[id];
       const line = { id, current: c ? c.completed.length : null, backup: b.completed.length, result: b.completed.length, unchanged: false };
       if (!replace && !c && cur.locked.has(id)) {
-        plan.notes.push('Progress for ' + id + ' in this browser was written by a newer version; it was left untouched.');
+        plan.notes.push('El progreso de ' + id + ' en este navegador fue escrito por una versión más reciente; no se modificó.');
         line.result = null; line.unchanged = true; plan.programs.push(line); continue;
       }
       let doc = b;
@@ -167,7 +169,7 @@
           const mine = byCode.get(e.code);
           if (!mine || (mine.grade === e.grade && mine.via === e.via)) continue;
           const kept = doc.completed.find((x) => x.code === e.code);
-          plan.conflicts.push(id + ' ' + e.code + ': current ' + describeEntry(mine) + ', backup ' + describeEntry(e) + ' -> kept ' + describeEntry(kept));
+          plan.conflicts.push(id + ' ' + e.code + ': actual ' + describeEntry(mine) + ', copia ' + describeEntry(e) + ' -> se conservó ' + describeEntry(kept));
         }
         if (fingerprint(doc) === fingerprint(c)) { line.unchanged = true; plan.programs.push({ ...line, result: c.completed.length }); continue; }
       }
@@ -186,17 +188,17 @@
       else {
         const merged = S().cleanSettings({ ...cur.settings, ...bk.settings });
         if (JSON.stringify(merged) !== JSON.stringify(S().cleanSettings(cur.settings))) {
-          if (prefer) put(S().SETTINGS_KEY, merged); else plan.notes.push('Settings differ: kept the current settings.');
+          if (prefer) put(S().SETTINGS_KEY, merged); else plan.notes.push('La configuración difiere: se conservó la configuración actual.');
         }
       }
     }
     if (bk.programs) {
       const curList = !replace && Array.isArray(cur.programs) ? cur.programs : [];
-      put(S().PROGRAMS_KEY, replace ? bk.programs : mergeById(curList, bk.programs, prefer, 'Imported pensum', plan.notes));
+      put(S().PROGRAMS_KEY, replace ? bk.programs : mergeById(curList, bk.programs, prefer, 'Pensum importado', plan.notes));
     }
     if (bk.exams) {
       const curList = !replace && isObj(cur.exams) && Array.isArray(cur.exams.exams) ? cur.exams.exams : [];
-      put(S().EXAMS_KEY, { schema: EXAMS_SCHEMA, exams: replace ? bk.exams : mergeById(curList, bk.exams, prefer, 'Exam', plan.notes) });
+      put(S().EXAMS_KEY, { schema: EXAMS_SCHEMA, exams: replace ? bk.exams : mergeById(curList, bk.exams, prefer, 'Examen', plan.notes) });
     }
     if (bk.examsHidden) {
       const out = replace || !isObj(cur.hidden) ? {} : { ...cur.hidden };
@@ -205,10 +207,10 @@
     }
     if (bk.sections != null) {
       if (replace || cur.sections == null || prefer) put(SECTIONS_KEY, bk.sections);
-      else if (JSON.stringify(cur.sections) !== JSON.stringify(bk.sections)) plan.notes.push('Saved sections differ: kept the current sections.');
+      else if (JSON.stringify(cur.sections) !== JSON.stringify(bk.sections)) plan.notes.push('Las secciones guardadas difieren: se conservaron las secciones actuales.');
     }
     if (replace) {
-      const label = { [S().SETTINGS_KEY]: 'settings', [S().PROGRAMS_KEY]: 'imported pensums', [S().EXAMS_KEY]: 'your exams', [S().EXAMS_HIDDEN_KEY]: 'hidden official exams', [SECTIONS_KEY]: 'saved sections' };
+      const label = { [S().SETTINGS_KEY]: 'la configuración', [S().PROGRAMS_KEY]: 'los pensums importados', [S().EXAMS_KEY]: 'tus exámenes', [S().EXAMS_HIDDEN_KEY]: 'los exámenes oficiales ocultos', [SECTIONS_KEY]: 'las secciones guardadas' };
       plan.removedOther = cur.keys.filter((k) => !target.has(k) && label[k]).map((k) => label[k]);
     }
     return plan;
@@ -218,11 +220,11 @@
   function describe(bk) {
     const ids = Object.keys(bk.progress);
     const parts = [
-      'Progress: ' + (ids.length ? ids.map((id) => id + ' (' + plural(bk.progress[id].completed.length, 'course') + ')').join(', ') : 'none'),
-      'Imported pensums: ' + (bk.programs ? bk.programs.length : 0),
-      'Your exams: ' + (bk.exams ? bk.exams.length : 0),
-      'Sections: ' + (bk.sections != null ? 'yes' : 'no'),
-      'Settings: ' + (bk.settings ? 'yes' : 'no'),
+      'Progreso: ' + (ids.length ? ids.map((id) => id + ' (' + plural(bk.progress[id].completed.length, 'materia') + ')').join(', ') : 'ninguno'),
+      'Pensums importados: ' + (bk.programs ? bk.programs.length : 0),
+      'Tus exámenes: ' + (bk.exams ? bk.exams.length : 0),
+      'Secciones: ' + (bk.sections != null ? 'sí' : 'no'),
+      'Configuración: ' + (bk.settings ? 'sí' : 'no'),
     ];
     return parts.join('; ');
   }
@@ -300,11 +302,11 @@
     const cur = readCurrent();
     const plan = buildPlan(parsed.backup, opts, cur);
     const snap = takeSnapshot(cur.raw);
-    if (!snap.ok) return { ok: false, error: 'Browser storage is full: a safety copy of your current data could not be saved, so nothing was imported. Use "Download current data first", then free some space.' };
+    if (!snap.ok) return { ok: false, error: 'El almacenamiento del navegador está lleno: no se pudo guardar una copia de resguardo de tus datos actuales, así que no se importó nada. Usa "Descargar los datos actuales primero" y luego libera espacio.' };
     const res = commit(plan.target, cur.raw);
     if (!res.ok) {
       try { ls().removeItem(snap.key); } catch (_) { /* ignore */ }
-      return { ok: false, error: (res.quota ? 'Browser storage is full: nothing was imported' : 'Could not write to browser storage: nothing was imported') + (res.rolledBack ? ' and your previous data is unchanged.' : '. Restoring your previous data also failed; download a backup from another tab if you can.') };
+      return { ok: false, error: (res.quota ? 'El almacenamiento del navegador está lleno: no se importó nada' : 'No se pudo escribir en el almacenamiento del navegador: no se importó nada') + (res.rolledBack ? ' y tus datos anteriores no cambiaron.' : '. Tampoco se pudieron restaurar tus datos anteriores; descarga una copia de seguridad desde otra pestaña si puedes.') };
     }
     try { ls().setItem(NOTICE_KEY, JSON.stringify({ at: nowIso(), backupExportedAt: parsed.backup.exportedAt, snapshot: snap.key, mode: plan.replace ? 'replace' : 'merge' })); } catch (_) { /* the banner is a convenience */ }
     return { ok: true, snapshotKey: snap.key, plan, warnings: parsed.warnings };
@@ -319,15 +321,15 @@
     const text = rawGet(snapshotKey);
     let snap = null;
     try { snap = text == null ? null : JSON.parse(text); } catch (_) { snap = null; }
-    if (!snap || snap.schema !== SNAP_SCHEMA || !isObj(snap.keys)) return { ok: false, error: 'The safety copy is missing or unreadable.' };
+    if (!snap || snap.schema !== SNAP_SCHEMA || !isObj(snap.keys)) return { ok: false, error: 'La copia de resguardo no existe o no se puede leer.' };
     const target = new Map(Object.entries(snap.keys).filter(([, v]) => typeof v === 'string'));
     const cur = readCurrent();
     const kept = takeSnapshot(cur.raw, snapshotKey);
-    if (!kept.ok) return { ok: false, needsDownload: true, error: 'Not enough space to keep a safety copy of your current data, so nothing was restored. Download your current data first, then free some space.' };
+    if (!kept.ok) return { ok: false, needsDownload: true, error: 'No hay espacio suficiente para guardar una copia de resguardo de tus datos actuales, así que no se restauró nada. Descarga primero tus datos actuales y luego libera espacio.' };
     const res = commit(target, cur.raw);
     if (!res.ok) {
       try { ls().removeItem(kept.key); } catch (_) { /* ignore */ }
-      return { ok: false, needsDownload: true, error: (res.quota ? 'Browser storage is full: nothing was restored' : 'Could not write to browser storage: nothing was restored') + (res.rolledBack ? ' and your current data is unchanged.' : '. Putting your current data back also failed; download a backup from another tab if you can.') };
+      return { ok: false, needsDownload: true, error: (res.quota ? 'El almacenamiento del navegador está lleno: no se restauró nada' : 'No se pudo escribir en el almacenamiento del navegador: no se restauró nada') + (res.rolledBack ? ' y tus datos actuales no cambiaron.' : '. Tampoco se pudieron devolver tus datos actuales; descarga una copia de seguridad desde otra pestaña si puedes.') };
     }
     try { ls().removeItem(NOTICE_KEY); } catch (_) { /* ignore */ }
     return { ok: true };
@@ -341,11 +343,11 @@
     const canRestore = typeof n.snapshot === 'string' && rawGet(n.snapshot) != null;
     ctx.addBanner({
       id: 'backup-imported', kind: 'ok',
-      text: 'Imported backup from ' + dateOf(n.backupExportedAt || n.at) + '.' + (canRestore ? '' : ' The safety copy of your previous data is no longer available.'),
-      actions: canRestore ? [{ label: 'Restore previous data', run: () => {
-        if (!confirm('Restore the data from before the import? Changes made since then will be lost.')) return;
+      text: (dateOf(n.backupExportedAt || n.at) ? 'Se importó la copia de seguridad del ' + dateOf(n.backupExportedAt || n.at) + '.' : 'Se importó una copia de seguridad.') + (canRestore ? '' : ' La copia de resguardo de tus datos anteriores ya no está disponible.'),
+      actions: canRestore ? [{ label: 'Restaurar datos anteriores', run: () => {
+        if (!confirm('¿Restaurar los datos de antes de la importación? Se perderán los cambios hechos desde entonces.')) return;
         const r = restore(n.snapshot);
-        if (r.ok) reload(); else { ctx.addBanner({ id: 'backup-restore', kind: 'bad', text: r.error, actions: [{ label: 'Download current data', run: () => UI.download(fileName(), build()) }] }); ctx.render(); }
+        if (r.ok) reload(); else { ctx.addBanner({ id: 'backup-restore', kind: 'bad', text: r.error, actions: [{ label: 'Descargar los datos actuales', run: () => UI.download(fileName(), build()) }] }); ctx.render(); }
       } }] : [],
       onDismiss: () => { try { ls().removeItem(NOTICE_KEY); } catch (_) { /* ignore */ } },
     });
@@ -363,33 +365,33 @@
     const status = h('div');
     const actions = h('div', { class: 'row', style: 'margin-top:.75rem' });
     const close = () => { dlg.close(); dlg.remove(); };
-    const ta = h('textarea', { 'aria-label': 'Backup JSON (or paste it here)', placeholder: 'Paste the backup JSON here, or choose the file above.', oninput: () => { parsed = null; preview.replaceChildren(); } });
+    const ta = h('textarea', { 'aria-label': 'JSON de la copia de seguridad (o pégalo aquí)', placeholder: 'Pega aquí el JSON de la copia de seguridad, o elige el archivo de arriba.', oninput: () => { parsed = null; preview.replaceChildren(); } });
     const kids = (...xs) => xs.filter((x) => x != null);
 
     function updateCmp() {
       const plan = buildPlan(parsed.backup, { mode, preferBackup: prefer });
-      const lines = plan.programs.map((p) => h('li', {}, p.id + ': current ' + (p.current == null ? 'none' : plural(p.current, 'course')) + ' → backup ' + plural(p.backup, 'course') + (plan.replace ? '' : p.unchanged ? ' (no change)' : ' (after merge: ' + (p.result == null ? 'unchanged' : plural(p.result, 'course')) + ')')));
+      const lines = plan.programs.map((p) => h('li', {}, p.id + ': actual ' + (p.current == null ? 'ninguna' : plural(p.current, 'materia')) + ' → copia ' + plural(p.backup, 'materia') + (plan.replace ? '' : p.unchanged ? ' (sin cambios)' : ' (después de combinar: ' + (p.result == null ? 'sin cambios' : plural(p.result, 'materia')) + ')')));
       cmp.replaceChildren(...kids(
-        h('p', {}, 'Compared with the data in this browser:'),
-        lines.length ? h('ul', {}, lines) : h('p', { class: 'muted' }, 'The backup has no progress.'),
-        plan.rejected.length ? msgBox({ kind: 'bad', text: 'Rejected (not a valid program id, not imported): ', list: plan.rejected.map((id) => JSON.stringify(id.length > 80 ? id.slice(0, 80) + '...' : id)) }) : null,
-        plan.replace && plan.removed.length ? msgBox({ kind: '', text: 'Progress that is only in this browser and will be removed: ' + plan.removed.join(', ') + '.' }) : null,
-        plan.replace && plan.removedLocked.length ? msgBox({ kind: '', text: 'Progress written by a newer version of the app will also be removed (kept in the safety copy): ' + plan.removedLocked.join(', ') + '.' }) : null,
-        plan.replace && plan.removedOther.length ? msgBox({ kind: '', text: 'Also removed (the backup has none): ' + plan.removedOther.join(', ') + '.' }) : null,
-        !plan.replace && plan.conflicts.length ? msgBox({ kind: '', text: plural(plan.conflicts.length, 'conflict') + ' (the better result is kept):', list: plan.conflicts }) : null,
-        !plan.replace && plan.notes.length ? msgBox({ kind: '', text: 'Notes', list: plan.notes }) : null));
+        h('p', {}, 'En comparación con los datos de este navegador:'),
+        lines.length ? h('ul', {}, lines) : h('p', { class: 'muted' }, 'La copia de seguridad no tiene progreso.'),
+        plan.rejected.length ? msgBox({ kind: 'bad', text: 'Rechazados (no son ids de carrera válidos; no se importaron): ', list: plan.rejected.map((id) => JSON.stringify(id.length > 80 ? id.slice(0, 80) + '...' : id)) }) : null,
+        plan.replace && plan.removed.length ? msgBox({ kind: '', text: 'Progreso que solo está en este navegador y se eliminará: ' + plan.removed.join(', ') + '.' }) : null,
+        plan.replace && plan.removedLocked.length ? msgBox({ kind: '', text: 'También se eliminará el progreso escrito por una versión más reciente de la aplicación (se conserva en la copia de resguardo): ' + plan.removedLocked.join(', ') + '.' }) : null,
+        plan.replace && plan.removedOther.length ? msgBox({ kind: '', text: 'También se eliminará (la copia de seguridad no lo incluye): ' + plan.removedOther.join(', ') + '.' }) : null,
+        !plan.replace && plan.conflicts.length ? msgBox({ kind: '', text: plural(plan.conflicts.length, 'conflicto') + ' (se conserva el mejor resultado):', list: plan.conflicts }) : null,
+        !plan.replace && plan.notes.length ? msgBox({ kind: '', text: 'Notas', list: plan.notes }) : null));
     }
 
     function showActions() {
       status.replaceChildren();
       actions.replaceChildren(
-        h('button', { class: 'btn primary', onclick: () => (mode === 'replace' ? confirmReplace() : run()) }, 'Import'),
-        h('button', { class: 'btn', onclick: () => UI.download(fileName(), build()) }, 'Download current data first'));
+        h('button', { class: 'btn primary', onclick: () => (mode === 'replace' ? confirmReplace() : run()) }, 'Importar'),
+        h('button', { class: 'btn', onclick: () => UI.download(fileName(), build()) }, 'Descargar los datos actuales primero'));
     }
     function confirmReplace() {
-      const yes = h('button', { class: 'btn danger', onclick: run }, 'Yes, replace everything');
-      status.replaceChildren(msgBox({ kind: 'bad', text: 'Replace all data? This deletes all progress, imported pensums, exams, sections and settings in this browser and puts the backup in their place. A safety copy is kept, so you can use "Restore previous data" afterwards.' }));
-      actions.replaceChildren(yes, h('button', { class: 'btn', onclick: showActions }, 'Back'));
+      const yes = h('button', { class: 'btn danger', onclick: run }, 'Sí, reemplazar todo');
+      status.replaceChildren(msgBox({ kind: 'bad', text: '¿Reemplazar todos los datos? Esto elimina todo el progreso, los pensums importados, los exámenes, las secciones y la configuración de este navegador y pone la copia de seguridad en su lugar. Se conserva una copia de resguardo, así que después puedes usar "Restaurar datos anteriores".' }));
+      actions.replaceChildren(yes, h('button', { class: 'btn', onclick: showActions }, 'Volver'));
       yes.focus();
     }
     function run() {
@@ -406,7 +408,7 @@
 
     function showPreview() {
       const text = ta.value.trim();
-      if (!text) { preview.replaceChildren(msgBox({ kind: 'bad', text: 'Choose a backup file or paste its JSON first.' })); return; }
+      if (!text) { preview.replaceChildren(msgBox({ kind: 'bad', text: 'Primero elige un archivo de copia de seguridad o pega su JSON.' })); return; }
       const r = parse(text);
       if (!r.ok) { parsed = null; preview.replaceChildren(msgBox({ kind: 'bad', text: r.error })); return; }
       parsed = r; mode = 'merge'; prefer = false;
@@ -415,34 +417,34 @@
       updateCmp();
       showActions();
       preview.replaceChildren(...kids(
-        msgBox({ kind: 'ok', text: 'Backup from ' + dateOf(parsed.backup.exportedAt) + '. ' + describe(parsed.backup) }),
-        parsed.warnings.length ? msgBox({ kind: '', text: 'Warnings', list: parsed.warnings }) : null,
+        msgBox({ kind: 'ok', text: backupLabel(parsed.backup.exportedAt) + '. ' + describe(parsed.backup) }),
+        parsed.warnings.length ? msgBox({ kind: '', text: 'Avisos', list: parsed.warnings }) : null,
         cmp,
-        h('fieldset', {}, h('legend', {}, 'Import mode'),
-          radio('merge', 'Merge (default): keep what is here and add the backup; the higher grade wins', true),
-          radio('replace', 'Replace all: delete everything here first (asks for confirmation)', false)),
-        h('label', { class: 'muted', style: 'display:block;margin-top:.5rem' }, preferBox, ' When a pensum, exam, setting or the sections differ, prefer the backup (Merge only)'),
+        h('fieldset', {}, h('legend', {}, 'Modo de importación'),
+          radio('merge', 'Combinar (predeterminado): conserva lo que hay aquí y agrega la copia de seguridad; gana la nota más alta', true),
+          radio('replace', 'Reemplazar todo: elimina primero todo lo que hay aquí (pide confirmación)', false)),
+        h('label', { class: 'muted', style: 'display:block;margin-top:.5rem' }, preferBox, ' Cuando un pensum, un examen, la configuración o las secciones difieran, preferir la copia de seguridad (solo al combinar)'),
         status, actions));
     }
 
     const dlg = h('dialog', {},
-      h('h3', {}, 'Import everything'),
-      h('p', { class: 'muted' }, 'Choose a backup made with Data > Export everything. You will see what it contains before anything changes.'),
-      h('input', { type: 'file', 'aria-label': 'Backup file', accept: '.json,application/json,text/plain', onchange: async (e) => {
+      h('h3', {}, 'Importar todo'),
+      h('p', { class: 'muted' }, 'Elige una copia de seguridad hecha con Datos > Exportar todo. Verás lo que contiene antes de que cambie algo.'),
+      h('input', { type: 'file', 'aria-label': 'Archivo de copia de seguridad', accept: '.json,application/json,text/plain', onchange: async (e) => {
         if (!e.target.files[0]) return;
-        try { ta.value = await readFile(e.target.files[0]); showPreview(); } catch (err) { preview.replaceChildren(msgBox({ kind: 'bad', text: 'Could not read the file: ' + (err && err.message ? err.message : err) })); }
+        try { ta.value = await readFile(e.target.files[0]); showPreview(); } catch (err) { preview.replaceChildren(msgBox({ kind: 'bad', text: 'No se pudo leer el archivo: ' + (err && err.message ? err.message : err) })); }
       } }),
       ta,
-      h('div', { class: 'row', style: 'margin-top:.5rem' }, h('button', { class: 'btn', onclick: showPreview }, 'Preview')),
+      h('div', { class: 'row', style: 'margin-top:.5rem' }, h('button', { class: 'btn', onclick: showPreview }, 'Vista previa')),
       preview,
-      h('div', { class: 'row', style: 'margin-top:.75rem' }, h('button', { class: 'btn', onclick: close }, 'Cancel')));
+      h('div', { class: 'row', style: 'margin-top:.75rem' }, h('button', { class: 'btn', onclick: close }, 'Cancelar')));
     document.body.appendChild(dlg);
     UI.a11y.showModal(dlg, { focus: ta });
     return dlg;
   }
 
-  UI.registerDataAction({ id: 'export-everything', label: 'Export everything', order: 21, run: () => UI.download(fileName(), build()) });
-  UI.registerDataAction({ id: 'import-everything', label: 'Import everything', order: 22, run: importDialog });
+  UI.registerDataAction({ id: 'export-everything', label: 'Exportar todo', order: 21, run: () => UI.download(fileName(), build()) });
+  UI.registerDataAction({ id: 'import-everything', label: 'Importar todo', order: 22, run: importDialog });
 
   UI.backup = { SCHEMA, SNAP_PREFIX, NOTICE_KEY, build, parse, plan: (input, opts) => { const p = parse(input); return p.ok ? buildPlan(p.backup, opts) : null; }, apply, restore, snapshots, attach, configure, describe };
 })(globalThis);
