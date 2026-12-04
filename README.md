@@ -1,6 +1,6 @@
 # Pensum Comparator
 
-Offline, single-file tool for UASD students. Open `index.html` directly (file://, no network, no frameworks, no npm dependencies). It lets you:
+Offline, single-file tool for UASD students. The user interface is in Spanish (the documentation stays in English). Open `index.html` directly (file://, no network, no frameworks, no npm dependencies). It lets you:
 
 1. **Overview** (landing view) - credits passed / in plan / remaining, credit-weighted average, semesters left with the critical path ("Show on map"), a next-term recommendation with an adjustable credit cap, and elective-slot progress. With no progress yet it offers "Go to the Map", "Import grade record" and "Try with sample progress".
 2. **Map** - the pensum as semester columns of course cards. Hover or focus a card to draw its prerequisite links (ancestors solid, descendants dashed); click selects, double-click / Space / Enter marks a course passed. Each semester has a menu to mark or unmark the whole semester.
