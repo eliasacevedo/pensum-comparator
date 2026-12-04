@@ -1000,7 +1000,7 @@ a { color: var(--accent); }
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
     if (!m) return s;
     const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-    if (Number.isNaN(d.getTime()) || d.getUTCDate() !== Number(m[3])) return s;
+    if (Number.isNaN(d.getTime()) || d.getUTCDate() !== Number(m[3]) || d.getUTCMonth() !== Number(m[2]) - 1) return s;
     try { return new Intl.DateTimeFormat('es-DO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d); } catch (_) { return s; }
   }
 
@@ -6575,7 +6575,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
       if (replaceExisting || !existing) store.docs[target].passingGrade = p.passingGrade;
       store.current = target;
       const list = [...r.warnings, ...(known || !p.programId ? [] : ['El archivo corresponde a una carrera desconocida ("' + p.programId + '"); se importó en la carrera actual.']), ...(r.unknownCodes.length ? ['Códigos desconocidos (se conservaron): ' + r.unknownCodes.join(', ')] : [])];
-      state.message = { kind: list.length ? '' : 'ok', text: (replaceExisting ? 'Se reemplazó el progreso de ' : 'Se combinaron ' + UI.plural(p.completed.length, 'materia completada') + ' en ') + core.byId.get(target).name + '.', list };
+      state.message = { kind: list.length ? '' : 'ok', text: (replaceExisting ? 'Se reemplazó el progreso de ' : 'Se combinaron ' + UI.plural(p.completed.length, 'materia completada', 'materias completadas') + ' en ') + core.byId.get(target).name + '.', list };
     } else {
       const r = C.parsePaste(t);
       const d = ctx.doc();
@@ -6611,6 +6611,7 @@ window.PENSUM_EXAMS = [{"schema":"pensum-comparator/exam@2","id":"uasd-lm-en-1-2
     UI.a11y.showModal(dlg, { focus: ta });
   }
 
+  UI.progressIO = { doImport };
   UI.registerDataAction({ id: 'import-progress', label: 'Importar progreso', order: 10, run: importDialog });
   UI.registerDataAction({ id: 'export-progress', label: 'Exportar progreso', order: 20, run: (ctx) => download('progress-' + ctx.state.store.current + '.json', ctx.doc()) });
   UI.registerDataAction({
