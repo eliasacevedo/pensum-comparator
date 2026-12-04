@@ -100,7 +100,7 @@ test('sampleCodes returns first-semester required courses only', () => {
 test('Overview is the default (first) view and injects its scoped style once', () => {
   const b = boot();
   assert.equal(b.state.view, 'overview');
-  assert.match(textOf(b.app), /Credits/);
+  assert.match(textOf(b.app), /Créditos/);
   assert.equal(find(b.head, (n) => n.tag === 'style' && n.attrs['data-module'] === 'dashboard').length, 1);
   b.render(); b.render();
   assert.equal(find(b.head, (n) => n.tag === 'style' && n.attrs['data-module'] === 'dashboard').length, 1);
@@ -108,18 +108,18 @@ test('Overview is the default (first) view and injects its scoped style once', (
 
 test('empty progress shows the friendly card; the sample button needs confirmation and marks semester 1', () => {
   const declined = boot({}, { confirm: false });
-  assert.match(textOf(declined.app), /Pick your program, then mark what you've passed on the Map/);
-  declined.click(declined.button('Try with sample progress'));
+  assert.match(textOf(declined.app), /Elige tu carrera y luego marca en el Mapa lo que ya aprobaste/);
+  declined.click(declined.button('Probar con progreso de ejemplo'));
   assert.equal(declined.ctx.doc().completed.length, 0);
 
   const b = boot();
-  b.click(b.button('Try with sample progress'));
+  b.click(b.button('Probar con progreso de ejemplo'));
   const doc = b.ctx.doc();
   assert.ok(doc.completed.length > 0 && doc.completed.every((e) => e.grade === 80));
-  assert.doesNotMatch(textOf(b.app), /Nothing marked yet/);
-  const gradeCard = find(b.app, (n) => n.tag === 'section' && /Average grade/.test(textOf(n)))[0];
-  assert.ok(gradeCard, 'the Average grade card is rendered');
-  assert.match(textOf(gradeCard), /Average grade[\s\S]*\b80(\.0+)?\b/);
+  assert.doesNotMatch(textOf(b.app), /Aún no has marcado nada/);
+  const gradeCard = find(b.app, (n) => n.tag === 'section' && /Promedio/.test(textOf(n)))[0];
+  assert.ok(gradeCard, 'the Promedio card is rendered');
+  assert.match(textOf(gradeCard), /Promedio[\s\S]*\b80(\.0+)?\b/);
 });
 
 test('empty card buttons navigate to the Map (when registered) and run the grade-record import action', () => {
@@ -129,7 +129,7 @@ test('empty card buttons navigate to the Map (when registered) and run the grade
   b.render();
   b.click(b.button('Import grade record'));
   assert.ok(ran && ran.doc);
-  b.click(b.button('Go to the Map'));
+  b.click(b.button('Ir al Mapa'));
   assert.ok(b.sandbox.PensumUI.getViews().some((v) => v.id === 'map'), 'the Map view is registered');
   assert.equal(b.state.view, 'map');
 });
@@ -140,15 +140,15 @@ test('non-empty progress: credits, bar labels, critical path, Show on map emits 
   b.ctx.on('map:showCriticalPath', () => events.push('crit'));
   b.ctx.update((s) => { s.store.docs[s.store.current].completed.push({ code: 'IDI0230', grade: 85 }); });
   const t = textOf(b.app);
-  assert.match(t, /\d+ \/ \d+ credits passed/);
-  assert.match(t, /Passed: \d+ credits/);
-  assert.match(t, /In plan: \d+ credits/);
-  assert.match(t, /Remaining: \d+ credits/);
-  assert.match(t, /Critical path \(\d+\)/);
-  assert.match(t, /Semesters left/);
-  assert.match(t, /pending official UASD conversion table/);
-  assert.doesNotMatch(t, /Nothing marked yet/);
-  b.click(b.button('Show on map'));
+  assert.match(t, /\d+ \/ \d+ créditos aprobados/);
+  assert.match(t, /Aprobados: \d+ créditos/);
+  assert.match(t, /En el plan: \d+ créditos/);
+  assert.match(t, /Pendientes: \d+ créditos/);
+  assert.match(t, /Ruta crítica \(\d+\)/);
+  assert.match(t, /Semestres restantes/);
+  assert.match(t, /pendiente de la tabla de conversión oficial de la UASD/);
+  assert.doesNotMatch(t, /Aún no has marcado nada/);
+  b.click(b.button('Mostrar en el mapa'));
   eq(events, ['crit']);
 });
 
@@ -157,20 +157,20 @@ test('credit cap persists via settings, invalid values fall back to 18', () => {
   const input = () => find(b.app, (n) => n.tag === 'input' && n.attrs.id === 'ov-cap')[0];
   input().listeners.change[0]({ target: { value: '12' } });
   assert.equal(b.sandbox.PensumUI.store.loadSettings().creditCap, 12);
-  assert.match(textOf(b.app), /of 12 credits used/);
+  assert.match(textOf(b.app), /de 12 créditos usados/);
   input().listeners.change[0]({ target: { value: '99' } });
   assert.equal(b.sandbox.PensumUI.store.loadSettings().creditCap, 18);
-  assert.match(textOf(b.app), /Credit cap must be a whole number from 1 to 30/);
-  assert.match(textOf(b.app), /of 18 credits used/);
+  assert.match(textOf(b.app), /El tope de créditos debe ser un número entero de 1 a 30/);
+  assert.match(textOf(b.app), /de 18 créditos usados/);
 });
 
 test('Add / Add all put courses in doc.interested once, without touching completed', () => {
   const b = boot();
   const code = b.ctx.summary().nextTerm.items.find((i) => !i.placeholder).code;
-  b.click(find(b.app, (n) => n.tag === 'button' && n.attrs['aria-label'] === 'Add ' + code + ' to plan')[0]);
+  b.click(find(b.app, (n) => n.tag === 'button' && n.attrs['aria-label'] === 'Agregar ' + code + ' al plan')[0]);
   eq(b.ctx.doc().interested, [code]);
-  assert.equal(find(b.app, (n) => n.tag === 'button' && n.attrs['aria-label'] === 'Add ' + code + ' to plan').length, 0);
-  b.click(b.button('Add all to plan'));
+  assert.equal(find(b.app, (n) => n.tag === 'button' && n.attrs['aria-label'] === 'Agregar ' + code + ' al plan').length, 0);
+  b.click(b.button('Agregar todas al plan'));
   const all = b.ctx.summary().nextTerm.items.filter((i) => !i.placeholder).map((i) => i.code);
   const interested = b.ctx.doc().interested;
   assert.equal(new Set(interested).size, interested.length);
@@ -182,18 +182,18 @@ test('warnings list appears (collapsed) for orphaned codes and invalid grades', 
   const b = boot();
   b.ctx.update((s) => { const d = s.store.docs[s.store.current]; d.completed.push({ code: 'ZZZ9999', grade: 90 }, { code: 'IDI0230', invalid: true, rawGrade: 'x' }); });
   const t = textOf(b.app);
-  assert.match(t, /Warnings/);
-  assert.match(t, /Codes not in this program/);
+  assert.match(t, /Avisos/);
+  assert.match(t, /Códigos que no están en esta carrera/);
   assert.match(t, /ZZZ-?9999/);
-  assert.match(t, /Invalid grades/);
-  assert.equal(find(b.app, (n) => n.tag === 'details').filter((n) => /warning/.test(textOf(n))).length >= 1, true);
+  assert.match(t, /Notas no válidas/);
+  assert.equal(find(b.app, (n) => n.tag === 'details').filter((n) => /aviso/.test(textOf(n))).length >= 1, true);
 });
 
 test('the sample button does not throw when the progress doc has no completed list', () => {
   const b = boot();
   b.ctx.doc().completed = undefined;
   b.render();
-  b.click(b.button('Try with sample progress'));
+  b.click(b.button('Probar con progreso de ejemplo'));
   assert.ok(b.ctx.doc().completed.length > 0 && b.ctx.doc().completed.every((e) => e.grade === 80));
 });
 
@@ -207,8 +207,8 @@ test('Warnings card renders an exam-limit warning through the real shell context
   });
   assert.equal(b.ctx.C, b.sandbox.PensumCore);
   const t = textOf(b.app);
-  assert.match(t, /Warnings/);
-  assert.match(t, /Exam limits/);
+  assert.match(t, /Avisos/);
+  assert.match(t, /Límites de exámenes/);
   assert.match(t, /Placement X": score 10 is below the minimum 50/);
 });
 

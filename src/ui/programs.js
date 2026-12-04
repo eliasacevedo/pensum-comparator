@@ -359,7 +359,7 @@
     const C = ctx.C;
     const p = ctx.core.byId.get(cur);
     return h('span', { class: 'row', style: 'gap:.5rem' },
-      h('select', { 'aria-label': 'Program', onchange: (e) => ctx.update((s) => { s.store.current = e.target.value; s.message = null; }) },
+      h('select', { 'aria-label': 'Carrera', onchange: (e) => ctx.update((s) => { s.store.current = e.target.value; s.message = null; }) },
         ctx.core.programs.map((x) => h('option', { value: x.id, selected: x.id === cur }, x.name + ' (' + x.id + ')'))),
       p ? h('span', { class: 'muted', 'data-program-source': '' }, C.describeSource(p)) : null);
   };

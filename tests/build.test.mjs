@@ -73,7 +73,7 @@ test('app boots in a fake DOM and renders Overview first, then Plan, Sections an
   const first = boot({}, { view: null });
   assert.equal(first.state.view, 'overview'); // default landing view
   assert.match(textOf(first.app), /Comparador de pensums/);
-  assert.match(textOf(first.app), /Overview/);
+  assert.match(textOf(first.app), /Resumen/);
   const { app, ctx, store: st, render } = boot();
   assert.equal(ctx.state.view, 'progress');
   assert.match(textOf(app), /Comparador de pensums/);
@@ -236,7 +236,7 @@ test('extension points: a module can add a view and a Data action without touchi
   UI.registerDataAction({ id: 'extra-action', label: 'Do extra', order: 5, run: (ctx) => { ran = ctx; } });
   b.render();
   const tabs = find(b.app, (n) => n.attrs && n.attrs.role === 'tab').map((n) => textOf(n).trim());
-  assert.equal(tabs.join(','), 'Overview,Extra,Mapa,Plan,Sections,Exams,Convalidation');
+  assert.equal(tabs.join(','), 'Resumen,Extra,Mapa,Plan,Sections,Exams,Convalidation');
   assert.ok(b.button(b.app, 'Do extra'));
   assert.equal(find(b.app, (n) => n.tag === 'button' && /^(Do extra|Importar progreso|Exportar progreso|Restablecer progreso)$/.test(textOf(n).trim())).map((n) => textOf(n).trim()).join(), 'Do extra,Importar progreso,Exportar progreso,Restablecer progreso');
   b.click(b.button(b.app, 'Do extra'));
@@ -585,7 +585,7 @@ test('dashboard "Show on map" through the real shell: the Map opens with the cri
   const b = boot({ 'pc/v2/settings': JSON.stringify({ schema: 2, currentProgram: 'P-LEMI' }), ...{} }, { view: null });
   b.ctx.update(() => { b.ctx.doc().completed.push({ code: 'IDI0230', grade: 85 }); });
   assert.equal(b.state.view, 'overview');
-  b.click(b.button(b.app, 'Show on map'));
+  b.click(b.button(b.app, 'Mostrar en el mapa'));
   assert.equal(b.state.view, 'map');
   assert.equal(b.ctx.viewState('map', {}).showCritical, true);
   const toggle = find(b.app, (n) => n.attrs && n.attrs['data-action'] === 'critical-path')[0];

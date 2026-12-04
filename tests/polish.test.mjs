@@ -17,11 +17,11 @@ test('onboarding: a first run shows the 3-step intro on Overview; "Got it" hides
   const card = find(b.app, (n) => n.attrs['data-onboarding'] !== undefined)[0];
   assert.ok(card, 'onboarding card rendered');
   assert.equal(find(card, (n) => n.tag === 'li' && n.parent && n.parent.tag === 'ol').length, 3);
-  assert.match(textOf(card), /Pick your program/);
-  assert.match(textOf(card), /Space, or double-click/);
-  assert.match(textOf(card), /import your grade record/);
-  assert.match(textOf(card), /Lenguas Modernas\?.*Exams.*official level exams/);
-  b.click(btn(card, 'Got it, hide this'));
+  assert.match(textOf(card), /Elige tu carrera/);
+  assert.match(textOf(card), /Espacio, o haz doble clic/);
+  assert.match(textOf(card), /importa tu récord de notas/);
+  assert.match(textOf(card), /Lenguas Modernas\?.*Exámenes.*exámenes oficiales de nivel/);
+  b.click(btn(card, 'Entendido, ocultar esto'));
   assert.equal(find(b.app, (n) => n.attrs['data-onboarding'] !== undefined).length, 0);
   assert.equal(JSON.parse(b.storage['pc/v2/settings']).onboardingDone, true);
   const again = boot({ 'pc/v2/settings': b.storage['pc/v2/settings'] }, { view: null });
@@ -40,24 +40,24 @@ test('onboarding: not shown when any program already has progress, and hides by 
 test('onboarding: dismissing works for the session even if the settings cannot be saved, and says it was not remembered', () => {
   const b = boot({}, { view: null });
   b.sandbox.localStorage.setItem = () => { throw new Error('quota'); };
-  b.click(btn(b.app, 'Got it, hide this'));
+  b.click(btn(b.app, 'Entendido, ocultar esto'));
   assert.equal(find(b.app, (n) => n.attrs['data-onboarding'] !== undefined).length, 0, 'the card is gone');
-  assert.match(textOf(b.app), /hidden for this session only/, 'an honest banner explains the choice was not saved');
+  assert.match(textOf(b.app), /solo en esta sesión/, 'an honest banner explains the choice was not saved');
   assert.equal(b.storage['pc/v2/settings'], undefined, 'nothing was written');
 });
 
 test('onboarding: dismissing when saveSettings itself throws still hides the card and shows the banner', () => {
   const b = boot({}, { view: null });
   b.sandbox.PensumUI.store.saveSettings = () => { throw new Error('security error'); };
-  b.click(btn(b.app, 'Got it, hide this'));
+  b.click(btn(b.app, 'Entendido, ocultar esto'));
   assert.equal(find(b.app, (n) => n.attrs['data-onboarding'] !== undefined).length, 0);
-  assert.match(textOf(b.app), /hidden for this session only/);
+  assert.match(textOf(b.app), /solo en esta sesión/);
 });
 
 test('onboarding: dismissing keeps every other persisted setting (saveSettings merges)', () => {
   const settings = { schema: 2, currentProgram: 'P-LEMF', passingGrade: 65, creditCap: 21, theme: 'dark' };
   const b = boot({ 'pc/v2/settings': JSON.stringify(settings) }, { view: null });
-  b.click(btn(b.app, 'Got it, hide this'));
+  b.click(btn(b.app, 'Entendido, ocultar esto'));
   const saved = JSON.parse(b.storage['pc/v2/settings']);
   assert.deepEqual({ ...saved }, { ...settings, lastView: null, onboardingDone: true });
   assert.equal(find(b.app, (n) => n.attrs['data-onboarding'] !== undefined).length, 0);
@@ -96,10 +96,10 @@ test('isFirstRun: falls back to false when storage throws, and never creates or 
 
 test('onboarding: step buttons navigate to the Map and Exams', () => {
   const b = boot({}, { view: null });
-  b.click(btn(b.app, 'Open Exams'));
+  b.click(btn(b.app, 'Abrir Exámenes'));
   assert.equal(b.state.view, 'exams');
   b.ctx.navigate('overview');
-  b.click(btn(b.app, 'Open the Map'));
+  b.click(btn(b.app, 'Abrir el Mapa'));
   assert.equal(b.state.view, 'map');
 });
 
